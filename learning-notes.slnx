@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/01_CSharp_Basics/">
+    <Project Path="src/01_CSharp_Basics/CSharpBasics.csproj" />
+  </Folder>
+</Solution>
