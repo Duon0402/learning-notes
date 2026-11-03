@@ -11,4 +11,7 @@
     <Project Path="src/03_DotnetCli_MultiProject/Core/Core.csproj" />
     <Project Path="src/03_DotnetCli_MultiProject/Tests/Tests.csproj" />
   </Folder>
+  <Folder Name="/src/06_EFCore_Basics/">
+    <Project Path="src/06_EFCore_Basics/EFCoreBasics.csproj" />
+  </Folder>
 </Solution>
