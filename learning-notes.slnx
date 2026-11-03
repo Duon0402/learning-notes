@@ -4,12 +4,15 @@
     <Project Path="src/01_CSharp_Basics/CSharpBasics.csproj" />
   </Folder>
   <Folder Name="/src/02_Linq_Async/">
-    <Project Path="LinqAsync/LinqAsync.csproj" Id="4aab35ba-a904-4b0d-bac6-6eadf9e2f075" />
+    <Project Path="src/02_Linq_Async/LinqAsync.csproj" Id="4aab35ba-a904-4b0d-bac6-6eadf9e2f075" />
   </Folder>
   <Folder Name="/src/03_DotnetCli_MultiProject/">
-    <File Path="README.md" />
+    <File Path="src/03_DotnetCli_MultiProject/README.md" />
     <Project Path="src/03_DotnetCli_MultiProject/Api/Api.csproj" />
     <Project Path="src/03_DotnetCli_MultiProject/Core/Core.csproj" />
     <Project Path="src/03_DotnetCli_MultiProject/Tests/Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/04_Git_Http_Protocol/">
+    <File Path="src/04_Git_Http_Protocol/README.md" />
   </Folder>
 </Solution>
