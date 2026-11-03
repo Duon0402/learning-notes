@@ -1,0 +1,56 @@
+{
+  "info": {
+    "name": "Public API Test - JSONPlaceholder",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. GET Posts",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "https://jsonplaceholder.typicode.com/posts",
+          "protocol": "https",
+          "host": [ "jsonplaceholder", "typicode", "com" ],
+          "path": [ "posts" ]
+        }
+      }
+    },
+    {
+      "name": "2. POST Create New Post",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Kiem thu HTTP Protocol\",\n  \"body\": \"Noi dung goi tu Postman\",\n  \"userId\": 1\n}"
+        },
+        "url": {
+          "raw": "https://jsonplaceholder.typicode.com/posts",
+          "protocol": "https",
+          "host": [ "jsonplaceholder", "typicode", "com" ],
+          "path": [ "posts" ]
+        }
+      }
+    },
+    {
+      "name": "3. DELETE Post by ID",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "https://jsonplaceholder.typicode.com/posts/1",
+          "protocol": "https",
+          "host": [ "jsonplaceholder", "typicode", "com" ],
+          "path": [ "posts", "1" ]
+        }
+      }
+    }
+  ]
+}

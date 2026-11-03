@@ -15,4 +15,7 @@
   <Folder Name="/src/04_Git_Http_Protocol/">
     <File Path="src/04_Git_Http_Protocol/README.md" />
   </Folder>
+  <Folder Name="/src/04_Git_Http_Protocol/postman/">
+    <File Path="public-api-collection.json" />
+  </Folder>
 </Solution>
