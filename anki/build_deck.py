@@ -1,0 +1,359 @@
+"""Đóng gói anki/cards/<mục>.toml thành anki/LearningNotes.apkg.
+
+Cấu trúc deck:   Learning Notes::<Mục>::1. Theory | 2. Q&A | 3. Quiz
+Note type riêng (Learning Notes Theory / Q&A / Quiz, xem templates.py) đi kèm trong .apkg.
+
+Mỗi mục một file TOML gồm các bảng [[theory]], [[qa]], [[quiz]] (xem anki/README.md).
+Nội dung viết bằng Markdown rút gọn: `code`, **đậm**, "- " gạch đầu dòng, "1. " đánh số,
+dòng trống tách đoạn, ``` cho khối code hiếm hoi. Script tự escape HTML.
+
+Lỗi cứng (sai TOML, thiếu trường, trùng câu hỏi...) dừng build.
+Quy tắc chất lượng (quy mô, tỉ lệ core, phân bố đáp án, độ phủ topic) chỉ in WARN.
+
+Chạy:  python anki/build_deck.py
+Cần:   pip install --user genanki
+"""
+
+import html
+import math
+import re
+import sys
+import tomllib
+import zlib
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import genanki
+
+ROOT_DECK = "Learning Notes"
+HERE = Path(__file__).resolve().parent
+CARDS_DIR = HERE / "cards"
+OUTPUT = HERE / "LearningNotes.apkg"
+
+# Tên file trong cards/ (bỏ .toml) → tên deck. Thêm mục mới: tạo file + thêm một dòng ở đây.
+SECTIONS = {
+    "01-csharp-basics": "01. C# Basics",
+    "02-linq-async": "02. LINQ & Async",
+    "03-dotnet-cli": "03. .NET CLI & Multi-Project",
+    "04-git-http": "04. Git & HTTP",
+    "05-database": "05. Database Fundamentals",
+}
+
+# Quy mô mong muốn mỗi mục (mức mềm ±10%)
+TARGETS = {
+    "01-csharp-basics": (45, 55),
+    "02-linq-async": (35, 45),
+    "03-dotnet-cli": (25, 35),
+    "04-git-http": (45, 55),
+    "05-database": (45, 55),
+}
+
+# Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
+EXPECTED_TOPICS = {
+    "01-csharp-basics": [
+        "dotnet-platform", "type-system", "equality", "generics", "nullability", "strings",
+        "exceptions", "gc-dispose", "code-style", "oop", "delegates-lambda", "language-features",
+    ],
+    "02-linq-async": [
+        "deferred-execution", "ienumerable-iqueryable", "first-single", "projection-grouping",
+        "async-basics", "async-pitfalls", "whenall", "cancellation-configureawait", "async-enumerable",
+    ],
+    "03-dotnet-cli": [
+        "cli-commands", "solution", "csproj", "dependencies", "build-props", "build-config", "publish", "dotnet-tool",
+    ],
+    "04-git-http": [
+        "git-model", "merge-rebase", "undo", "remote-sync", "gitignore-attributes", "stash-cherrypick-conflict",
+        "repo-hosting",
+        "http-methods", "status-codes", "http-headers", "stateless-cookies-cors", "https-tls", "http-versions",
+    ],
+    "05-database": [
+        "sql-basics", "design", "constraints", "indexes", "transactions", "stored-procedures", "triggers",
+    ],
+}
+
+CORE_RATIO = (0.60, 0.70)
+MAX_LETTER_SHARE = 0.35
+
+# Trường bắt buộc của từng loại thẻ; "pitfall" là trường tùy chọn chung
+SCHEMA = {
+    "theory": ["term", "explain", "level", "topics"],
+    "qa": ["q", "a", "level", "topics"],
+    "quiz": ["q", "options", "answer", "explain", "level", "topics"],
+}
+OPTIONAL = {"pitfall"}
+
+
+@dataclass
+class Card:
+    section: str
+    kind: str
+    key: str
+    fields: list[str]
+    tags: list[str]
+    correct: str | None
+    where: str
+
+
+def section_label(section: str) -> str:
+    return SECTIONS[section].replace(". ", " · ", 1)
+
+
+def card_guid(card: Card) -> str:
+    # GUID chỉ phụ thuộc loại + nội dung chính: sửa giải thích / tag rồi import lại → giữ lịch ôn
+    return genanki.guid_for(f"learning-notes|{card.kind}|{card.key}")
+
+
+# ---------------------------------------------------------------- Markdown rút gọn → HTML
+
+BULLET = re.compile(r"^- (.*)$")
+NUMBERED = re.compile(r"^\d+\. (.*)$")
+
+
+def inline(text: str) -> str:
+    # Phần trong `...` giữ nguyên chữ (chỉ escape); phần ngoài mới xử lý **đậm**
+    parts = text.split("`")
+    out = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            out.append(f"<code>{html.escape(part, quote=False)}</code>")
+        else:
+            out.append(re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(part, quote=False)))
+    return "".join(out)
+
+
+def md_to_html(text: str) -> str:
+    blocks = []  # (loại, danh sách dòng)
+    fence = None
+    for line in text.strip().splitlines():
+        line = line.rstrip()
+        if fence is not None:
+            if line.strip().startswith("```"):
+                blocks.append(("pre", fence))
+                fence = None
+            else:
+                fence.append(line)
+            continue
+        if line.strip().startswith("```"):
+            fence = []
+            continue
+        stripped = line.strip()
+        if not stripped:
+            blocks.append(("gap", []))
+            continue
+        for kind, pattern in (("ul", BULLET), ("ol", NUMBERED)):
+            match = pattern.match(stripped)
+            if match:
+                break
+        else:
+            kind, match = "p", None
+        content = match.group(1) if match else stripped
+        if blocks and blocks[-1][0] == kind:
+            blocks[-1][1].append(content)
+        else:
+            blocks.append((kind, [content]))
+    if fence is not None:
+        blocks.append(("pre", fence))
+
+    blocks = [b for b in blocks if b[0] != "gap"]
+    if len(blocks) == 1 and blocks[0][0] == "p":
+        return "<br>".join(inline(line) for line in blocks[0][1])
+
+    out = []
+    for kind, lines in blocks:
+        if kind == "p":
+            out.append("<p>" + "<br>".join(inline(line) for line in lines) + "</p>")
+        elif kind == "pre":
+            out.append("<pre>" + html.escape("\n".join(lines), quote=False) + "</pre>")
+        else:
+            out.append(f"<{kind}>" + "".join(f"<li>{inline(line)}</li>" for line in lines) + f"</{kind}>")
+    return "".join(out)
+
+
+def options_html(options: list[str], where: str) -> tuple[str, str]:
+    if not 2 <= len(options) <= 5:
+        raise ValueError(f"{where}: quiz cần 2–5 đáp án, có {len(options)}")
+    keys = "ABCDE"[: len(options)]
+    items = "".join(
+        f'<li data-key="{k}"><span class="key">{k}</span><span class="text">{md_to_html(text)}</span></li>'
+        for k, text in zip(keys, options)
+    )
+    return f'<ol id="options" class="options">{items}</ol>', keys
+
+
+# ---------------------------------------------------------------- đọc file
+
+def validate(entry: dict, kind: str, where: str):
+    missing = [f for f in SCHEMA[kind] if f not in entry]
+    if missing:
+        raise ValueError(f"{where}: thiếu trường: {', '.join(missing)}")
+    unknown = [f for f in entry if f not in SCHEMA[kind] and f not in OPTIONAL]
+    if unknown:
+        raise ValueError(f"{where}: trường lạ: {', '.join(unknown)}")
+    if entry["level"] not in ("core", "basic"):
+        raise ValueError(f"{where}: level phải là \"core\" hoặc \"basic\", có {entry['level']!r}")
+    topics = entry["topics"]
+    if not isinstance(topics, list) or not topics or not all(isinstance(t, str) and t for t in topics):
+        raise ValueError(f"{where}: topics phải là mảng chuỗi, ít nhất 1 phần tử")
+    if not isinstance(entry.get("pitfall", False), bool):
+        raise ValueError(f"{where}: pitfall phải là true / false")
+    for field in SCHEMA[kind]:
+        value = entry[field]
+        if field == "options":
+            if not isinstance(value, list) or not all(isinstance(o, str) for o in value):
+                raise ValueError(f"{where}: options phải là mảng chuỗi")
+        elif field != "topics" and not isinstance(value, str):
+            raise ValueError(f"{where}: {field} phải là chuỗi")
+
+
+def tags_for(section: str, kind: str, entry: dict) -> list[str]:
+    tags = [f"section::{section}", f"type::{kind}", f"level::{entry['level']}"]
+    if entry.get("pitfall", False):
+        tags.append("pitfall")
+    tags.extend(f"topic::{t}" for t in entry["topics"])
+    return tags
+
+
+def load_file(path: Path) -> dict:
+    try:
+        # utf-8-sig: file lưu từ Visual Studio có BOM vẫn đọc được
+        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"{path.name}: sai cú pháp TOML: {e}") from e
+
+
+def load_cards(cards_dir: Path) -> list[Card]:
+    files = sorted(cards_dir.glob("*.toml"))
+    unknown = [f.stem for f in files if f.stem not in SECTIONS]
+    if unknown:
+        raise ValueError(f"File chưa khai báo trong SECTIONS: {unknown}")
+
+    cards = []
+    seen = {}
+    for path in files:
+        section = path.stem
+        data = load_file(path)
+        extra = [k for k in data if k not in SCHEMA]
+        if extra:
+            raise ValueError(f"{path.name}: bảng lạ: {extra} (chỉ có [[theory]], [[qa]], [[quiz]])")
+
+        for kind in SCHEMA:
+            for i, entry in enumerate(data.get(kind, []), start=1):
+                where = f"{path.name} {kind} #{i}"
+                validate(entry, kind, where)
+                key = (entry["term"] if kind == "theory" else entry["q"]).strip()
+                if (kind, key) in seen:
+                    raise ValueError(f"{where}: trùng với {seen[(kind, key)]}")
+                seen[(kind, key)] = where
+
+                correct = None
+                if kind == "theory":
+                    fields = [md_to_html(entry["term"]), md_to_html(entry["explain"])]
+                elif kind == "qa":
+                    fields = [md_to_html(entry["q"]), md_to_html(entry["a"])]
+                else:
+                    options, keys = options_html(entry["options"], where)
+                    correct = entry["answer"].strip().upper()
+                    if len(correct) != 1 or correct not in keys:
+                        raise ValueError(f"{where}: đáp án đúng {correct!r} không nằm trong {list(keys)}")
+                    fields = [md_to_html(entry["q"]), options, correct, md_to_html(entry["explain"])]
+
+                cards.append(Card(section, kind, key, fields, tags_for(section, kind, entry), correct, where))
+    return cards
+
+
+# ---------------------------------------------------------------- chất lượng & thống kê
+
+def by_section(cards: list[Card]) -> dict[str, list[Card]]:
+    groups = {}
+    for card in cards:
+        groups.setdefault(card.section, []).append(card)
+    return groups
+
+
+def check_quality(cards: list[Card]) -> list[str]:
+    warnings = []
+    for section, items in sorted(by_section(cards).items()):
+        lo, hi = TARGETS[section]
+        low, high = math.ceil(lo * 0.9), math.floor(hi * 1.1)
+        if not low <= len(items) <= high:
+            warnings.append(f"WARN {section}: số thẻ {len(items)} ngoài khoảng {low}–{high}")
+
+        core = sum("level::core" in c.tags for c in items) / len(items)
+        if not CORE_RATIO[0] <= core <= CORE_RATIO[1]:
+            warnings.append(f"WARN {section}: tỉ lệ core {core:.0%} ngoài khoảng 60–70%")
+
+        letters = [c.correct for c in items if c.kind == "quiz"]
+        if len(letters) >= 4:
+            for letter, count in sorted(Counter(letters).items()):
+                if count / len(letters) > MAX_LETTER_SHARE:
+                    warnings.append(f"WARN {section}: đáp án {letter} chiếm {count / len(letters):.0%} (> 35%)")
+
+        declared = EXPECTED_TOPICS.get(section, [])
+        used = {t[len("topic::"):] for c in items for t in c.tags if t.startswith("topic::")}
+        for topic in declared:
+            if topic not in used:
+                warnings.append(f"WARN {section}: chưa có thẻ cho topic::{topic}")
+        if declared:
+            for topic in sorted(used - set(declared)):
+                warnings.append(f"WARN {section}: topic::{topic} chưa khai báo trong EXPECTED_TOPICS")
+    return warnings
+
+
+def stats(cards: list[Card]) -> list[str]:
+    lines = []
+    for section, items in sorted(by_section(cards).items()):
+        kinds = Counter(c.kind for c in items)
+        core = sum("level::core" in c.tags for c in items) / len(items)
+        pitfall = sum("pitfall" in c.tags for c in items) / len(items)
+        letters = Counter(c.correct for c in items if c.kind == "quiz")
+        spread = "-".join(str(letters.get(k, 0)) for k in "ABCD")
+        lines.append(
+            f"{section}: theory {kinds['theory']} / qa {kinds['qa']} / quiz {kinds['quiz']} = {len(items)}"
+            f" · core {core:.0%} · pitfall {pitfall:.0%} · A-B-C-D {spread}"
+        )
+    lines.append(f"Tổng: {len(cards)} thẻ")
+    return lines
+
+
+# ---------------------------------------------------------------- đóng gói
+
+def build_package(cards: list[Card], output: Path) -> list[genanki.Deck]:
+    import templates
+
+    models = {"theory": templates.THEORY_MODEL, "qa": templates.QA_MODEL, "quiz": templates.QUIZ_MODEL}
+    labels = {"theory": "1. Theory", "qa": "2. Q&A", "quiz": "3. Quiz"}
+    decks = {}
+
+    for card in cards:
+        full = f"{ROOT_DECK}::{SECTIONS[card.section]}::{labels[card.kind]}"
+        if full not in decks:
+            decks[full] = genanki.Deck(1_762_200_000 + zlib.crc32(full.encode("utf-8")) % 1_000_000_000, full)
+        flags = ["1" if "pitfall" in card.tags else "", "1" if "level::core" in card.tags else ""]
+        decks[full].add_note(genanki.Note(
+            model=models[card.kind],
+            fields=[*card.fields, section_label(card.section), *flags],
+            tags=card.tags,
+            guid=card_guid(card),
+        ))
+
+    ordered = [decks[name] for name in sorted(decks)]
+    genanki.Package(ordered).write_to_file(output)
+    return ordered
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Console Windows mặc định cp1252 khi chuyển hướng output → in tiếng Việt bị lỗi
+    sys.stdout.reconfigure(encoding="utf-8")
+    cards = load_cards(CARDS_DIR)
+    build_package(cards, OUTPUT)
+    for line in stats(cards):
+        print(line)
+    for line in check_quality(cards):
+        print(line)
+    print(f"→ {OUTPUT.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

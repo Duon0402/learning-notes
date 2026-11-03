@@ -1,0 +1,362 @@
+# 03. .NET CLI & Multi-Project — roadmap.sh/aspnet-core: .NET CLI
+# Phiên bản tham chiếu: .NET 10 SDK
+
+# ================================================================ THEORY
+
+[[theory]]
+term = ".NET CLI (`dotnet`)"
+explain = """
+Công cụ dòng lệnh đi kèm .NET SDK để làm mọi việc với project mà không cần IDE:
+- Tạo: `dotnet new`
+- Build / chạy: `dotnet build`, `dotnet run`, `dotnet watch`
+- Test / đóng gói: `dotnet test`, `dotnet publish`, `dotnet pack`
+- Quản lý: `dotnet sln`, `dotnet add package / reference`
+
+Visual Studio, Rider và CI đều gọi cùng một bộ MSBuild bên dưới.
+"""
+level = "basic"
+topics = ["cli-commands"]
+
+[[theory]]
+term = "Solution (`.sln` / `.slnx`)"
+explain = """
+File gom nhiều project lại để mở, build, test cùng lúc.
+- Chỉ chứa danh sách project và solution folder, **không** chứa code
+- `.slnx`: định dạng XML mới, gọn và dễ merge hơn `.sln`
+- `dotnet build` ở thư mục chứa solution sẽ build mọi project trong đó
+"""
+level = "core"
+topics = ["solution"]
+
+[[theory]]
+term = "SDK-style project (`.csproj`)"
+explain = """
+`<Project Sdk="Microsoft.NET.Sdk">` (web: `Microsoft.NET.Sdk.Web`):
+- Tự include mọi file `.cs` trong thư mục, không cần liệt kê
+- Khai báo gọn: `TargetFramework`, `OutputType`, `Nullable`, `ImplicitUsings`
+- Package khai báo bằng `PackageReference` ngay trong file
+"""
+level = "core"
+topics = ["csproj"]
+
+[[theory]]
+term = "`ImplicitUsings`"
+explain = """
+`<ImplicitUsings>enable</ImplicitUsings>`: SDK tự sinh file `global using` cho các namespace hay dùng (`System`, `System.Linq`, `System.Threading.Tasks`...; web SDK thêm `Microsoft.AspNetCore.*`).
+
+File sinh ra nằm trong `obj/` (`*.GlobalUsings.g.cs`).
+"""
+level = "basic"
+topics = ["csproj"]
+
+[[theory]]
+term = "Transitive dependency (package bắc cầu)"
+explain = """
+Package bạn không khai báo trực tiếp nhưng được kéo vào vì một package khác cần nó.
+
+Vd. `Microsoft.EntityFrameworkCore.SqlServer` → `Microsoft.Data.SqlClient` → `System.Security.Cryptography.Pkcs`.
+Lỗ hổng bảo mật thường nằm ở tầng này.
+"""
+level = "core"
+topics = ["dependencies"]
+
+[[theory]]
+term = "`Directory.Build.props`"
+explain = """
+File MSBuild được **tự động import** vào mọi project nằm trong thư mục đó và các thư mục con.
+
+Dùng để đặt thiết lập chung một lần cho cả solution: `Nullable`, `TreatWarningsAsErrors`, `LangVersion`, analyzer...
+"""
+level = "core"
+topics = ["build-props"]
+
+[[theory]]
+term = "Central Package Management (`Directory.Packages.props`)"
+explain = """
+Quản lý version mọi package ở **một file**:
+- `Directory.Packages.props`: `<ManagePackageVersionsCentrally>true</...>` và các dòng `<PackageVersion Include="..." Version="..." />`
+- `.csproj` chỉ còn `<PackageReference Include="..." />`, không ghi version
+
+Tránh mỗi project dùng một version khác nhau.
+"""
+level = "basic"
+topics = ["build-props"]
+
+[[theory]]
+term = "`global.json`"
+explain = """
+Ghim version .NET SDK cho repo (vd. `"version": "10.0.100"`, kèm `rollForward`).
+
+Mọi máy dev và CI build bằng cùng một SDK, tránh "máy tôi build được".
+"""
+level = "basic"
+topics = ["build-config"]
+
+[[theory]]
+term = "`bin/` vs `obj/`"
+explain = """
+- **`obj/`:** file trung gian — kết quả restore (`project.assets.json`), file sinh tự động, cache build
+- **`bin/`:** output cuối cùng — `.dll`, `.exe`, file config được copy ra
+
+Cả hai đều sinh lại được → luôn đưa vào `.gitignore`.
+"""
+level = "core"
+topics = ["build-config"]
+
+[[theory]]
+term = ".NET tool (global vs local)"
+explain = """
+Ứng dụng console phân phối qua NuGet (vd. `dotnet-ef`, `dotnet-format`).
+- **Global:** `dotnet tool install -g`, dùng mọi nơi trên máy
+- **Local:** khai báo trong `.config/dotnet-tools.json` của repo, version cố định theo repo
+"""
+level = "basic"
+topics = ["dotnet-tool"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Có cần chạy `dotnet restore` trước `dotnet build` không? Lệnh nào tự gọi lệnh nào?"
+a = """
+Không cần — các lệnh tự gọi bước trước:
+- `build` → `restore`
+- `run`, `test`, `publish`, `pack` → `build` (→ `restore`)
+
+Trong CI hay tách bước để rõ log và cache: `dotnet restore` rồi `dotnet build --no-restore`, `dotnet test --no-build`.
+"""
+level = "core"
+topics = ["cli-commands"]
+
+[[qa]]
+q = "`dotnet run` và `dotnet publish` khác nhau thế nào?"
+a = """
+- **`dotnet run`:** build rồi chạy ngay từ source, dùng khi phát triển (đọc `launchSettings.json`)
+- **`dotnet publish`:** build và gom toàn bộ file cần để **triển khai** vào thư mục publish (có thể kèm runtime, single-file, trim)
+
+Deploy lên server luôn dùng output của `publish`, không copy thư mục `bin/Debug`.
+"""
+level = "core"
+topics = ["publish"]
+
+[[qa]]
+q = "`dotnet add package` và `dotnet add reference` khác nhau thế nào?"
+a = """
+- **`add package`:** thêm `<PackageReference>` tới một package NuGet (thư viện bên ngoài, có version)
+- **`add reference`:** thêm `<ProjectReference>` tới một project khác **trong cùng solution** (build cùng nhau, luôn dùng code mới nhất)
+"""
+level = "core"
+topics = ["csproj"]
+
+[[qa]]
+q = "Solution folder trong Visual Studio có phải thư mục thật trên ổ đĩa không?"
+a = """
+Không. Solution folder chỉ là nhóm **ảo** ghi trong file solution để sắp xếp hiển thị.
+
+Bẫy: Add → New Item trên solution folder tạo file ở **thư mục gốc solution**, không phải trong thư mục cùng tên. Nên giữ cấu trúc solution folder trùng với cấu trúc thư mục thật.
+"""
+level = "core"
+topics = ["solution"]
+pitfall = true
+
+[[qa]]
+q = "`PrivateAssets=\"all\"` trên một `PackageReference` dùng khi nào?"
+a = """
+Package chỉ dùng **lúc build** của project này (analyzer, source generator, công cụ như `Microsoft.EntityFrameworkCore.Design`), không cho nó "lan" sang project / package khác đang reference project này.
+"""
+level = "basic"
+topics = ["csproj"]
+
+[[qa]]
+q = "Build báo cảnh báo lỗ hổng (NU1902 / NU1903) ở một package bạn không cài trực tiếp. Xử lý thế nào?"
+a = """
+Đó là package bắc cầu (transitive):
+1. Tìm package cha kéo nó vào
+2. Ưu tiên nâng version package cha lên bản đã dùng dependency đã vá
+3. Chưa có bản cha mới → thêm `PackageReference` trực tiếp tới bản đã vá để ghi đè version bắc cầu
+
+Không tắt cảnh báo để cho qua.
+"""
+level = "core"
+topics = ["dependencies"]
+pitfall = true
+
+[[qa]]
+q = "Publish framework-dependent và self-contained khác nhau thế nào?"
+a = """
+- **Framework-dependent** (mặc định): output nhỏ, máy chạy phải cài sẵn .NET runtime đúng version
+- **Self-contained** (`--self-contained -r linux-x64`): kèm luôn runtime, chạy được trên máy chưa cài .NET nhưng output lớn và phải chọn RID (hệ điều hành / CPU)
+"""
+level = "core"
+topics = ["publish"]
+
+[[qa]]
+q = "Build Debug và Release khác nhau thế nào?"
+a = """
+- **Debug:** không tối ưu, định nghĩa symbol `DEBUG`, debug từng dòng dễ dàng
+- **Release:** compiler tối ưu code, không có `DEBUG` → nhanh hơn, dùng để deploy
+
+Đo hiệu năng luôn trên bản Release.
+"""
+level = "core"
+topics = ["build-config"]
+
+[[qa]]
+q = "Vì sao team nên dùng local tool (`dotnet-tools.json`) thay vì để mỗi người tự cài global tool?"
+a = """
+Version tool được ghim trong repo → mọi máy dev và CI dùng đúng một version (vd. `dotnet-ef` khớp với version EF Core).
+Clone repo xong chỉ cần `dotnet tool restore`.
+"""
+level = "basic"
+topics = ["dotnet-tool"]
+
+[[qa]]
+q = "Vì sao xóa `bin/` và `obj/` thường sửa được lỗi build \"lạ\"?"
+a = """
+`obj/` giữ cache restore và các file sinh ra. Sau khi đổi tên project, đổi TFM, đổi package hay chuyển nhánh, cache cũ có thể không khớp với project hiện tại.
+
+Xóa đi buộc restore và build lại sạch từ đầu.
+"""
+level = "core"
+topics = ["build-config"]
+pitfall = true
+
+[[qa]]
+q = "Solution nhiều tầng `Api` / `Core` / `Tests`: reference theo hướng nào? Vì sao `Core` không reference `Api`?"
+a = """
+- `Api` → `Core`, `Tests` → `Core` (và `Api` nếu test tích hợp)
+- `Core` chứa logic nghiệp vụ, **không biết** gì về tầng web → dùng lại được, test độc lập
+- Reference vòng tròn bị cấm; dependency phải đi một chiều vào trong
+"""
+level = "core"
+topics = ["solution"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Lệnh tạo một project console mới?"
+options = ["`dotnet create console`", "`dotnet new console`", "`dotnet init console`", "`dotnet add console`"]
+answer = "B"
+explain = "`dotnet new <template>`; xem danh sách template bằng `dotnet new list`."
+level = "basic"
+topics = ["cli-commands"]
+
+[[quiz]]
+q = "`dotnet test` có build project trước khi chạy test không?"
+options = [
+  "Có — tự restore và build trước",
+  "Không, phải `dotnet build` trước",
+  "Chỉ restore, không build",
+  "Chỉ khi thêm `--build`",
+]
+answer = "A"
+explain = "Muốn bỏ bước build (đã build ở bước trước của CI) thì dùng `--no-build`."
+level = "core"
+topics = ["cli-commands"]
+
+[[quiz]]
+q = "Từ .NET 8, `dotnet publish` không ghi `-c` thì dùng configuration nào?"
+options = ["`Debug`", "`Release`", "Theo `launchSettings.json`", "Theo `TargetFramework`"]
+answer = "B"
+explain = "Từ .NET 8, `publish` và `pack` mặc định `Release`. `build`, `run`, `test` vẫn mặc định `Debug`."
+level = "core"
+topics = ["publish"]
+pitfall = true
+
+[[quiz]]
+q = "Lệnh thêm một project có sẵn vào solution?"
+options = [
+  "`dotnet add sln App.csproj`",
+  "`dotnet new sln add App.csproj`",
+  "`dotnet sln add App.csproj`",
+  "`dotnet solution include App.csproj`",
+]
+answer = "C"
+explain = "`dotnet sln [file] add <csproj>` (thêm `--solution-folder` để đặt vào solution folder)."
+level = "core"
+topics = ["solution"]
+
+[[quiz]]
+q = "Project cần build cho cả `net8.0` và `net10.0` thì khai báo thế nào?"
+options = [
+  "`<TargetFramework>net8.0;net10.0</TargetFramework>`",
+  "`<Frameworks>net8.0;net10.0</Frameworks>`",
+  "`<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`",
+  "Hai file `.csproj` riêng",
+]
+answer = "C"
+explain = "Nhiều target dùng `TargetFrameworks` (số nhiều). Viết `;` trong `TargetFramework` số ít sẽ lỗi."
+level = "core"
+topics = ["csproj"]
+
+[[quiz]]
+q = "Bật Central Package Management cần đặt thuộc tính nào trong `Directory.Packages.props`?"
+options = [
+  "`ManagePackageVersionsCentrally` = `true`",
+  "`CentralPackages` = `true`",
+  "`UseCentralVersions` = `enable`",
+  "`PackageVersions` = `all`",
+]
+answer = "A"
+explain = "Sau đó khai báo version bằng các dòng `<PackageVersion Include=\"...\" Version=\"...\" />`."
+level = "basic"
+topics = ["build-props"]
+
+[[quiz]]
+q = "Đã bật Central Package Management, `PackageReference` trong `.csproj` viết thế nào?"
+options = [
+  "Có cả `Include` và `Version`",
+  "Chỉ có `Version`",
+  "Không cần khai báo, mọi project tự có mọi package",
+  "Chỉ `Include`, version lấy từ `PackageVersion`",
+]
+answer = "D"
+explain = "Ghi `Version` trong `.csproj` khi đã bật CPM sẽ báo lỗi NU1008 (trừ khi dùng `VersionOverride`)."
+level = "core"
+topics = ["build-props"]
+
+[[quiz]]
+q = "Publish với `-p:PublishSingleFile=true` tạo ra gì?"
+options = [
+  "Một file `.zip`",
+  "Một file `.dll` duy nhất",
+  "Một file thực thi chứa app và các dll (kèm runtime nếu self-contained)",
+  "Một bộ cài `.msi`",
+]
+answer = "C"
+explain = "Single-file gom app vào một file thực thi; vẫn cần chỉ định RID (`-r win-x64`)."
+level = "basic"
+topics = ["publish"]
+
+[[quiz]]
+q = "Clone một repo có `.config/dotnet-tools.json`, lệnh nào cài đủ tool của repo?"
+options = [
+  "`dotnet restore`",
+  "`dotnet tool install`",
+  "`dotnet new tool-manifest`",
+  "`dotnet tool restore`",
+]
+answer = "D"
+explain = "`dotnet tool restore` đọc manifest và cài đúng version. `dotnet new tool-manifest` dùng để **tạo** manifest mới."
+level = "basic"
+topics = ["dotnet-tool"]
+
+[[quiz]]
+q = "Lệnh liệt kê package có lỗ hổng bảo mật, gồm cả package bắc cầu?"
+options = [
+  "`dotnet list package --vulnerable --include-transitive`",
+  "`dotnet list package --outdated`",
+  "`dotnet audit`",
+  "`dotnet nuget scan`",
+]
+answer = "A"
+explain = "Thiếu `--include-transitive` thì chỉ thấy package khai báo trực tiếp. `--outdated` chỉ liệt kê bản cũ, không quan tâm lỗ hổng."
+level = "core"
+topics = ["dependencies"]
+
+[[quiz]]
+q = "`project.assets.json` (kết quả restore) nằm ở đâu?"
+options = ["`bin/`", "`obj/`", "Thư mục gốc solution", "`.config/`"]
+answer = "B"
+explain = "Restore ghi vào `obj/`; build đọc file này để biết dùng dll nào của từng package."
+level = "basic"
+topics = ["build-config"]

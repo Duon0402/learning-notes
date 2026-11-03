@@ -1,0 +1,489 @@
+# 02. LINQ & Async — roadmap.sh/aspnet-core: Learn the Basics of C#
+# Phiên bản tham chiếu: .NET 10 / C# 14
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Deferred execution"
+explain = """
+Query LINQ (`Where`, `Select`, `OrderBy`...) chưa chạy khi khai báo — chỉ lưu "công thức".
+Query chạy khi bị duyệt: `foreach`, `ToList()`, `First()`, `Count()`...
+
+Mỗi lần duyệt là chạy lại từ đầu trên dữ liệu **hiện tại** của nguồn.
+"""
+level = "core"
+topics = ["deferred-execution"]
+
+[[theory]]
+term = "Immediate execution"
+explain = """
+Các toán tử buộc query chạy ngay và trả về kết quả cụ thể:
+- Chuyển thành collection: `ToList()`, `ToArray()`, `ToDictionary()`
+- Lấy một phần tử: `First()`, `Single()`, `ElementAt()`
+- Tổng hợp: `Count()`, `Any()`, `Sum()`, `Max()`
+
+Dùng để "chụp" kết quả lại, tránh chạy query nhiều lần.
+"""
+level = "core"
+topics = ["deferred-execution"]
+
+[[theory]]
+term = "`yield return` (iterator)"
+explain = """
+Method trả `IEnumerable<T>` dùng `yield return` sẽ được compiler biến thành state machine:
+- Trả từng phần tử khi được yêu cầu (lazy), không tạo cả list trong bộ nhớ
+- Thân method chỉ bắt đầu chạy khi duyệt lần đầu — kể cả code kiểm tra tham số
+- `yield break` kết thúc sớm
+"""
+level = "basic"
+topics = ["deferred-execution"]
+
+[[theory]]
+term = "Expression Tree"
+explain = """
+Lambda gán cho `Expression<Func<T, bool>>` không được biên dịch thành code chạy, mà thành **cấu trúc dữ liệu** mô tả biểu thức.
+
+`IQueryable<T>` nhận expression tree để provider (EF Core...) dịch sang ngôn ngữ khác, như SQL.
+"""
+level = "basic"
+topics = ["ienumerable-iqueryable"]
+
+[[theory]]
+term = "`SelectMany`"
+explain = """
+Chiếu mỗi phần tử thành một sequence rồi **làm phẳng** tất cả thành một sequence duy nhất.
+
+Vd. `orders.SelectMany(o => o.Items)` → toàn bộ item của mọi order, thay vì danh sách các danh sách.
+"""
+level = "basic"
+topics = ["projection-grouping"]
+
+[[theory]]
+term = "`GroupBy` và `IGrouping<TKey, TElement>`"
+explain = """
+Gom phần tử theo key. Mỗi nhóm là một `IGrouping` gồm:
+- `Key`: giá trị key
+- Chính nó là `IEnumerable` các phần tử thuộc nhóm
+
+Thường đi kèm `Select(g => new { g.Key, Count = g.Count() })`.
+"""
+level = "basic"
+topics = ["projection-grouping"]
+
+[[theory]]
+term = "`async` / `await`"
+explain = """
+- `async`: cho phép dùng `await` trong method; compiler biến method thành state machine
+- `await`: nếu task chưa xong, **trả thread về** cho caller / thread pool và đăng ký phần còn lại chạy tiếp khi task xong
+
+Mục đích: không chặn thread khi chờ I/O → server phục vụ được nhiều request hơn với ít thread hơn.
+"""
+level = "core"
+topics = ["async-basics"]
+
+[[theory]]
+term = "`Task` / `Task<T>`"
+explain = """
+Đại diện cho một thao tác sẽ hoàn thành trong tương lai (promise / future).
+- Trạng thái: chạy, xong (`RanToCompletion`), lỗi (`Faulted`), bị hủy (`Canceled`)
+- `Task<T>` mang kết quả kiểu `T`
+- Không nhất thiết gắn với một thread: một Task I/O có thể không chiếm thread nào khi đang chờ
+"""
+level = "core"
+topics = ["async-basics"]
+
+[[theory]]
+term = "I/O-bound vs CPU-bound"
+explain = """
+- **I/O-bound** (DB, HTTP, file): chờ thiết bị bên ngoài → dùng `async` / `await` với API async có sẵn
+- **CPU-bound** (tính toán nặng): cần CPU → `Task.Run` (app desktop, để không treo UI) hoặc `Parallel.For` cho xử lý song song
+"""
+level = "core"
+topics = ["async-basics"]
+
+[[theory]]
+term = "`ValueTask<T>`"
+explain = """
+Struct thay cho `Task<T>`, tránh cấp phát object khi method **thường hoàn thành đồng bộ** (vd. có sẵn trong cache).
+
+Mặc định vẫn dùng `Task`; chỉ dùng `ValueTask` khi đo được lợi ích ở đường code nóng.
+"""
+level = "basic"
+topics = ["async-basics"]
+
+[[theory]]
+term = "`CancellationToken`"
+explain = """
+Cơ chế hủy **hợp tác**: bên gọi yêu cầu hủy qua `CancellationTokenSource.Cancel()`, bên làm việc tự kiểm tra và dừng.
+- Truyền token xuống mọi API async hỗ trợ
+- `token.ThrowIfCancellationRequested()` trong vòng lặp dài
+- ASP.NET Core: `HttpContext.RequestAborted` / tham số `CancellationToken` trong action
+"""
+level = "core"
+topics = ["cancellation-configureawait"]
+
+[[theory]]
+term = "`IAsyncEnumerable<T>`"
+explain = """
+Sequence mà mỗi phần tử có thể phải chờ async mới có (stream dữ liệu từ DB / API).
+- Tạo: method `async` dùng `yield return`
+- Duyệt: `await foreach`
+- Xử lý từng phần tử ngay khi tới, không phải chờ cả danh sách
+"""
+level = "basic"
+topics = ["async-enumerable"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Duyệt cùng một query LINQ (deferred) nhiều lần gặp vấn đề gì?"
+a = """
+Query **chạy lại** mỗi lần duyệt:
+- Tốn công gấp nhiều lần; với `IQueryable` là gửi lại câu SQL xuống DB
+- Kết quả giữa các lần có thể khác nhau nếu nguồn thay đổi
+
+Cần dùng nhiều lần → `ToList()` một lần rồi dùng list đó.
+"""
+level = "core"
+topics = ["deferred-execution"]
+pitfall = true
+
+[[qa]]
+q = "`IEnumerable<T>` và `IQueryable<T>` khác nhau thế nào?"
+a = """
+- **`IEnumerable<T>`:** nhận lambda dạng delegate, chạy **trong bộ nhớ** (LINQ to Objects)
+- **`IQueryable<T>`:** nhận expression tree, provider dịch sang SQL và lọc **ở database**
+
+Bẫy: ép `IQueryable` về `IEnumerable` (`AsEnumerable()`, `ToList()`) quá sớm → kéo cả bảng về RAM rồi mới lọc.
+"""
+level = "core"
+topics = ["ienumerable-iqueryable"]
+
+[[qa]]
+q = "Dùng một method C# tự viết trong `Where` của `IQueryable` (EF Core) thì chuyện gì xảy ra?"
+a = """
+Provider không dịch được method đó sang SQL → EF Core (từ 3.0) ném `InvalidOperationException` "could not be translated" lúc chạy, không âm thầm lọc trong RAM.
+
+Sửa: viết điều kiện bằng biểu thức dịch được, hoặc lọc phần dịch được ở DB trước rồi mới lọc tiếp trong RAM.
+"""
+level = "core"
+topics = ["ienumerable-iqueryable"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào dùng `First`, `FirstOrDefault`, `Single`, `SingleOrDefault`?"
+a = """
+- **`First`:** lấy phần tử đầu, rỗng → exception
+- **`FirstOrDefault`:** rỗng → `default` (null / 0)
+- **`Single`:** phải có **đúng một** phần tử, 0 hoặc nhiều hơn 1 → exception
+- **`SingleOrDefault`:** 0 → `default`, nhiều hơn 1 → exception
+
+Tìm theo key duy nhất mà muốn phát hiện dữ liệu trùng → `Single`; chỉ cần một phần tử → `First` (nhanh hơn, dừng sớm).
+"""
+level = "core"
+topics = ["first-single"]
+
+[[qa]]
+q = "Vì sao kiểm tra có phần tử nên dùng `Any()` thay vì `Count() > 0`?"
+a = """
+`Any()` dừng ngay ở phần tử đầu tiên (SQL: `EXISTS`). `Count()` phải đếm hết (SQL: `COUNT(*)`), với sequence lazy là duyệt toàn bộ.
+
+(Với `List` / array, `Count()` được tối ưu nên khác biệt nhỏ — nhưng `Any()` vẫn diễn đạt đúng ý hơn.)
+"""
+level = "basic"
+topics = ["first-single"]
+
+[[qa]]
+q = "`async` / `await` có tạo thread mới không?"
+a = """
+Không. `await` một thao tác I/O không chiếm thread nào trong lúc chờ; khi I/O xong, phần còn lại chạy tiếp trên một thread (thường từ thread pool).
+
+Chỉ `Task.Run` mới đưa việc sang thread pool.
+"""
+level = "core"
+topics = ["async-basics"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao không nên dùng `async void`?"
+a = """
+- Caller không `await` được → không biết khi nào xong
+- Exception không bắt được bằng `try` / `catch` ở caller, thường làm **crash process**
+- Khó viết test
+
+Chỉ dùng cho event handler (vd. `button.Click`); mọi chỗ khác trả về `Task`.
+"""
+level = "core"
+topics = ["async-pitfalls"]
+pitfall = true
+
+[[qa]]
+q = "Gọi `.Result` / `.Wait()` trên Task (sync over async) có vấn đề gì?"
+a = """
+- Chặn thread trong lúc chờ → mất toàn bộ lợi ích của async
+- App có `SynchronizationContext` (WPF, WinForms, ASP.NET cũ) → **deadlock**: thread UI chờ task, task chờ được chạy tiếp trên thread UI
+- ASP.NET Core không deadlock kiểu đó nhưng dễ gây **thread pool starvation** khi tải cao
+- Exception bị bọc trong `AggregateException`
+
+Giải pháp: async xuyên suốt ("async all the way").
+"""
+level = "core"
+topics = ["async-pitfalls"]
+pitfall = true
+
+[[qa]]
+q = "Dùng `Task.Run` để bọc một thao tác I/O trong ASP.NET Core sai ở đâu?"
+a = """
+Chỉ chuyển việc chờ sang một thread khác của thread pool — vẫn có một thread bị chặn, còn tốn thêm chi phí chuyển thread.
+
+Dùng thẳng API async thật (`ReadAsync`, `SaveChangesAsync`, `HttpClient.GetAsync`...).
+"""
+level = "basic"
+topics = ["async-pitfalls"]
+pitfall = true
+
+[[qa]]
+q = "Quên `await` khi gọi một method async thì chuyện gì xảy ra?"
+a = """
+Method vẫn chạy nhưng caller **không chờ** (fire-and-forget):
+- Code phía sau chạy trước khi thao tác xong
+- Exception bị nuốt mất, không ai thấy
+- Trong ASP.NET Core: request kết thúc, `DbContext` bị dispose khi task vẫn đang dùng → lỗi ngẫu nhiên
+
+Compiler cảnh báo CS4014 — không nên bỏ qua.
+"""
+level = "core"
+topics = ["async-pitfalls"]
+pitfall = true
+
+[[qa]]
+q = "Gọi 3 API độc lập với nhau: `await` lần lượt từng cái hay `Task.WhenAll`?"
+a = """
+- **`await` lần lượt:** tổng thời gian ≈ tổng 3 lần gọi
+- **`Task.WhenAll`:** khởi động cả 3 rồi chờ cùng lúc → thời gian ≈ lần gọi lâu nhất
+
+Chỉ dùng `WhenAll` khi các thao tác thật sự độc lập, và không dùng chung một `DbContext` (không hỗ trợ chạy đồng thời).
+"""
+level = "core"
+topics = ["whenall"]
+
+[[qa]]
+q = "`ConfigureAwait(false)` để làm gì? Trong ASP.NET Core còn cần không?"
+a = """
+Báo rằng phần sau `await` không cần quay lại `SynchronizationContext` ban đầu → tránh deadlock và nhanh hơn một chút.
+
+- ASP.NET Core **không có** `SynchronizationContext` → trong code app không còn tác dụng
+- Vẫn nên dùng trong **library** dùng chung, vì library có thể bị gọi từ app WPF / WinForms
+"""
+level = "basic"
+topics = ["cancellation-configureawait"]
+
+[[qa]]
+q = "Vì sao nên truyền `CancellationToken` của request xuống tận lời gọi DB / HTTP trong ASP.NET Core?"
+a = """
+Khi client đóng kết nối hoặc hết timeout, token bị hủy → các truy vấn và lời gọi đang chạy dừng lại, không tốn tài nguyên tính kết quả không ai nhận.
+
+Không truyền xuống thì việc hủy chỉ có tác dụng ở tầng trên cùng.
+"""
+level = "basic"
+topics = ["cancellation-configureawait"]
+
+[[qa]]
+q = "`Thread.Sleep` và `await Task.Delay` khác nhau thế nào?"
+a = """
+- **`Thread.Sleep`:** chặn thread hiện tại suốt thời gian chờ
+- **`await Task.Delay`:** dùng timer, trả thread về trong lúc chờ
+
+Trong method async luôn dùng `Task.Delay` (có thể truyền `CancellationToken` để hủy).
+"""
+level = "core"
+topics = ["async-basics"]
+
+[[qa]]
+q = "`Task` và `Thread` khác nhau thế nào?"
+a = """
+- **`Thread`:** thread thật của OS, tạo tốn kém, tự quản lý vòng đời
+- **`Task`:** thao tác ở mức cao hơn; chạy trên thread pool hoặc không cần thread (I/O); có kết quả, exception, `await`, hủy, kết hợp (`WhenAll`)
+
+Code hiện đại dùng `Task`; hiếm khi cần tạo `Thread` trực tiếp.
+"""
+level = "core"
+topics = ["async-basics"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Toán tử nào làm query LINQ chạy **ngay** (immediate)?"
+options = ["`Where`", "`Select`", "`OrderBy`", "`ToList`"]
+answer = "D"
+explain = "`Where`, `Select`, `OrderBy` đều deferred, chỉ dựng query. `ToList` duyệt và tạo list ngay."
+level = "core"
+topics = ["deferred-execution"]
+
+[[quiz]]
+q = "Tạo query `list.Where(...)` (chưa duyệt), sau đó thêm phần tử thỏa điều kiện vào `list`, rồi mới duyệt query. Kết quả?"
+options = [
+  "Có phần tử mới thêm",
+  "Không có phần tử mới, query đã chụp dữ liệu lúc tạo",
+  "Ném `InvalidOperationException`",
+  "Tùy runtime",
+]
+answer = "A"
+explain = "Deferred execution: query chạy lúc duyệt, trên dữ liệu hiện tại của `list`. (Chỉ ném exception nếu sửa list **trong lúc** đang duyệt.)"
+level = "core"
+topics = ["deferred-execution"]
+pitfall = true
+
+[[quiz]]
+q = "`Single()` khi có 2 phần tử thỏa điều kiện sẽ…"
+options = [
+  "Trả phần tử đầu tiên",
+  "Trả `null`",
+  "Ném `InvalidOperationException`",
+  "Trả phần tử cuối cùng",
+]
+answer = "C"
+explain = "`Single` yêu cầu đúng một phần tử; nhiều hơn một (hoặc không có) đều ném exception."
+level = "core"
+topics = ["first-single"]
+
+[[quiz]]
+q = "`FirstOrDefault()` trên một `List<int>` rỗng trả về?"
+options = ["`null`", "`0`", "Ném exception", "`-1`"]
+answer = "B"
+explain = "Trả `default(int)` = `0`, không phải `null`. Bẫy: không phân biệt được \"rỗng\" với \"phần tử đầu là 0\"."
+level = "core"
+topics = ["first-single"]
+pitfall = true
+
+[[quiz]]
+q = "EF Core dịch `db.Users.FirstOrDefault(u => u.Email == x)` thành SQL dạng nào?"
+options = [
+  "`SELECT TOP(1) ... WHERE Email = @x`",
+  "`SELECT * FROM Users` rồi lọc trong RAM",
+  "`SELECT COUNT(*) ... WHERE Email = @x`",
+  "`SELECT TOP(2) ... WHERE Email = @x`",
+]
+answer = "A"
+explain = "`First` / `FirstOrDefault` → `TOP(1)`. `Single` / `SingleOrDefault` mới dùng `TOP(2)`, để phát hiện có nhiều hơn một dòng."
+level = "basic"
+topics = ["ienumerable-iqueryable"]
+
+[[quiz]]
+q = "`ToDictionary(x => x.Email)` gặp hai phần tử cùng Email thì?"
+options = [
+  "Phần tử sau ghi đè phần tử trước",
+  "Bỏ qua phần tử sau",
+  "Ném `ArgumentException`",
+  "Gộp thành list theo key",
+]
+answer = "C"
+explain = "Key trùng → `ArgumentException`. Một key có thể có nhiều phần tử thì dùng `ToLookup` hoặc `GroupBy`."
+level = "core"
+topics = ["projection-grouping"]
+pitfall = true
+
+[[quiz]]
+q = "Muốn sắp theo `Name`, cùng `Name` thì sắp theo `Age`, viết thế nào?"
+options = [
+  "`OrderBy(x => x.Name).OrderBy(x => x.Age)`",
+  "`OrderBy(x => x.Age).ThenBy(x => x.Name)`",
+  "`OrderBy(x => x.Name, x => x.Age)`",
+  "`OrderBy(x => x.Name).ThenBy(x => x.Age)`",
+]
+answer = "D"
+explain = "`ThenBy` thêm tiêu chí phụ. Gọi `OrderBy` lần hai là sắp lại từ đầu theo tiêu chí mới."
+level = "basic"
+topics = ["projection-grouping"]
+
+[[quiz]]
+q = "`orders.SelectMany(o => o.Items)` trả về?"
+options = [
+  "`IEnumerable<Item>` — tất cả item, đã làm phẳng",
+  "`IEnumerable<List<Item>>`",
+  "`IGrouping<Order, Item>`",
+  "`Dictionary<Order, List<Item>>`",
+]
+answer = "A"
+explain = "`Select(o => o.Items)` mới cho danh sách các danh sách; `SelectMany` làm phẳng thành một sequence."
+level = "core"
+topics = ["projection-grouping"]
+
+[[quiz]]
+q = "`await` một Task **đã hoàn thành** từ trước thì?"
+options = [
+  "Luôn chuyển sang một thread khác",
+  "Gây deadlock",
+  "Ném exception",
+  "Chạy tiếp đồng bộ ngay, không chờ",
+]
+answer = "D"
+explain = "`await` kiểm tra `IsCompleted` trước; task đã xong thì lấy kết quả và chạy tiếp luôn trên thread hiện tại."
+level = "basic"
+topics = ["async-basics"]
+
+[[quiz]]
+q = "`await Task.WhenAll(t1, t2)` khi cả hai task cùng lỗi sẽ ném?"
+options = [
+  "`AggregateException` chứa cả hai",
+  "Exception của task lỗi đầu tiên",
+  "Exception của task lỗi cuối cùng",
+  "Không ném gì",
+]
+answer = "B"
+explain = "`await` chỉ ném exception đầu tiên. Muốn xem tất cả: giữ biến task của `WhenAll` rồi đọc `task.Exception.InnerExceptions`."
+level = "core"
+topics = ["whenall"]
+pitfall = true
+
+[[quiz]]
+q = "Điều nào **không** được làm với một `ValueTask`?"
+options = [
+  "`await` nó",
+  "Trả nó về từ method `async`",
+  "`await` nó hai lần",
+  "Khai báo nó trong interface",
+]
+answer = "C"
+explain = "`ValueTask` chỉ được dùng (await, `AsTask()`) **một lần**. Cần dùng nhiều lần thì gọi `.AsTask()` để lấy `Task`."
+level = "basic"
+topics = ["async-basics"]
+pitfall = true
+
+[[quiz]]
+q = "`token.ThrowIfCancellationRequested()` ném exception gì khi token đã bị hủy?"
+options = ["`OperationCanceledException`", "`TimeoutException`", "`ThreadAbortException`", "`InvalidOperationException`"]
+answer = "A"
+explain = "`OperationCanceledException` (và lớp con `TaskCanceledException`). Middleware / framework coi đó là hủy chứ không phải lỗi."
+level = "basic"
+topics = ["cancellation-configureawait"]
+
+[[quiz]]
+q = "Duyệt một `IAsyncEnumerable<T>` bằng cú pháp nào?"
+options = ["`foreach`", "`await foreach`", "`foreach await`", "`Parallel.ForEach`"]
+answer = "B"
+explain = "`await foreach (var x in source)` — chờ async từng phần tử."
+level = "basic"
+topics = ["async-enumerable"]
+
+[[quiz]]
+q = "Method `async` không có giá trị trả về nên khai báo kiểu trả về là?"
+options = ["`void`", "`Task<void>`", "`Task`", "`object`"]
+answer = "C"
+explain = "Trả `Task` để caller `await` được và bắt được exception. `async void` chỉ dành cho event handler; `Task<void>` không tồn tại."
+level = "core"
+topics = ["async-basics"]
+
+[[quiz]]
+q = "`await Task.WhenAny(t1, t2)` trả về khi nào?"
+options = [
+  "Khi tất cả task xong",
+  "Khi task đầu tiên kết thúc — kể cả kết thúc vì lỗi",
+  "Khi task đầu tiên thành công",
+  "Khi task đầu tiên xong, đồng thời hủy các task còn lại",
+]
+answer = "B"
+explain = "`WhenAny` trả về task kết thúc đầu tiên (có thể đang `Faulted`) và **không** hủy các task khác — phải tự kiểm tra kết quả và tự hủy bằng `CancellationToken`."
+level = "core"
+topics = ["whenall"]
+pitfall = true

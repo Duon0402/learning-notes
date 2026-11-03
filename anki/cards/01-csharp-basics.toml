@@ -1,0 +1,620 @@
+# 01. C# Basics — roadmap.sh/aspnet-core: Learn the Basics of C# (C#, .NET, StyleCop Rules)
+# Phiên bản tham chiếu: .NET 10 / C# 14
+
+# ================================================================ THEORY
+
+[[theory]]
+term = ".NET (hiện đại) vs .NET Framework"
+explain = """
+- **.NET Framework:** chỉ chạy trên Windows, dừng ở 4.8.x, chỉ còn bảo trì
+- **.NET (5+, trước là .NET Core):** cross-platform, open source, hiệu năng cao, phát hành mỗi năm
+
+Project mới luôn chọn .NET hiện đại.
+"""
+level = "core"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = "CLR (Common Language Runtime)"
+explain = """
+Runtime chạy code .NET:
+- JIT biên dịch IL → mã máy
+- Garbage Collector quản lý bộ nhớ
+- Type safety, exception handling, thread
+"""
+level = "core"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = "IL và JIT"
+explain = """
+- **IL (Intermediate Language):** compiler C# biên dịch code thành IL nằm trong file `.dll`, chưa phải mã máy
+- **JIT:** lúc chạy, CLR biên dịch IL → mã máy cho đúng CPU / OS đang chạy
+- **Native AOT:** biên dịch thẳng ra mã máy lúc publish, khởi động nhanh nhưng hạn chế reflection
+"""
+level = "core"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = ".NET SDK vs .NET Runtime"
+explain = """
+- **SDK:** để phát triển — compiler, `dotnet build / run / publish`, kèm luôn runtime
+- **Runtime:** chỉ để chạy app đã build (máy server / máy người dùng)
+"""
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = "Target Framework Moniker (TFM)"
+explain = """
+Chuỗi khai báo app build cho nền tảng nào, đặt trong `<TargetFramework>` của `.csproj`.
+- Ví dụ: `net10.0`, `net8.0`, `netstandard2.0`
+- Nhiều target: `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`
+"""
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = "LTS vs STS"
+explain = """
+- **LTS (Long Term Support):** bản chẵn (.NET 8, .NET 10), hỗ trợ 3 năm — chọn cho production
+- **STS (Standard Term Support):** bản lẻ (.NET 9, .NET 11), hỗ trợ 24 tháng (từ .NET 9; trước đó 18 tháng)
+
+Mỗi tháng 11 ra một bản .NET mới.
+"""
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[theory]]
+term = "Value type vs Reference type"
+explain = """
+- **Value type** (`int`, `bool`, `struct`, `enum`): biến chứa trực tiếp dữ liệu; gán = copy toàn bộ giá trị
+- **Reference type** (`class`, `string`, array, `delegate`): biến chứa reference tới object trên heap; gán = copy reference, hai biến cùng trỏ một object
+"""
+level = "core"
+topics = ["type-system"]
+
+[[theory]]
+term = "Boxing / Unboxing"
+explain = """
+- **Boxing:** value type → `object` / interface: cấp phát object mới trên heap và copy giá trị vào
+- **Unboxing:** lấy giá trị ra, phải cast đúng kiểu gốc
+
+Tốn bộ nhớ và gây áp lực cho GC → dùng generic (`List<int>`) thay vì `ArrayList` / `object`.
+"""
+level = "core"
+topics = ["type-system"]
+
+[[theory]]
+term = "record"
+explain = """
+Kiểu dữ liệu tập trung vào dữ liệu (data-centric), compiler tự sinh:
+- Value equality: `==` / `Equals` so sánh theo giá trị các property
+- `ToString()` in ra các property
+- `with` expression: tạo bản copy có sửa vài property
+- `record` (= `record class`) là reference type; `record struct` là value type
+"""
+level = "core"
+topics = ["type-system", "equality"]
+
+[[theory]]
+term = "Nullable value type vs Nullable reference type"
+explain = """
+- **Nullable value type** (`int?`): kiểu thật `Nullable<int>`, có `HasValue` / `Value` — có hiệu lực lúc runtime
+- **Nullable reference type** (`string?`): chỉ là annotation cho compiler phân tích và cảnh báo; runtime không khác gì `string`
+"""
+level = "core"
+topics = ["nullability"]
+
+[[theory]]
+term = "Generic constraint (`where T : ...`)"
+explain = """
+Giới hạn kiểu được truyền vào để dùng được thành viên của nó:
+- `class` / `struct`: reference type / value type
+- `new()`: có constructor không tham số
+- `notnull`, `unmanaged`
+- Base class hoặc interface: `where T : IComparable<T>`
+"""
+level = "core"
+topics = ["generics"]
+
+[[theory]]
+term = "`IDisposable` và `using`"
+explain = """
+- `IDisposable.Dispose()`: giải phóng tài nguyên ngay khi dùng xong (connection, file, stream...)
+- `using` đảm bảo `Dispose()` được gọi kể cả khi có exception
+- `using var x = ...;`: Dispose ở cuối scope chứa nó
+- Bất đồng bộ: `IAsyncDisposable` + `await using`
+"""
+level = "core"
+topics = ["gc-dispose"]
+
+[[theory]]
+term = "Garbage Collector và generation"
+explain = """
+GC tự thu hồi object trên heap không còn được tham chiếu.
+- **Gen 0:** object mới, thu gom thường xuyên và rẻ
+- **Gen 1:** vùng đệm
+- **Gen 2:** object sống lâu, thu gom ít và tốn kém
+
+Đa số object chết trẻ, nên GC tập trung vào Gen 0.
+"""
+level = "core"
+topics = ["gc-dispose"]
+
+[[theory]]
+term = "Delegate, `Func`, `Action`"
+explain = """
+Delegate là kiểu đại diện cho một method có chữ ký cụ thể (type-safe function pointer).
+- `Func<T1, ..., TResult>`: có giá trị trả về (tham số kiểu cuối là kiểu trả về)
+- `Action<T1, ...>`: trả về `void`
+- `Predicate<T>`: trả về `bool`
+
+Lambda (`x => x * 2`) là cách viết gọn để tạo delegate.
+"""
+level = "core"
+topics = ["delegates-lambda"]
+
+[[theory]]
+term = "Extension method"
+explain = """
+Thêm method cho kiểu có sẵn mà không sửa / kế thừa kiểu đó.
+- Method `static` trong `static class`, tham số đầu có `this`: `static bool IsEmpty(this string s)`
+- Chỉ là cú pháp: compiler đổi `s.IsEmpty()` thành `Ext.IsEmpty(s)`
+- LINQ được xây dựng hoàn toàn bằng extension method
+"""
+level = "basic"
+topics = ["language-features"]
+
+[[theory]]
+term = "StyleCop / Roslyn analyzer"
+explain = """
+Công cụ kiểm tra code lúc build theo bộ rule chung của team.
+- Cài package `StyleCop.Analyzers`; cấu hình thêm trong `stylecop.json`
+- Bật / tắt và đặt mức nghiêm trọng từng rule trong `.editorconfig`
+- Kết hợp `TreatWarningsAsErrors` để vi phạm làm build fail
+"""
+level = "basic"
+topics = ["code-style"]
+
+[[theory]]
+term = "Access modifiers"
+explain = """
+- `public`: mọi nơi
+- `private`: chỉ trong class
+- `protected`: class và class con
+- `internal`: trong cùng assembly
+- `protected internal`: class con **hoặc** cùng assembly
+- `private protected`: class con **và** cùng assembly
+"""
+level = "core"
+topics = ["oop"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "4 tính chất của OOP là gì?"
+a = """
+- **Encapsulation:** giấu dữ liệu, chỉ mở qua method / property
+- **Inheritance:** class con kế thừa và mở rộng class cha
+- **Polymorphism:** cùng lời gọi, hành vi khác theo kiểu thật lúc runtime (`virtual` / `override`, interface)
+- **Abstraction:** chỉ lộ ra "làm gì", giấu "làm thế nào" (abstract class, interface)
+"""
+level = "core"
+topics = ["oop"]
+
+[[qa]]
+q = "Abstract class và Interface khác nhau thế nào? Khi nào dùng cái nào?"
+a = """
+- **Abstract class:** kế thừa được một class; có field, constructor, code dùng chung → dùng khi các class con có quan hệ "là một" và chung logic
+- **Interface:** implement được nhiều; định nghĩa "hợp đồng" khả năng (từ C# 8 có default implementation nhưng không có field instance) → dùng khi cần nhiều class không liên quan cùng một khả năng, dễ mock khi test
+"""
+level = "core"
+topics = ["oop"]
+
+[[qa]]
+q = "`override` và `new` (method hiding) khác nhau thế nào?"
+a = """
+- **`override`:** ghi đè method `virtual`; gọi qua biến kiểu class cha vẫn chạy bản của class con (polymorphism)
+- **`new`:** che method cha; gọi qua biến kiểu class cha thì chạy bản của **class cha**
+
+Bẫy: quên `virtual` / `override` → method bị che thay vì ghi đè, polymorphism không hoạt động.
+"""
+level = "core"
+topics = ["oop"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào nên dùng `struct` thay vì `class`?"
+a = """
+Khi kiểu đó nhỏ (khoảng ≤ 16 byte), mang ý nghĩa một giá trị, nên bất biến và không cần kế thừa (vd. `Point`, `Money`).
+
+Tránh struct lớn hoặc hay bị box: copy khi gán / truyền tham số sẽ tốn hơn dùng class.
+"""
+level = "core"
+topics = ["type-system"]
+
+[[qa]]
+q = "\"Value type luôn nằm trên stack\" — đúng không?"
+a = """
+Không. Value type nằm ở nơi biến của nó được khai báo:
+- Biến local thường ở stack (hoặc register)
+- Là field của một class, phần tử của array, bị box, hay bị lambda capture → nằm trên heap cùng object chứa nó
+
+Khác biệt thật là **ngữ nghĩa copy**, không phải vị trí lưu.
+"""
+level = "core"
+topics = ["type-system"]
+pitfall = true
+
+[[qa]]
+q = "`==` và `Equals()` khác nhau thế nào?"
+a = """
+- **`Equals()`:** method `virtual`, chọn theo kiểu thật lúc runtime; mặc định so sánh reference (class) hoặc giá trị các field (struct)
+- **`==`:** operator, chọn lúc compile theo kiểu khai báo của biến; class có thể overload (`string`, `record` so sánh giá trị)
+
+Bẫy: hai biến kiểu `object` chứa `string` → `==` so sánh reference.
+"""
+level = "core"
+topics = ["equality"]
+
+[[qa]]
+q = "`string` là immutable nghĩa là gì? Hệ quả?"
+a = """
+Mọi thao tác "sửa" (`Replace`, `+`, `ToUpper`...) đều tạo string mới, string cũ không đổi.
+- Thread-safe, dùng làm key của `Dictionary` an toàn
+- Compiler có thể intern (dùng chung) các literal giống nhau
+- Nối chuỗi nhiều lần trong vòng lặp tạo rất nhiều object rác
+"""
+level = "core"
+topics = ["strings"]
+
+[[qa]]
+q = "`throw;` và `throw ex;` trong `catch` khác nhau thế nào?"
+a = """
+- **`throw;`:** ném lại đúng exception đó, **giữ nguyên stack trace** gốc
+- **`throw ex;`:** reset stack trace về dòng hiện tại → mất vị trí lỗi thật
+
+Muốn bọc thêm thông tin: `throw new MyException("...", ex);` (truyền `ex` làm `InnerException`).
+"""
+level = "core"
+topics = ["exceptions"]
+pitfall = true
+
+[[qa]]
+q = "Khối `finally` có luôn được chạy không?"
+a = """
+Gần như luôn: kể cả khi `return` hay có exception trong `try` / `catch`.
+
+Ngoại lệ — không chạy khi:
+- `Environment.FailFast()` hoặc process bị kill
+- `StackOverflowException`
+- `try` lặp vô hạn
+"""
+level = "basic"
+topics = ["exceptions"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào cần implement `IDisposable`? Finalizer khác `Dispose()` thế nào?"
+a = """
+Cần khi class giữ tài nguyên GC không tự giải phóng kịp thời: connection, file handle, stream, hoặc một object `IDisposable` khác.
+- **`Dispose()`:** chủ động gọi (qua `using`), giải phóng ngay, có thể dự đoán
+- **Finalizer (`~MyClass`):** GC gọi lúc nào không biết trước, làm chậm thu gom — chỉ là lưới an toàn cho unmanaged resource
+"""
+level = "core"
+topics = ["gc-dispose"]
+
+[[qa]]
+q = "`const` và `readonly` khác nhau thế nào? Bẫy khi đổi giá trị `const` trong library?"
+a = """
+- **`const`:** hằng lúc compile, chỉ cho kiểu nguyên thủy / `string`, ngầm là `static`
+- **`readonly`:** gán một lần lúc khai báo hoặc trong constructor, giá trị quyết định lúc runtime, kiểu bất kỳ
+
+Bẫy: giá trị `const` được **chép thẳng** vào assembly gọi nó. Đổi `const` trong library mà không build lại project dùng nó → project đó vẫn dùng giá trị cũ. Giá trị có thể đổi → dùng `static readonly`.
+"""
+level = "core"
+topics = ["language-features"]
+pitfall = true
+
+[[qa]]
+q = "`event` khác một field delegate `public` thế nào?"
+a = """
+`event` giới hạn bên ngoài chỉ được `+=` / `-=` (đăng ký / hủy đăng ký).
+Chỉ class khai báo mới được gọi (raise) event hoặc gán đè toàn bộ.
+
+Field delegate `public` thì ai cũng gọi được, hoặc `= null` xóa hết handler của người khác.
+"""
+level = "basic"
+topics = ["delegates-lambda"]
+
+[[qa]]
+q = "Lambda capture biến vòng lặp `for` gặp bẫy gì?"
+a = """
+Lambda capture **biến**, không phải giá trị tại thời điểm tạo. Biến đếm của `for` chỉ có một → mọi lambda tạo trong vòng lặp đều thấy giá trị cuối cùng.
+
+- Sửa: copy sang biến local trong thân vòng lặp rồi capture biến đó
+- `foreach` không bị (từ C# 5 mỗi vòng lặp là một biến mới)
+"""
+level = "basic"
+topics = ["delegates-lambda"]
+pitfall = true
+
+[[qa]]
+q = "Toán tử null-forgiving `!` (vd. `name!`) làm gì? Khi nào nên dùng?"
+a = """
+Chỉ tắt cảnh báo nullable của compiler, **không** kiểm tra gì lúc runtime — nếu thật sự null vẫn `NullReferenceException`.
+
+Chỉ dùng khi chắc chắn không null mà compiler không suy ra được. Lạm dụng `!` là tắt luôn tác dụng của Nullable reference types.
+"""
+level = "basic"
+topics = ["nullability"]
+pitfall = true
+
+[[qa]]
+q = "`var` và `dynamic` khác nhau thế nào?"
+a = """
+- **`var`:** vẫn là static typing — compiler suy ra kiểu lúc compile, sai kiểu báo lỗi compile
+- **`dynamic`:** bỏ kiểm tra kiểu lúc compile, mọi lời gọi được phân giải lúc runtime → sai thì `RuntimeBinderException`
+"""
+level = "basic"
+topics = ["language-features"]
+
+[[qa]]
+q = "Covariance / contravariance trong generic là gì?"
+a = """
+- **Covariance (`out T`):** dùng kiểu con thay cho kiểu cha ở vị trí trả về. Vd. `IEnumerable<string>` gán được cho `IEnumerable<object>`
+- **Contravariance (`in T`):** ngược lại, ở vị trí tham số. Vd. `Action<object>` gán được cho `Action<string>`
+
+Chỉ áp dụng cho interface và delegate, với reference type.
+"""
+level = "basic"
+topics = ["generics"]
+
+[[qa]]
+q = "Vì sao nên dùng generic (`List<T>`) thay vì collection kiểu `object` (`ArrayList`)?"
+a = """
+- **Type safety:** sai kiểu bị bắt lúc compile thay vì `InvalidCastException` lúc runtime
+- **Hiệu năng:** value type không bị boxing / unboxing
+- Không cần cast khi lấy phần tử ra
+"""
+level = "core"
+topics = ["generics"]
+
+[[qa]]
+q = "Exception filter `catch (X ex) when (...)` dùng khi nào? Khác gì `catch` rồi `if` + `throw;`?"
+a = """
+Chỉ bắt exception khi điều kiện đúng (vd. `when (ex.StatusCode == 404)`).
+
+Điều kiện sai → exception đi tiếp như chưa từng bị bắt: stack **không bị unwind**, debugger và log thấy đúng chỗ lỗi gốc. `catch` rồi `throw;` thì stack đã bị unwind.
+"""
+level = "basic"
+topics = ["exceptions"]
+
+[[qa]]
+q = "Vì sao nên bật analyzer và `TreatWarningsAsErrors` trong CI?"
+a = """
+- Code style thống nhất mà không cần tranh luận khi review
+- Cảnh báo quan trọng (nullable, async không `await`...) không bị bỏ qua dần
+- Vi phạm làm build fail ngay trong pull request, trước khi merge
+"""
+level = "basic"
+topics = ["code-style"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Member (field, method) trong class không ghi access modifier thì mặc định là?"
+options = ["`public`", "`internal`", "`private`", "`protected`"]
+answer = "C"
+explain = "Member mặc định `private`. `internal` là mặc định của **type** top-level (class, struct)."
+level = "core"
+topics = ["oop"]
+
+[[quiz]]
+q = "Class top-level không ghi access modifier thì mặc định là?"
+options = ["`internal`", "`public`", "`private`", "`protected internal`"]
+answer = "A"
+explain = "Type top-level mặc định `internal` (chỉ dùng trong cùng assembly). Type top-level không thể là `private`."
+level = "basic"
+topics = ["oop"]
+
+[[quiz]]
+q = "`private protected` cho phép truy cập từ đâu?"
+options = [
+  "Class con ở bất kỳ assembly nào",
+  "Mọi class trong cùng assembly",
+  "Class con nằm trong cùng assembly",
+  "Chỉ bên trong class khai báo",
+]
+answer = "C"
+explain = "`private protected` = class con **và** cùng assembly. `protected internal` mới là class con **hoặc** cùng assembly."
+level = "basic"
+topics = ["oop"]
+
+[[quiz]]
+q = "Unbox một `int` đã bị box (`object o = 42;`) trực tiếp sang `long` bằng `(long)o` sẽ…"
+options = [
+  "Trả về `42L`",
+  "Báo lỗi compile",
+  "Bị overflow",
+  "Ném `InvalidCastException`",
+]
+answer = "D"
+explain = "Unboxing phải đúng kiểu gốc. Đúng cách: `(long)(int)o` — unbox về `int` rồi mới convert."
+level = "core"
+topics = ["type-system"]
+pitfall = true
+
+[[quiz]]
+q = "Với `record` (record class), `a == b` so sánh theo gì?"
+options = [
+  "Reference (cùng object)",
+  "Giá trị tất cả property",
+  "Chỉ property `Id`",
+  "`GetHashCode()`",
+]
+answer = "B"
+explain = "Compiler sinh value equality cho record. Class thường mới so sánh reference."
+level = "core"
+topics = ["equality"]
+
+[[quiz]]
+q = "Hai biến khai báo kiểu `object`, trỏ tới hai instance `string` khác nhau nhưng cùng nội dung. `a == b` trả về?"
+options = [
+  "`false` — `==` của `object` so sánh reference",
+  "`true` — `string` overload `==`",
+  "Báo lỗi compile",
+  "Ném exception",
+]
+answer = "A"
+explain = "Operator được chọn lúc compile theo kiểu khai báo (`object`), nên overload `==` của `string` không được dùng. `a.Equals(b)` mới trả về `true`."
+level = "core"
+topics = ["equality"]
+pitfall = true
+
+[[quiz]]
+q = "`readonly struct` đảm bảo điều gì?"
+options = [
+  "Struct không thể bị kế thừa",
+  "Mọi field đều readonly, compiler tránh được defensive copy",
+  "Luôn được cấp phát trên stack",
+  "Không thể gán `null`",
+]
+answer = "B"
+explain = "Struct vốn đã không kế thừa được và không null được. `readonly struct` bảo đảm bất biến, nhờ đó compiler bỏ được các bản copy phòng thủ khi truyền `in` / gọi method."
+level = "basic"
+topics = ["type-system"]
+
+[[quiz]]
+q = "`int?` thực chất là kiểu gì?"
+options = [
+  "`Nullable<int>` — một struct",
+  "Một class bọc `int`",
+  "`int` với giá trị đặc biệt `-1` cho null",
+  "Reference type",
+]
+answer = "A"
+explain = "`Nullable<T>` là struct có `HasValue` và `Value`, vẫn là value type."
+level = "core"
+topics = ["nullability"]
+
+[[quiz]]
+q = "Constraint nào cho phép viết `new T()` trong method generic?"
+options = ["`where T : class`", "`where T : notnull`", "`where T : new()`", "`where T : IDisposable`"]
+answer = "C"
+explain = "`new()` yêu cầu T có constructor public không tham số. `class` chỉ bảo đảm là reference type, không bảo đảm có constructor đó."
+level = "core"
+topics = ["generics"]
+
+[[quiz]]
+q = "Nối chuỗi 10.000 lần trong vòng lặp, cách nào tối ưu nhất?"
+options = ["`s += x`", "`string.Format`", "String interpolation `$\"...\"`", "`StringBuilder`"]
+answer = "D"
+explain = "String immutable: mỗi lần `+=` / `Format` / interpolation tạo string mới và copy lại toàn bộ. `StringBuilder` ghi vào buffer có thể mở rộng."
+level = "core"
+topics = ["strings"]
+
+[[quiz]]
+q = "Object có kích thước từ 85.000 byte trở lên được cấp phát ở đâu?"
+options = ["Gen 0", "Gen 1", "Stack", "Large Object Heap (LOH)"]
+answer = "D"
+explain = "Object ≥ 85.000 byte vào LOH, được thu gom cùng Gen 2 và mặc định không bị nén (compact) → dễ phân mảnh."
+level = "basic"
+topics = ["gc-dispose"]
+
+[[quiz]]
+q = "Với `using var stream = File.OpenRead(path);`, `Dispose()` được gọi khi nào?"
+options = [
+  "Ngay sau dòng khai báo",
+  "Khi kết thúc scope (khối `{}`) chứa nó",
+  "Khi GC thu gom object",
+  "Khi ứng dụng tắt",
+]
+answer = "B"
+explain = "`using` declaration dispose ở cuối scope bao quanh, kể cả khi có exception. GC không bao giờ gọi `Dispose()`."
+level = "core"
+topics = ["gc-dispose"]
+
+[[quiz]]
+q = "JIT biên dịch một method sang mã máy vào lúc nào?"
+options = [
+  "Lúc `dotnet build`",
+  "Lúc cài đặt ứng dụng",
+  "Lần đầu method đó được gọi",
+  "Toàn bộ method lúc ứng dụng khởi động",
+]
+answer = "C"
+explain = "JIT biên dịch theo nhu cầu, lần gọi đầu tiên. Tiered compilation có thể biên dịch lại method hay dùng với tối ưu cao hơn."
+level = "core"
+topics = ["dotnet-platform"]
+
+[[quiz]]
+q = "Phiên bản nào là LTS?"
+options = [".NET 10", ".NET 9", ".NET 11", ".NET 7"]
+answer = "A"
+explain = "Bản chẵn là LTS (.NET 8, .NET 10); bản lẻ là STS."
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[quiz]]
+q = "`Func<int, string>` là delegate…"
+options = [
+  "Nhận `string`, trả về `int`",
+  "Nhận `int`, trả về `string`",
+  "Nhận `int` và `string`, trả về `void`",
+  "Nhận `int`, trả về `bool`",
+]
+answer = "B"
+explain = "Tham số kiểu **cuối cùng** của `Func` là kiểu trả về. Trả `void` thì dùng `Action`."
+level = "core"
+topics = ["delegates-lambda"]
+
+[[quiz]]
+q = "Kiểu có instance method `M()` và một extension method `M()` cùng chữ ký. Gọi `x.M()` sẽ…"
+options = [
+  "Gọi extension method",
+  "Báo lỗi ambiguous",
+  "Chọn lúc runtime",
+  "Gọi instance method",
+]
+answer = "D"
+explain = "Instance method luôn được ưu tiên, extension method chỉ được xét khi không tìm thấy. Thêm method trùng tên vào class có thể âm thầm \"che\" extension đang dùng."
+level = "basic"
+topics = ["language-features"]
+pitfall = true
+
+[[quiz]]
+q = "Bật `<Nullable>enable</Nullable>` rồi khai báo `string? name`. Lúc runtime điều gì thay đổi?"
+options = [
+  "Compiler chèn kiểm tra null, ném exception sớm",
+  "Không gì cả — chỉ có cảnh báo lúc compile",
+  "`string?` trở thành `Nullable<string>`",
+  "Gán `null` cho `string` không `?` sẽ ném exception",
+]
+answer = "B"
+explain = "Nullable reference types chỉ là phân tích tĩnh. Runtime không kiểm tra gì; `NullReferenceException` vẫn có thể xảy ra."
+level = "core"
+topics = ["nullability"]
+pitfall = true
+
+[[quiz]]
+q = "Đặt `catch (Exception)` **trước** `catch (IOException)` trong cùng một `try` thì?"
+options = [
+  "`IOException` vẫn được bắt ở khối riêng của nó",
+  "Runtime tự chọn khối khớp nhất",
+  "Báo lỗi compile",
+  "Cả hai khối cùng chạy",
+]
+answer = "C"
+explain = "Lỗi CS0160: khối trước đã bắt mọi exception kiểu đó. Luôn sắp xếp `catch` từ cụ thể đến tổng quát."
+level = "core"
+topics = ["exceptions"]
+
+[[quiz]]
+q = "Muốn tắt hoặc đổi mức nghiêm trọng một rule StyleCop (vd. SA1101) cho cả solution, cấu hình ở đâu?"
+options = ["`.editorconfig`", "`stylecop.json`", "`launchSettings.json`", "`appsettings.json`"]
+answer = "A"
+explain = "Severity đặt trong `.editorconfig`: `dotnet_diagnostic.SA1101.severity = none`. `stylecop.json` chỉ chứa thiết lập riêng của rule (tên công ty, vị trí `using`...)."
+level = "basic"
+topics = ["code-style"]

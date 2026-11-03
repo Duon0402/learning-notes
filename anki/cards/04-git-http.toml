@@ -1,0 +1,605 @@
+# 04. Git & HTTP — roadmap.sh/aspnet-core: General Development Skills
+# (Git - Version Control, GitHub / GitLab / BitBucket, HTTP / HTTPS Protocol)
+
+# ================================================================ THEORY — Git
+
+[[theory]]
+term = "Working tree, Staging area (index), Repository"
+explain = """
+- **Working tree:** file đang sửa trên ổ đĩa
+- **Staging area (index):** những thay đổi đã `git add`, sẽ vào commit tiếp theo
+- **Repository (`.git`):** lịch sử các commit đã lưu
+"""
+level = "core"
+topics = ["git-model"]
+
+[[theory]]
+term = "Commit"
+explain = """
+**Snapshot** toàn bộ project tại một thời điểm (không phải chỉ lưu diff), gồm:
+- Hash SHA định danh duy nhất, tính từ nội dung
+- Tác giả, thời gian, message
+- Con trỏ tới commit cha (merge commit có 2 cha)
+
+Commit là bất biến: "sửa" commit thực chất là tạo commit mới.
+"""
+level = "core"
+topics = ["git-model"]
+
+[[theory]]
+term = "Branch và `HEAD`"
+explain = """
+- **Branch:** chỉ là một con trỏ (tên) trỏ tới một commit; commit mới thì con trỏ tự tiến lên → tạo branch rất rẻ
+- **`HEAD`:** con trỏ cho biết đang đứng ở đâu, thường trỏ tới branch hiện tại
+"""
+level = "core"
+topics = ["git-model"]
+
+[[theory]]
+term = "Detached HEAD"
+explain = """
+`HEAD` trỏ thẳng vào một commit thay vì một branch (vd. `git checkout <hash>` hoặc checkout một tag).
+
+Commit tạo ra lúc này không thuộc branch nào → chuyển đi chỗ khác là "mất" (chỉ còn trong `reflog`). Muốn giữ: `git switch -c <tên-branch-mới>`.
+"""
+level = "basic"
+topics = ["git-model"]
+pitfall = true
+
+[[theory]]
+term = "Fast-forward merge"
+explain = """
+Khi branch đích không có commit mới nào kể từ lúc tách nhánh, Git chỉ cần **dời con trỏ** branch đích lên commit mới nhất — không tạo merge commit.
+
+`git merge --no-ff` buộc tạo merge commit để giữ dấu vết "đã có một nhánh tính năng".
+"""
+level = "basic"
+topics = ["merge-rebase"]
+
+[[theory]]
+term = "`git reflog`"
+explain = """
+Nhật ký **cục bộ** mọi lần `HEAD` di chuyển (commit, checkout, reset, rebase...), mặc định giữ khoảng 90 ngày.
+
+Là "lưới an toàn": tìm lại commit sau khi `reset --hard` nhầm hay rebase hỏng, rồi `git reset --hard <hash>` hoặc tạo branch từ hash đó.
+"""
+level = "core"
+topics = ["undo"]
+
+[[theory]]
+term = "`.gitattributes` và line ending"
+explain = """
+Windows dùng CRLF, Linux / macOS dùng LF. Không thống nhất → diff báo sửa cả file dù không đổi gì.
+
+`.gitattributes` với `* text=auto` để Git chuẩn hóa: lưu LF trong repo, chuyển theo hệ điều hành khi checkout. Cấu hình nằm trong repo nên áp dụng cho cả team (khác `core.autocrlf` chỉ là thiết lập trên từng máy).
+"""
+level = "basic"
+topics = ["gitignore-attributes"]
+
+[[theory]]
+term = "`git stash`"
+explain = """
+Cất tạm các thay đổi chưa commit để có working tree sạch (vd. cần chuyển branch gấp).
+- `git stash` / `git stash push -m "..."`: cất
+- `git stash pop`: lấy lại và xóa khỏi stash
+- `git stash list`: xem danh sách
+"""
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+
+[[theory]]
+term = "`git cherry-pick`"
+explain = """
+Áp dụng thay đổi của một (hoặc vài) commit cụ thể lên branch hiện tại, tạo thành **commit mới** (hash khác).
+
+Hay dùng để đưa một bản sửa lỗi từ `main` sang branch release mà không merge cả branch.
+"""
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+
+# ================================================================ THEORY — GitHub / GitLab
+
+[[theory]]
+term = "Pull Request / Merge Request"
+explain = """
+Yêu cầu merge một branch vào branch khác, kèm nơi để review code, thảo luận và chạy CI trước khi merge.
+- GitHub, Bitbucket: **Pull Request (PR)**
+- GitLab: **Merge Request (MR)**
+
+Cùng một khái niệm, chỉ khác tên gọi.
+"""
+level = "core"
+topics = ["repo-hosting"]
+
+# ================================================================ THEORY — HTTP
+
+[[theory]]
+term = "Cấu trúc HTTP request / response"
+explain = """
+- **Request:** method + URL + version, header, body (tùy chọn)
+- **Response:** status code + reason, header, body
+
+Vd. `POST /api/orders HTTP/1.1` + `Content-Type: application/json` + body JSON → `201 Created` + `Location: /api/orders/42`.
+"""
+level = "core"
+topics = ["http-methods"]
+
+[[theory]]
+term = "Safe và idempotent method"
+explain = """
+- **Safe:** không thay đổi dữ liệu trên server — `GET`, `HEAD`, `OPTIONS`
+- **Idempotent:** gọi 1 lần hay N lần cho cùng kết quả trên server — các method safe, cùng `PUT` và `DELETE`
+- `POST` không idempotent; `PATCH` không bảo đảm idempotent
+
+Ý nghĩa thực tế: request idempotent có thể **retry an toàn** khi mạng lỗi.
+"""
+level = "core"
+topics = ["http-methods"]
+
+[[theory]]
+term = "HTTP là stateless"
+explain = """
+Mỗi request độc lập; server không tự nhớ gì về request trước của cùng client.
+
+Để "nhớ" người dùng, client phải tự gửi lại thông tin trong mỗi request: cookie (session, auth cookie) hoặc header `Authorization: Bearer <token>`.
+Nhờ stateless mà dễ scale ngang (nhiều server sau load balancer).
+"""
+level = "core"
+topics = ["stateless-cookies-cors"]
+
+[[theory]]
+term = "CORS (Cross-Origin Resource Sharing)"
+explain = """
+Browser mặc định chặn JavaScript đọc response từ **origin khác** (khác scheme, domain hoặc port) — Same-Origin Policy.
+
+Server cho phép bằng header `Access-Control-Allow-Origin`... Request "không đơn giản" (method `PUT` / `DELETE`, header tùy chỉnh, JSON) sẽ được browser gửi **preflight** `OPTIONS` trước.
+"""
+level = "core"
+topics = ["stateless-cookies-cors"]
+
+[[theory]]
+term = "HTTPS / TLS"
+explain = """
+HTTPS = HTTP chạy trên TLS. TLS handshake:
+1. Thỏa thuận version và bộ mã hóa
+2. Server gửi certificate; client kiểm tra chuỗi tin cậy tới CA và tên miền
+3. Trao đổi khóa → sinh khóa đối xứng cho phiên
+
+Sau đó mọi dữ liệu được mã hóa bằng khóa đối xứng (nhanh).
+"""
+level = "core"
+topics = ["https-tls"]
+
+[[theory]]
+term = "HTTP/3 (QUIC)"
+explain = """
+HTTP/3 chạy trên **QUIC** (dựa trên UDP) thay vì TCP:
+- Mất một gói tin không làm nghẽn các stream khác (hết head-of-line blocking ở tầng TCP)
+- Kết nối nhanh hơn, TLS 1.3 tích hợp sẵn
+- Đổi mạng (Wi-Fi → 4G) không phải kết nối lại
+"""
+level = "basic"
+topics = ["http-versions"]
+
+[[theory]]
+term = "`ETag` và conditional request"
+explain = """
+Server gửi `ETag` (mã phiên bản của resource). Lần sau client gửi `If-None-Match: <etag>`:
+- Không đổi → `304 Not Modified`, không gửi lại body (tiết kiệm băng thông)
+- Đã đổi → `200` kèm dữ liệu mới
+
+`If-Match` dùng cho optimistic concurrency khi cập nhật (sai → `412 Precondition Failed`).
+"""
+level = "basic"
+topics = ["http-headers"]
+
+# ================================================================ Q&A — Git
+
+[[qa]]
+q = "`git merge` và `git rebase` khác nhau thế nào? Khi nào dùng cái nào?"
+a = """
+- **Merge:** tạo merge commit nối hai nhánh; giữ nguyên lịch sử thật, không đổi commit cũ
+- **Rebase:** chép lại các commit của nhánh lên đầu nhánh đích → lịch sử thẳng, nhưng commit có hash mới
+
+Thường dùng: rebase để cập nhật branch cá nhân chưa chia sẻ theo `main`; merge (qua PR) để đưa tính năng vào `main`.
+"""
+level = "core"
+topics = ["merge-rebase"]
+
+[[qa]]
+q = "\"Quy tắc vàng\" của rebase là gì? Vì sao?"
+a = """
+**Không rebase những commit đã push và người khác đang dùng.**
+
+Rebase tạo commit mới (hash mới) thay cho commit cũ. Người khác đã làm tiếp trên commit cũ → lịch sử hai bên lệch nhau, phải force push, dễ mất code và conflict lặp lại.
+"""
+level = "core"
+topics = ["merge-rebase"]
+pitfall = true
+
+[[qa]]
+q = "`git reset --soft`, `--mixed`, `--hard` khác nhau thế nào?"
+a = """
+Cả ba đều dời branch về commit chỉ định; khác nhau ở chỗ giữ lại gì:
+- **`--soft`:** giữ thay đổi ở **staging** (sẵn sàng commit lại)
+- **`--mixed`** (mặc định): giữ thay đổi ở **working tree**, bỏ khỏi staging
+- **`--hard`:** **xóa sạch** thay đổi ở cả staging và working tree
+"""
+level = "core"
+topics = ["undo"]
+
+[[qa]]
+q = "Cần hủy một commit **đã push** lên branch dùng chung: dùng `reset` hay `revert`?"
+a = """
+**`git revert <hash>`**: tạo commit mới đảo ngược thay đổi, lịch sử cũ giữ nguyên → push bình thường, không ảnh hưởng người khác.
+
+`reset` viết lại lịch sử → phải force push, làm hỏng lịch sử của người đã pull. Chỉ dùng `reset` cho commit **chưa push**.
+"""
+level = "core"
+topics = ["undo"]
+pitfall = true
+
+[[qa]]
+q = "`git fetch` và `git pull` khác nhau thế nào?"
+a = """
+- **`fetch`:** chỉ tải commit mới từ remote về các remote branch (`origin/main`), **không** đụng vào branch đang làm
+- **`pull`:** = `fetch` + `merge` (hoặc `rebase` nếu dùng `--rebase`) vào branch hiện tại
+
+`fetch` an toàn để xem trước có gì mới trước khi gộp.
+"""
+level = "core"
+topics = ["remote-sync"]
+
+[[qa]]
+q = "Vì sao nên dùng `git push --force-with-lease` thay vì `--force`?"
+a = """
+`--force` ghi đè remote bất kể có gì, có thể **xóa mất commit** người khác vừa push.
+
+`--force-with-lease` chỉ ghi đè nếu remote vẫn đúng như lần bạn fetch gần nhất; có ai push thêm thì từ chối.
+"""
+level = "basic"
+topics = ["remote-sync"]
+pitfall = true
+
+[[qa]]
+q = "Đã thêm file vào `.gitignore` mà Git vẫn theo dõi thay đổi của nó. Vì sao, sửa thế nào?"
+a = """
+`.gitignore` chỉ có tác dụng với file **chưa được track**. File đã commit trước đó vẫn tiếp tục được theo dõi.
+
+Sửa: `git rm --cached <file>` (bỏ track, giữ file trên ổ đĩa) rồi commit. Thư mục: `git rm -r --cached <dir>`.
+"""
+level = "core"
+topics = ["gitignore-attributes"]
+pitfall = true
+
+[[qa]]
+q = "Gặp merge conflict thì xử lý thế nào?"
+a = """
+1. Mở file conflict: phần giữa `<<<<<<<` và `=======` là của branch hiện tại, giữa `=======` và `>>>>>>>` là của branch đang gộp vào
+2. Sửa thành nội dung đúng, xóa hết marker
+3. `git add <file>` để đánh dấu đã xử lý
+4. `git commit` (merge) hoặc `git rebase --continue` (rebase)
+
+Muốn bỏ cuộc: `git merge --abort` / `git rebase --abort`.
+"""
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+
+# ================================================================ Q&A — GitHub / GitLab
+
+[[qa]]
+q = "Merge PR bằng merge commit, squash và rebase khác nhau thế nào?"
+a = """
+- **Merge commit:** giữ mọi commit của branch + một merge commit
+- **Squash:** gộp cả branch thành **một** commit trên `main` → lịch sử gọn, mất các commit nhỏ
+- **Rebase:** chép từng commit lên đầu `main`, lịch sử thẳng, không có merge commit
+"""
+level = "basic"
+topics = ["repo-hosting"]
+
+[[qa]]
+q = "Fork và branch khác nhau thế nào? Khi nào cần fork?"
+a = """
+- **Branch:** nhánh trong **cùng repo**, cần quyền ghi vào repo đó
+- **Fork:** bản sao của cả repo dưới tài khoản của bạn
+
+Fork khi không có quyền ghi (đóng góp open source): sửa trên fork rồi mở PR về repo gốc.
+"""
+level = "basic"
+topics = ["repo-hosting"]
+
+[[qa]]
+q = "Branch protection (vd. cho `main`) dùng để làm gì?"
+a = """
+Đặt luật bắt buộc trước khi code vào branch quan trọng:
+- Phải qua PR, đủ số người approve
+- CI (build, test) phải pass
+- Cấm push thẳng, cấm force push, cấm xóa branch
+"""
+level = "basic"
+topics = ["repo-hosting"]
+
+# ================================================================ Q&A — HTTP
+
+[[qa]]
+q = "`PUT`, `PATCH` và `POST` khác nhau thế nào?"
+a = """
+- **`POST`:** tạo mới (server tự cấp id) hoặc hành động bất kỳ; **không idempotent**
+- **`PUT`:** thay thế **toàn bộ** resource tại URL đã biết; idempotent
+- **`PATCH`:** cập nhật **một phần** resource; không bảo đảm idempotent
+"""
+level = "core"
+topics = ["http-methods"]
+
+[[qa]]
+q = "`401 Unauthorized` và `403 Forbidden` khác nhau thế nào?"
+a = """
+- **401:** chưa xác thực — thiếu hoặc sai thông tin đăng nhập / token → "bạn là ai?"; đăng nhập lại có thể được
+- **403:** đã biết bạn là ai nhưng **không có quyền** → đăng nhập lại cũng vô ích
+"""
+level = "core"
+topics = ["status-codes"]
+
+[[qa]]
+q = "Redirect `301` / `302` khác `308` / `307` ở điểm nào?"
+a = """
+- **301 / 308:** chuyển hướng vĩnh viễn; **302 / 307:** tạm thời
+- **307 / 308** bắt buộc giữ nguyên method và body
+- **301 / 302:** browser được phép (và thường) đổi `POST` thành `GET` khi theo redirect
+
+Redirect một `POST` thì dùng 307 / 308.
+"""
+level = "basic"
+topics = ["status-codes"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào trả `400`, `409`, `422`?"
+a = """
+- **400 Bad Request:** request sai cú pháp / không đọc được (JSON hỏng, sai kiểu)
+- **422 Unprocessable Content:** đọc được nhưng dữ liệu vi phạm luật validate (email sai định dạng)
+- **409 Conflict:** xung đột với trạng thái hiện tại (trùng username, sửa trên phiên bản cũ)
+
+Lưu ý: ASP.NET Core mặc định trả 400 cho lỗi validate model.
+"""
+level = "basic"
+topics = ["status-codes"]
+
+[[qa]]
+q = "HTTPS bảo vệ được những gì, không bảo vệ được gì?"
+a = """
+**Bảo vệ** (trên đường truyền):
+- Bảo mật: người giữa không đọc được nội dung (URL path, header, body)
+- Toàn vẹn: không sửa được dữ liệu
+- Xác thực server qua certificate
+
+**Không bảo vệ:**
+- Lộ domain (qua DNS, SNI) và địa chỉ IP
+- Lỗi của chính ứng dụng: SQL injection, XSS, phân quyền sai
+- Server hoặc client đã bị chiếm quyền
+"""
+level = "core"
+topics = ["https-tls"]
+
+[[qa]]
+q = "CORS có bảo vệ API khỏi request trái phép không?"
+a = """
+Không. CORS là luật do **browser** thực thi để bảo vệ người dùng, không phải cơ chế bảo mật của server.
+
+`curl`, Postman hay server khác vẫn gọi API bình thường. Bảo vệ API phải dùng xác thực và phân quyền. Cấu hình `AllowAnyOrigin` kèm cookie còn có thể mở đường cho tấn công.
+"""
+level = "core"
+topics = ["stateless-cookies-cors"]
+pitfall = true
+
+[[qa]]
+q = "HTTP/2 giải quyết vấn đề gì của HTTP/1.1?"
+a = """
+- **Multiplexing:** nhiều request / response song song trên **một** kết nối TCP, không phải xếp hàng hay mở nhiều kết nối
+- **Nén header** (HPACK)
+- Giao thức nhị phân thay vì văn bản
+
+Vẫn còn head-of-line blocking ở tầng TCP khi mất gói — vấn đề HTTP/3 giải quyết.
+"""
+level = "basic"
+topics = ["http-versions"]
+
+# ================================================================ QUIZ — Git
+
+[[quiz]]
+q = "`git add file.txt` đưa thay đổi vào đâu?"
+options = ["Repository (commit mới)", "Staging area (index)", "Remote repository", "Stash"]
+answer = "B"
+explain = "`add` chỉ đưa vào staging; `commit` mới ghi vào lịch sử; `push` mới lên remote."
+level = "core"
+topics = ["git-model"]
+
+[[quiz]]
+q = "Một branch trong Git thực chất là?"
+options = [
+  "Một con trỏ tới một commit",
+  "Một bản copy toàn bộ code",
+  "Một thư mục riêng trong `.git`",
+  "Danh sách các diff",
+]
+answer = "A"
+explain = "Branch chỉ là con trỏ (file chứa hash commit), nên tạo và xóa branch gần như không tốn gì."
+level = "core"
+topics = ["git-model"]
+
+[[quiz]]
+q = "Lệnh bỏ một file khỏi staging nhưng **giữ** thay đổi trong working tree?"
+options = [
+  "`git restore file.txt`",
+  "`git reset --hard`",
+  "`git restore --staged file.txt`",
+  "`git rm file.txt`",
+]
+answer = "C"
+explain = "`restore --staged` chỉ bỏ khỏi staging. `restore` không có `--staged` sẽ **hủy** thay đổi trong working tree."
+level = "core"
+topics = ["undo"]
+pitfall = true
+
+[[quiz]]
+q = "Lệnh tạo branch mới và chuyển sang branch đó?"
+options = [
+  "`git branch -m feature`",
+  "`git checkout feature`",
+  "`git new feature`",
+  "`git switch -c feature`",
+]
+answer = "D"
+explain = "`git switch -c` (hoặc cách cũ `git checkout -b`). `branch -m` là đổi tên branch."
+level = "core"
+topics = ["git-model"]
+
+[[quiz]]
+q = "Merge `feature` vào `main` khi `main` không có commit mới nào kể từ lúc tách nhánh. Mặc định Git sẽ?"
+options = [
+  "Fast-forward: dời `main` lên, không tạo merge commit",
+  "Luôn tạo merge commit",
+  "Báo conflict",
+  "Tự rebase `feature`",
+]
+answer = "A"
+explain = "Lịch sử không rẽ nhánh nên chỉ cần dời con trỏ. Muốn có merge commit thì thêm `--no-ff`."
+level = "core"
+topics = ["merge-rebase"]
+
+[[quiz]]
+q = "Lỡ `git reset --hard` mất mấy commit chưa push. Cách cứu?"
+options = [
+  "Không cứu được",
+  "`git reflog` tìm hash cũ rồi `git reset --hard <hash>`",
+  "`git revert HEAD`",
+  "`git stash pop`",
+]
+answer = "B"
+explain = "Commit vẫn còn trong repo một thời gian; `reflog` ghi lại vị trí trước khi reset."
+level = "core"
+topics = ["undo"]
+
+[[quiz]]
+q = "`git stash` (không có tùy chọn) mặc định cất những gì?"
+options = [
+  "Mọi file, kể cả file untracked và file bị ignore",
+  "Chỉ những thay đổi đã staged",
+  "Thay đổi của file đã track (cả staged và chưa staged), không gồm file untracked",
+  "Commit cuối cùng",
+]
+answer = "C"
+explain = "File mới chưa `add` không được cất → vẫn nằm lại. Muốn cất cả file untracked: `git stash -u`."
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+pitfall = true
+
+[[quiz]]
+q = "GitLab gọi khái niệm tương đương Pull Request của GitHub là?"
+options = ["Push Request", "Change Request", "Patch Set", "Merge Request"]
+answer = "D"
+explain = "GitLab: Merge Request (MR); GitHub, Bitbucket: Pull Request (PR)."
+level = "basic"
+topics = ["repo-hosting"]
+
+# ================================================================ QUIZ — HTTP
+
+[[quiz]]
+q = "Method nào vừa **safe** vừa **idempotent**?"
+options = ["`GET`", "`POST`", "`PATCH`", "`DELETE`"]
+answer = "A"
+explain = "`DELETE` idempotent nhưng không safe (có thay đổi dữ liệu). `POST` và `PATCH` không bảo đảm cả hai."
+level = "core"
+topics = ["http-methods"]
+
+[[quiz]]
+q = "Tạo resource mới thành công qua `POST`, response chuẩn là?"
+options = [
+  "`200 OK` + `Content-Type`",
+  "`201 Created` + header `Location` trỏ tới resource mới",
+  "`204 No Content`",
+  "`202 Accepted` + `Retry-After`",
+]
+answer = "B"
+explain = "201 kèm `Location`. 202 dùng khi việc xử lý còn chạy nền, chưa xong."
+level = "core"
+topics = ["status-codes"]
+
+[[quiz]]
+q = "Xóa thành công và không trả về body, status phù hợp nhất là?"
+options = ["`200 OK`", "`201 Created`", "`204 No Content`", "`404 Not Found`"]
+answer = "C"
+explain = "204 = thành công, không có body. 200 khi có trả về body."
+level = "core"
+topics = ["status-codes"]
+
+[[quiz]]
+q = "Reverse proxy / gateway nhận được phản hồi **không hợp lệ** từ server phía sau thì trả?"
+options = ["`500 Internal Server Error`", "`502 Bad Gateway`", "`503 Service Unavailable`", "`504 Gateway Timeout`"]
+answer = "B"
+explain = "502: upstream trả về lỗi / không hợp lệ. 504: upstream không trả lời kịp. 500: lỗi trong chính server xử lý."
+level = "core"
+topics = ["status-codes"]
+
+[[quiz]]
+q = "Server đang bảo trì hoặc quá tải tạm thời, có thể kèm `Retry-After`. Status phù hợp?"
+options = ["`500 Internal Server Error`", "`502 Bad Gateway`", "`503 Service Unavailable`", "`504 Gateway Timeout`"]
+answer = "C"
+explain = "503 = tạm thời không phục vụ được; client có thể thử lại sau."
+level = "core"
+topics = ["status-codes"]
+
+[[quiz]]
+q = "`Cache-Control: no-cache` nghĩa là?"
+options = [
+  "Tuyệt đối không được lưu vào cache",
+  "Cache trong 0 giây rồi xóa",
+  "Chỉ cache ở browser, không cache ở proxy",
+  "Được lưu, nhưng phải hỏi lại server (revalidate) trước mỗi lần dùng",
+]
+answer = "D"
+explain = "Không được lưu là `no-store`. `no-cache` vẫn lưu, kết hợp `ETag` để server trả `304` khi chưa đổi."
+level = "core"
+topics = ["http-headers"]
+pitfall = true
+
+[[quiz]]
+q = "Client gửi `If-None-Match` với ETag trùng phiên bản hiện tại. Server trả?"
+options = ["`304 Not Modified`", "`200 OK` kèm body đầy đủ", "`412 Precondition Failed`", "`204 No Content`"]
+answer = "A"
+explain = "304 không có body, client dùng lại bản đã cache. 412 dành cho `If-Match` không khớp."
+level = "basic"
+topics = ["http-headers"]
+
+[[quiz]]
+q = "Header nào cho server biết **kiểu dữ liệu của body** mà client gửi lên?"
+options = ["`Accept`", "`Content-Encoding`", "`Authorization`", "`Content-Type`"]
+answer = "D"
+explain = "`Content-Type` mô tả body đang gửi; `Accept` là kiểu client **muốn nhận** về. Hai header này hay bị nhầm."
+level = "core"
+topics = ["http-headers"]
+pitfall = true
+
+[[quiz]]
+q = "Preflight request của CORS dùng method nào?"
+options = ["`GET`", "`HEAD`", "`OPTIONS`", "`TRACE`"]
+answer = "C"
+explain = "Browser gửi `OPTIONS` kèm `Access-Control-Request-Method` để hỏi server trước khi gửi request thật."
+level = "core"
+topics = ["stateless-cookies-cors"]
+
+[[quiz]]
+q = "Header nào yêu cầu browser chỉ truy cập site qua HTTPS trong thời gian tới (HSTS)?"
+options = ["`Strict-Transport-Security`", "`Content-Security-Policy`", "`X-Frame-Options`", "`Upgrade-Insecure-Requests`"]
+answer = "A"
+explain = "Vd. `Strict-Transport-Security: max-age=31536000`. Trình duyệt tự đổi `http://` thành `https://` cho domain đó."
+level = "basic"
+topics = ["https-tls"]
+
+[[quiz]]
+q = "HTTP/3 chạy trên giao thức tầng dưới nào?"
+options = ["TCP", "QUIC trên UDP", "WebSocket", "SCTP"]
+answer = "B"
+explain = "HTTP/1.1 và HTTP/2 chạy trên TCP; HTTP/3 chạy trên QUIC (UDP)."
+level = "basic"
+topics = ["http-versions"]

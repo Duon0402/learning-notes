@@ -1,0 +1,599 @@
+# 05. Database Fundamentals — roadmap.sh/aspnet-core: Database Fundamentals
+# (SQL Basics, Database Design Basics, Stored Procedures, Constraints, Triggers)
+# Bối cảnh: SQL Server 2022 (T-SQL)
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Thứ tự thực thi logic của `SELECT`"
+explain = """
+1. `FROM` / `JOIN`
+2. `WHERE`
+3. `GROUP BY`
+4. `HAVING`
+5. `SELECT`
+6. `DISTINCT`
+7. `ORDER BY`
+8. `TOP` / `OFFSET`
+
+Khác với thứ tự viết câu lệnh — giải thích vì sao alias đặt trong `SELECT` chưa dùng được ở `WHERE`.
+"""
+level = "core"
+topics = ["sql-basics"]
+
+[[theory]]
+term = "Các loại `JOIN`"
+explain = """
+- **`INNER JOIN`:** chỉ dòng khớp ở cả hai bảng
+- **`LEFT JOIN`:** mọi dòng bảng trái; không khớp thì cột bảng phải là `NULL`
+- **`RIGHT JOIN`:** ngược lại với `LEFT JOIN`
+- **`FULL JOIN`:** mọi dòng của cả hai bảng
+- **`CROSS JOIN`:** mọi tổ hợp (tích Descartes)
+"""
+level = "core"
+topics = ["sql-basics"]
+
+[[theory]]
+term = "`NULL` trong SQL"
+explain = """
+`NULL` = "không biết giá trị", không phải 0 hay chuỗi rỗng.
+- So sánh với `NULL` (kể cả `NULL = NULL`) cho kết quả `UNKNOWN` → dòng bị loại khỏi `WHERE`
+- Kiểm tra bằng `IS NULL` / `IS NOT NULL`
+- Hàm tổng hợp (`SUM`, `AVG`, `COUNT(col)`) bỏ qua `NULL`
+- Thay giá trị: `ISNULL(col, 0)` / `COALESCE(...)`
+"""
+level = "core"
+topics = ["sql-basics"]
+
+[[theory]]
+term = "Window function (`OVER`)"
+explain = """
+Tính toán trên một "cửa sổ" các dòng liên quan mà **không gộp** dòng như `GROUP BY`.
+
+Vd. `ROW_NUMBER() OVER (PARTITION BY CustomerId ORDER BY OrderDate DESC)` đánh số đơn hàng của từng khách → lấy đơn mới nhất mỗi khách.
+Hay dùng: `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `SUM(...) OVER`, `LAG` / `LEAD`.
+"""
+level = "basic"
+topics = ["sql-basics"]
+
+[[theory]]
+term = "Chuẩn hóa (1NF, 2NF, 3NF)"
+explain = """
+- **1NF:** mỗi ô một giá trị nguyên tử, không có nhóm cột lặp lại
+- **2NF:** 1NF + mọi cột phụ thuộc vào **toàn bộ** khóa chính (không phụ thuộc một phần khóa ghép)
+- **3NF:** 2NF + không có phụ thuộc bắc cầu (cột không khóa phụ thuộc cột không khóa khác)
+
+Mục đích: tránh dữ liệu trùng lặp và lỗi khi cập nhật.
+"""
+level = "core"
+topics = ["design"]
+
+[[theory]]
+term = "Quan hệ 1-1, 1-N, N-N"
+explain = """
+- **1-1:** FK có ràng buộc `UNIQUE` (hoặc dùng chung khóa chính)
+- **1-N:** FK đặt ở bảng phía "nhiều" (`Orders.CustomerId`)
+- **N-N:** bảng trung gian (junction table) chứa 2 FK, khóa chính thường là cặp 2 FK đó
+"""
+level = "core"
+topics = ["design"]
+
+[[theory]]
+term = "Surrogate key vs Natural key"
+explain = """
+- **Natural key:** giá trị có nghĩa nghiệp vụ (email, mã số thuế) — có thể thay đổi, có thể dài
+- **Surrogate key:** giá trị vô nghĩa do hệ thống sinh (`IDENTITY`, `GUID`) — ổn định, ngắn
+
+Thường dùng surrogate key làm PK, natural key đặt `UNIQUE`.
+"""
+level = "basic"
+topics = ["design"]
+
+[[theory]]
+term = "Primary Key"
+explain = """
+Định danh duy nhất mỗi dòng: `UNIQUE` + `NOT NULL`, mỗi bảng có đúng một PK (có thể gồm nhiều cột).
+
+SQL Server: tạo PK sẽ tạo unique index, mặc định là **clustered** nếu bảng chưa có clustered index.
+"""
+level = "core"
+topics = ["constraints"]
+
+[[theory]]
+term = "Foreign Key"
+explain = """
+Bảo đảm toàn vẹn tham chiếu: giá trị ở bảng con phải tồn tại ở bảng cha.
+
+Khi xóa / sửa dòng cha (`ON DELETE` / `ON UPDATE`):
+- `NO ACTION` (mặc định): chặn nếu còn dòng con
+- `CASCADE`: xóa / sửa theo
+- `SET NULL` / `SET DEFAULT`
+"""
+level = "core"
+topics = ["constraints"]
+
+[[theory]]
+term = "`CHECK` và `DEFAULT` constraint"
+explain = """
+- **`CHECK`:** điều kiện dữ liệu phải thỏa, vd. `CHECK (Price >= 0)`, `CHECK (EndDate > StartDate)`
+- **`DEFAULT`:** giá trị tự điền khi `INSERT` không ghi cột đó, vd. `DEFAULT SYSUTCDATETIME()`
+
+Đặt ở database thì mọi ứng dụng ghi vào đều phải tuân theo.
+"""
+level = "basic"
+topics = ["constraints"]
+
+[[theory]]
+term = "Clustered index"
+explain = """
+Sắp xếp và lưu **chính dữ liệu của bảng** theo key của index (lá của cây B-tree là các dòng dữ liệu).
+- Mỗi bảng tối đa **một** clustered index
+- Bảng không có clustered index gọi là heap
+- Key nên ngắn, tăng dần, ít thay đổi (vd. `INT IDENTITY`)
+"""
+level = "core"
+topics = ["indexes"]
+
+[[theory]]
+term = "Non-clustered index và covering index"
+explain = """
+- **Non-clustered:** cấu trúc riêng chứa key + con trỏ tới dòng dữ liệu (key của clustered index); một bảng có nhiều
+- Cột query cần mà không có trong index → phải **Key Lookup** về bảng (tốn kém khi nhiều dòng)
+- **Covering index:** thêm cột cần đọc bằng `INCLUDE (...)` → đọc xong ngay trên index, không cần lookup
+"""
+level = "core"
+topics = ["indexes"]
+
+[[theory]]
+term = "ACID"
+explain = """
+- **Atomicity:** transaction thành công toàn bộ hoặc không gì cả
+- **Consistency:** đưa database từ trạng thái hợp lệ sang trạng thái hợp lệ (đúng constraint)
+- **Isolation:** các transaction chạy đồng thời không thấy trạng thái dở dang của nhau (theo isolation level)
+- **Durability:** đã commit thì không mất, kể cả khi mất điện (nhờ transaction log)
+"""
+level = "core"
+topics = ["transactions"]
+
+[[theory]]
+term = "Isolation level"
+explain = """
+Từ thấp đến cao (SQL Server):
+- `READ UNCOMMITTED`: đọc được dữ liệu chưa commit (dirty read)
+- `READ COMMITTED` (mặc định): chỉ đọc dữ liệu đã commit
+- `REPEATABLE READ`: dòng đã đọc không bị người khác sửa đến hết transaction
+- `SERIALIZABLE`: chặn cả việc thêm dòng mới vào khoảng đã đọc
+- `SNAPSHOT`: đọc phiên bản dữ liệu lúc bắt đầu transaction (row versioning), không chặn người ghi
+
+Cao hơn → đúng hơn nhưng nhiều lock và chậm hơn.
+"""
+level = "core"
+topics = ["transactions"]
+
+[[theory]]
+term = "Stored procedure"
+explain = """
+Tập lệnh SQL đặt tên, lưu trong database, gọi bằng `EXEC` kèm tham số.
+- Execution plan được cache và dùng lại
+- Phân quyền: cấp `EXECUTE` mà không cần cấp quyền trực tiếp trên bảng
+- Gom nhiều bước trong một lần gọi, giảm round-trip mạng
+"""
+level = "core"
+topics = ["stored-procedures"]
+
+[[theory]]
+term = "Trigger và bảng `inserted` / `deleted`"
+explain = """
+Đoạn T-SQL tự chạy khi có `INSERT` / `UPDATE` / `DELETE` trên bảng hoặc view.
+- `inserted`: các dòng mới (`INSERT`, giá trị sau `UPDATE`)
+- `deleted`: các dòng cũ (`DELETE`, giá trị trước `UPDATE`)
+- Chạy trong **cùng transaction** với câu lệnh gây ra nó
+"""
+level = "core"
+topics = ["triggers"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "`WHERE` và `HAVING` khác nhau thế nào?"
+a = """
+- **`WHERE`:** lọc **từng dòng** trước khi `GROUP BY`, không dùng được hàm tổng hợp
+- **`HAVING`:** lọc **từng nhóm** sau khi `GROUP BY`, dùng được `COUNT`, `SUM`...
+
+Điều kiện không cần tổng hợp nên đặt ở `WHERE` để bớt dòng phải gom nhóm.
+"""
+level = "core"
+topics = ["sql-basics"]
+
+[[qa]]
+q = "Vì sao alias đặt trong `SELECT` không dùng được ở `WHERE` nhưng dùng được ở `ORDER BY`?"
+a = """
+Theo thứ tự thực thi logic, `WHERE` chạy **trước** `SELECT` nên alias chưa tồn tại; `ORDER BY` chạy **sau** `SELECT`.
+
+Cần dùng lại biểu thức ở `WHERE` → viết lại biểu thức, hoặc dùng subquery / CTE / `CROSS APPLY`.
+"""
+level = "basic"
+topics = ["sql-basics"]
+
+[[qa]]
+q = "`LEFT JOIN` rồi đặt điều kiện trên cột bảng phải ở `WHERE` (vd. `WHERE o.Status = 'Paid'`) gặp bẫy gì?"
+a = """
+Dòng bên trái không có dòng khớp có `o.Status` là `NULL` → bị `WHERE` loại → kết quả thành như **`INNER JOIN`**.
+
+Muốn giữ mọi dòng bên trái: đưa điều kiện vào `ON` (`LEFT JOIN Orders o ON o.CustomerId = c.Id AND o.Status = 'Paid'`).
+"""
+level = "core"
+topics = ["sql-basics"]
+pitfall = true
+
+[[qa]]
+q = "`DELETE`, `TRUNCATE` và `DROP` khác nhau thế nào?"
+a = """
+- **`DELETE`:** xóa dòng (có `WHERE`), ghi log từng dòng, kích hoạt trigger, không reset `IDENTITY`
+- **`TRUNCATE`:** xóa **toàn bộ** dòng rất nhanh (ghi log tối thiểu), reset `IDENTITY`, không chạy trigger `DELETE`, không dùng được khi bảng đang bị FK tham chiếu
+- **`DROP`:** xóa luôn bảng (cấu trúc + dữ liệu)
+"""
+level = "core"
+topics = ["sql-basics"]
+
+[[qa]]
+q = "Khi nào nên phi chuẩn hóa (denormalize)?"
+a = """
+Khi đọc nhiều hơn ghi rất nhiều và JOIN quá tốn (báo cáo, dashboard): lưu sẵn dữ liệu trùng hoặc giá trị tính sẵn (vd. `OrderTotal`).
+
+Đổi lại phải tự giữ đồng bộ khi dữ liệu gốc thay đổi. Chỉ làm khi đo được vấn đề hiệu năng.
+"""
+level = "basic"
+topics = ["design"]
+
+[[qa]]
+q = "Dùng `GUID` (`NEWID()`) làm clustered primary key có vấn đề gì?"
+a = """
+GUID ngẫu nhiên → mỗi dòng mới chèn vào vị trí bất kỳ trong index → page split, phân mảnh, ghi chậm; key 16 byte còn làm mọi non-clustered index to ra.
+
+Cách khác: `INT` / `BIGINT IDENTITY` làm clustered key, `NEWSEQUENTIALID()`, hoặc GUID là non-clustered PK.
+"""
+level = "basic"
+topics = ["design", "indexes"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao nên tạo index cho cột Foreign Key?"
+a = """
+SQL Server **không** tự tạo index cho FK (khác với PK).
+Thiếu index thì:
+- `JOIN` theo FK phải scan bảng con
+- Xóa / sửa dòng cha phải scan bảng con để kiểm tra ràng buộc → chậm và lock nhiều
+"""
+level = "core"
+topics = ["indexes"]
+pitfall = true
+
+[[qa]]
+q = "SARGable là gì? Ví dụ điều kiện làm index không được dùng để seek?"
+a = """
+Điều kiện SARGable cho phép database **seek** thẳng vào index.
+
+Phá SARGable:
+- Bọc cột trong hàm: `WHERE YEAR(OrderDate) = 2024` → viết `OrderDate >= '2024-01-01' AND OrderDate < '2025-01-01'`
+- `LIKE '%abc'` (wildcard ở đầu)
+- Chuyển kiểu ngầm định (cột `VARCHAR` so với tham số `NVARCHAR`)
+"""
+level = "core"
+topics = ["indexes"]
+pitfall = true
+
+[[qa]]
+q = "Tạo quá nhiều index có hại gì?"
+a = """
+- Mỗi `INSERT` / `UPDATE` / `DELETE` phải cập nhật **mọi** index liên quan → ghi chậm, nhiều lock
+- Tốn dung lượng và bộ nhớ đệm
+- Optimizer có nhiều lựa chọn hơn để cân nhắc
+
+Chỉ tạo index cho truy vấn thật sự cần; định kỳ bỏ index không dùng.
+"""
+level = "basic"
+topics = ["indexes"]
+
+[[qa]]
+q = "Dirty read, non-repeatable read, phantom read là gì?"
+a = """
+- **Dirty read:** đọc dữ liệu transaction khác **chưa commit** (có thể bị rollback)
+- **Non-repeatable read:** đọc lại cùng một dòng thấy **giá trị khác** do người khác đã sửa và commit
+- **Phantom read:** chạy lại cùng điều kiện thấy **thêm / bớt dòng** do người khác insert / delete
+"""
+level = "core"
+topics = ["transactions"]
+
+[[qa]]
+q = "Deadlock là gì? Phòng tránh thế nào?"
+a = """
+Hai transaction giữ lock mà bên kia cần và chờ nhau mãi. SQL Server tự phát hiện, hủy một bên (deadlock victim, lỗi 1205).
+
+Phòng tránh:
+- Truy cập các bảng / dòng theo **cùng một thứ tự**
+- Transaction ngắn, không chờ người dùng trong transaction
+- Index đúng để lock ít dòng
+- Có cơ chế retry khi gặp lỗi 1205
+"""
+level = "core"
+topics = ["transactions"]
+
+[[qa]]
+q = "`SET XACT_ABORT ON` để làm gì?"
+a = """
+Mặc định (`OFF`), nhiều lỗi runtime (vd. vi phạm constraint) chỉ hủy **câu lệnh lỗi**, transaction vẫn tiếp tục → có thể commit một nửa.
+
+`XACT_ABORT ON`: lỗi runtime làm hủy và rollback **toàn bộ** transaction. Nên bật trong stored procedure có transaction (kết hợp `TRY` / `CATCH`).
+"""
+level = "core"
+topics = ["transactions"]
+pitfall = true
+
+[[qa]]
+q = "Optimistic và pessimistic concurrency khác nhau thế nào?"
+a = """
+- **Pessimistic:** lock dữ liệu ngay khi đọc để người khác không sửa được → an toàn nhưng giảm đồng thời
+- **Optimistic:** không lock; khi lưu kiểm tra dữ liệu có bị ai sửa chưa (cột `rowversion`), có thì báo xung đột để xử lý
+
+Web app thường dùng optimistic.
+"""
+level = "basic"
+topics = ["transactions"]
+
+[[qa]]
+q = "Stored procedure có ưu và nhược điểm gì so với viết query trong ứng dụng (ORM)?"
+a = """
+**Ưu:**
+- Phân quyền chặt
+- Ít round-trip mạng
+- DBA tối ưu được độc lập với ứng dụng
+
+**Nhược:**
+- Logic nghiệp vụ nằm trong database: khó version, review, unit test và debug
+- Phụ thuộc vào một hệ quản trị cụ thể
+- Hai nơi phải deploy đồng bộ
+"""
+level = "basic"
+topics = ["stored-procedures"]
+
+[[qa]]
+q = "Parameter sniffing là gì?"
+a = """
+Lần chạy đầu, SQL Server lập execution plan theo **giá trị tham số lúc đó** rồi cache lại. Lần sau giá trị khác hẳn (vd. khách có 5 đơn vs khách có 5 triệu đơn) vẫn dùng plan cũ → có thể chậm bất thường.
+
+Cách xử lý: `OPTION (RECOMPILE)`, `OPTIMIZE FOR`, hoặc tách procedure theo trường hợp.
+"""
+level = "basic"
+topics = ["stored-procedures"]
+pitfall = true
+
+[[qa]]
+q = "Stored procedure dùng dynamic SQL: chống SQL injection thế nào?"
+a = """
+Không nối chuỗi giá trị người dùng vào câu SQL (`'... WHERE Name = ''' + @name + ''''`).
+
+- Truyền giá trị bằng **tham số**: `EXEC sp_executesql @sql, N'@name NVARCHAR(100)', @name = @name`
+- Tên bảng / cột không tham số hóa được → kiểm tra theo whitelist và bọc bằng `QUOTENAME()`
+"""
+level = "core"
+topics = ["stored-procedures"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao trigger phải viết để xử lý **nhiều dòng**?"
+a = """
+Trigger chạy **một lần cho mỗi câu lệnh**, không phải mỗi dòng. Một `UPDATE` sửa 1.000 dòng → `inserted` có 1.000 dòng.
+
+Bẫy: `SELECT @Id = Id FROM inserted` chỉ lấy một dòng ngẫu nhiên. Phải viết theo tập hợp: `INSERT ... SELECT ... FROM inserted JOIN deleted ...`.
+"""
+level = "core"
+topics = ["triggers"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao nên hạn chế dùng trigger?"
+a = """
+- Logic "ẩn": đọc code ứng dụng không thấy, dễ gây bất ngờ khi debug
+- Chạy trong transaction của câu lệnh → làm câu lệnh chậm, kéo dài lock
+- Trigger gọi trigger khó kiểm soát
+
+Phù hợp cho audit log hoặc ràng buộc phức tạp mà constraint không làm được.
+"""
+level = "basic"
+topics = ["triggers"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Theo thứ tự thực thi logic, mệnh đề nào chạy **đầu tiên**?"
+options = ["`SELECT`", "`WHERE`", "`FROM`", "`ORDER BY`"]
+answer = "C"
+explain = "`FROM` (và `JOIN`) xác định nguồn dữ liệu trước, sau đó mới đến `WHERE`, `GROUP BY`, `HAVING`, `SELECT`, `ORDER BY`."
+level = "basic"
+topics = ["sql-basics"]
+
+[[quiz]]
+q = "`SELECT * FROM Users WHERE Phone = NULL` trả về?"
+options = [
+  "Các dòng có `Phone` là `NULL`",
+  "Không dòng nào",
+  "Báo lỗi cú pháp",
+  "Mọi dòng",
+]
+answer = "B"
+explain = "`Phone = NULL` luôn là `UNKNOWN` nên không dòng nào thỏa. Phải viết `Phone IS NULL`."
+level = "core"
+topics = ["sql-basics"]
+pitfall = true
+
+[[quiz]]
+q = "Bảng có 10 dòng, 3 dòng `Phone` là `NULL`. `COUNT(Phone)` trả về?"
+options = ["`7`", "`10`", "`3`", "`NULL`"]
+answer = "A"
+explain = "`COUNT(cột)` bỏ qua `NULL`; `COUNT(*)` đếm mọi dòng (= 10)."
+level = "core"
+topics = ["sql-basics"]
+
+[[quiz]]
+q = "`WHERE Id NOT IN (SELECT ManagerId FROM Employees)`, trong đó có một `ManagerId` là `NULL`. Kết quả?"
+options = [
+  "Bình thường, `NULL` bị bỏ qua",
+  "Không trả về dòng nào",
+  "Báo lỗi",
+  "Trả về mọi dòng",
+]
+answer = "B"
+explain = "`x NOT IN (1, NULL)` = `x <> 1 AND x <> NULL` → luôn `UNKNOWN`. Dùng `NOT EXISTS` hoặc lọc `WHERE ManagerId IS NOT NULL`."
+level = "core"
+topics = ["sql-basics"]
+pitfall = true
+
+[[quiz]]
+q = "`UNION ALL` khác `UNION` ở điểm nào?"
+options = [
+  "Giữ cả dòng trùng, không tốn công loại trùng nên nhanh hơn",
+  "Loại dòng trùng",
+  "Tự sắp xếp kết quả",
+  "Cho phép số cột khác nhau",
+]
+answer = "A"
+explain = "`UNION` phải loại trùng (sort / hash). Biết chắc không trùng hoặc cần giữ trùng → `UNION ALL`."
+level = "basic"
+topics = ["sql-basics"]
+
+[[quiz]]
+q = "Hai dòng hòa nhau ở hạng 1. Dòng kế tiếp nhận hạng bao nhiêu với `RANK()`?"
+options = ["`1`", "`2`", "`NULL`", "`3`"]
+answer = "D"
+explain = "`RANK` bỏ qua hạng sau khi hòa (1, 1, 3); `DENSE_RANK` không bỏ (1, 1, 2); `ROW_NUMBER` luôn khác nhau (1, 2, 3)."
+level = "basic"
+topics = ["sql-basics"]
+
+[[quiz]]
+q = "Một bảng có tối đa bao nhiêu clustered index?"
+options = ["1", "2", "999", "Không giới hạn"]
+answer = "A"
+explain = "Dữ liệu chỉ sắp xếp vật lý theo một thứ tự. Non-clustered index thì có tới 999."
+level = "core"
+topics = ["indexes"]
+
+[[quiz]]
+q = "Tạo PRIMARY KEY trên bảng chưa có clustered index, SQL Server mặc định tạo gì?"
+options = [
+  "Non-clustered index",
+  "Không tạo index nào",
+  "Unique clustered index",
+  "Heap",
+]
+answer = "C"
+explain = "PK mặc định thành unique clustered index (trừ khi ghi `NONCLUSTERED` hoặc bảng đã có clustered index)."
+level = "core"
+topics = ["constraints"]
+
+[[quiz]]
+q = "Cột có `UNIQUE` constraint trong SQL Server cho phép bao nhiêu giá trị `NULL`?"
+options = ["Không cho phép", "Đúng một", "Không giới hạn", "Tùy collation"]
+answer = "B"
+explain = "SQL Server coi các `NULL` là trùng nhau trong unique constraint. Cần nhiều `NULL`: filtered unique index `WHERE col IS NOT NULL`. (PostgreSQL thì cho nhiều `NULL`.)"
+level = "core"
+topics = ["constraints"]
+pitfall = true
+
+[[quiz]]
+q = "Foreign key không ghi `ON DELETE` thì xóa dòng cha đang có dòng con sẽ?"
+options = [
+  "Xóa luôn các dòng con",
+  "Gán `NULL` cho cột FK của dòng con",
+  "Bị chặn, báo lỗi vi phạm FK (`NO ACTION`)",
+  "Gán giá trị mặc định cho dòng con",
+]
+answer = "C"
+explain = "Mặc định là `NO ACTION`. `CASCADE` / `SET NULL` / `SET DEFAULT` phải khai báo rõ."
+level = "core"
+topics = ["constraints"]
+
+[[quiz]]
+q = "Quan hệ N-N giữa `Students` và `Courses` thiết kế thế nào?"
+options = [
+  "FK `CourseId` trong `Students`",
+  "FK `StudentId` trong `Courses`",
+  "Cột lưu danh sách id cách nhau bằng dấu phẩy",
+  "Bảng trung gian `StudentCourses` chứa 2 FK",
+]
+answer = "D"
+explain = "Một FK chỉ biểu diễn được 1-N. Cột chứa danh sách id vi phạm 1NF."
+level = "core"
+topics = ["design"]
+
+[[quiz]]
+q = "Bảng có các cột `Phone1`, `Phone2`, `Phone3` vi phạm dạng chuẩn nào?"
+options = ["1NF", "2NF", "3NF", "Không vi phạm"]
+answer = "A"
+explain = "Nhóm cột lặp lại vi phạm 1NF. Tách thành bảng `UserPhones` (1-N)."
+level = "basic"
+topics = ["design"]
+
+[[quiz]]
+q = "Isolation level mặc định của SQL Server (bản cài đặt thường, không phải Azure SQL)?"
+options = ["`READ UNCOMMITTED`", "`READ COMMITTED`", "`REPEATABLE READ`", "`SERIALIZABLE`"]
+answer = "B"
+explain = "`READ COMMITTED` dùng lock. Azure SQL Database mặc định bật `READ_COMMITTED_SNAPSHOT` (đọc theo row versioning)."
+level = "core"
+topics = ["transactions"]
+
+[[quiz]]
+q = "Trong 4 mức dưới đây, mức nào ngăn được **phantom read**?"
+options = ["`READ UNCOMMITTED`", "`READ COMMITTED`", "`SERIALIZABLE`", "`REPEATABLE READ`"]
+answer = "C"
+explain = "`REPEATABLE READ` chỉ khóa các dòng đã đọc, dòng mới vẫn chen vào được. `SERIALIZABLE` khóa cả khoảng giá trị (range lock)."
+level = "core"
+topics = ["transactions"]
+
+[[quiz]]
+q = "Covering index nghĩa là gì?"
+options = [
+  "Index chứa đủ mọi cột query cần, không phải Key Lookup về bảng",
+  "Index được tạo trên mọi cột của bảng",
+  "Clustered index",
+  "Index được tự động tạo cho FK",
+]
+answer = "A"
+explain = "Thường làm bằng `INCLUDE (...)` các cột cần đọc nhưng không cần tìm kiếm."
+level = "core"
+topics = ["indexes"]
+
+[[quiz]]
+q = "Có index ghép trên `(LastName, FirstName)`. Query chỉ lọc `WHERE FirstName = 'An'` thì?"
+options = [
+  "Seek hiệu quả như lọc `LastName`",
+  "Báo lỗi",
+  "SQL Server tự đảo thứ tự cột",
+  "Không seek được theo `FirstName`, thường phải scan",
+]
+answer = "D"
+explain = "Index ghép sắp theo cột đầu trước. Chỉ seek được khi điều kiện có cột đầu tiên (quy tắc leftmost prefix)."
+level = "basic"
+topics = ["indexes"]
+pitfall = true
+
+[[quiz]]
+q = "`INSTEAD OF` trigger hay được dùng để làm gì?"
+options = [
+  "Ghi audit log sau khi insert thành công",
+  "Cho phép `INSERT` / `UPDATE` trên view gồm nhiều bảng",
+  "Chạy job theo lịch",
+  "Validate dữ liệu sau khi commit",
+]
+answer = "B"
+explain = "`INSTEAD OF` chạy **thay cho** câu lệnh gốc, nên tự quyết định ghi vào các bảng nền. Audit log thường dùng `AFTER` trigger."
+level = "basic"
+topics = ["triggers"]
+
+[[quiz]]
+q = "Trong trigger `UPDATE`, bảng nào chứa giá trị **trước khi** sửa?"
+options = ["`inserted`", "`old`", "`updated`", "`deleted`"]
+answer = "D"
+explain = "`deleted` = giá trị cũ, `inserted` = giá trị mới. `old` / `new` là cú pháp của MySQL / PostgreSQL."
+level = "core"
+topics = ["triggers"]
