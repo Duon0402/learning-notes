@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "02_Linq_Async": {
+      "commandName": "Project"
+    },
+    "WSL": {
+      "commandName": "WSL2",
+      "distributionName": ""
+    }
+  }
+}
