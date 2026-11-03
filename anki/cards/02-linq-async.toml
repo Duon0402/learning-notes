@@ -232,11 +232,11 @@ topics = ["async-pitfalls"]
 pitfall = true
 
 [[qa]]
-q = "Dùng `Task.Run` để bọc một thao tác I/O trong ASP.NET Core sai ở đâu?"
+q = "Dùng `Task.Run` để bọc một thao tác I/O đồng bộ (vd. `File.ReadAllText`) trong ASP.NET Core sai ở đâu?"
 a = """
-Chỉ chuyển việc chờ sang một thread khác của thread pool — vẫn có một thread bị chặn, còn tốn thêm chi phí chuyển thread.
+Chỉ chuyển việc chờ sang một thread khác của thread pool — vẫn có một thread bị chặn chờ I/O, còn tốn thêm chi phí chuyển thread ("fake async").
 
-Dùng thẳng API async thật (`ReadAsync`, `SaveChangesAsync`, `HttpClient.GetAsync`...).
+Dùng thẳng API async thật (`File.ReadAllTextAsync`, `SaveChangesAsync`, `HttpClient.GetAsync`...).
 """
 level = "basic"
 topics = ["async-pitfalls"]
@@ -335,17 +335,17 @@ topics = ["deferred-execution"]
 pitfall = true
 
 [[quiz]]
-q = "`Single()` khi có 2 phần tử thỏa điều kiện sẽ…"
+q = "`hugeList.Where(x => x.Id == 5).First()` trên `IEnumerable` (LINQ to Objects) duyệt bao nhiêu phần tử?"
 options = [
-  "Trả phần tử đầu tiên",
-  "Trả `null`",
-  "Ném `InvalidOperationException`",
-  "Trả phần tử cuối cùng",
+  "Duyệt hết để lọc rồi mới lấy phần tử đầu",
+  "Tạo list tạm chứa kết quả `Where` rồi lấy phần tử đầu",
+  "Dừng ngay khi gặp phần tử đầu tiên thỏa điều kiện",
+  "Duyệt hai lần: một lần lọc, một lần lấy",
 ]
 answer = "C"
-explain = "`Single` yêu cầu đúng một phần tử; nhiều hơn một (hoặc không có) đều ném exception."
+explain = "Các toán tử LINQ nối thành pipeline lazy: `First` kéo từng phần tử qua `Where` và dừng ngay khi có kết quả."
 level = "core"
-topics = ["first-single"]
+topics = ["deferred-execution"]
 
 [[quiz]]
 q = "`FirstOrDefault()` trên một `List<int>` rỗng trả về?"
@@ -448,13 +448,12 @@ answer = "C"
 explain = "`ValueTask` chỉ được dùng (await, `AsTask()`) **một lần**. Cần dùng nhiều lần thì gọi `.AsTask()` để lấy `Task`."
 level = "basic"
 topics = ["async-basics"]
-pitfall = true
 
 [[quiz]]
 q = "`token.ThrowIfCancellationRequested()` ném exception gì khi token đã bị hủy?"
 options = ["`OperationCanceledException`", "`TimeoutException`", "`ThreadAbortException`", "`InvalidOperationException`"]
 answer = "A"
-explain = "`OperationCanceledException` (và lớp con `TaskCanceledException`). Middleware / framework coi đó là hủy chứ không phải lỗi."
+explain = "Luôn là `OperationCanceledException`. Các API async khác có thể ném `TaskCanceledException` (kế thừa `OperationCanceledException`), nên `catch (OperationCanceledException)` bắt được cả hai."
 level = "basic"
 topics = ["cancellation-configureawait"]
 
@@ -467,10 +466,15 @@ level = "basic"
 topics = ["async-enumerable"]
 
 [[quiz]]
-q = "Method `async` không có giá trị trả về nên khai báo kiểu trả về là?"
-options = ["`void`", "`Task<void>`", "`Task`", "`object`"]
+q = "Gọi một method `async` mà chưa `await`. Method chạy đồng bộ đến đâu trước khi trả `Task` về cho caller?"
+options = [
+  "Không chạy gì, toàn bộ được đưa sang thread pool",
+  "Chạy hết method rồi mới trả về",
+  "Đến `await` đầu tiên trên một task **chưa** hoàn thành",
+  "Chỉ chạy dòng đầu tiên",
+]
 answer = "C"
-explain = "Trả `Task` để caller `await` được và bắt được exception. `async void` chỉ dành cho event handler; `Task<void>` không tồn tại."
+explain = "Phần trước `await` chưa hoàn thành chạy đồng bộ trên thread của caller — kể cả code kiểm tra tham số hay code CPU nặng đặt ở đầu method."
 level = "core"
 topics = ["async-basics"]
 

@@ -49,9 +49,9 @@ pitfall = true
 [[theory]]
 term = "Fast-forward merge"
 explain = """
-Khi branch đích không có commit mới nào kể từ lúc tách nhánh, Git chỉ cần **dời con trỏ** branch đích lên commit mới nhất — không tạo merge commit.
+Khi branch đích không có commit mới nào kể từ lúc tách branch, Git chỉ cần **dời con trỏ** branch đích lên commit mới nhất — không tạo merge commit.
 
-`git merge --no-ff` buộc tạo merge commit để giữ dấu vết "đã có một nhánh tính năng".
+`git merge --no-ff` buộc tạo merge commit để giữ dấu vết "đã có một feature branch".
 """
 level = "basic"
 topics = ["merge-rebase"]
@@ -198,8 +198,8 @@ topics = ["http-headers"]
 [[qa]]
 q = "`git merge` và `git rebase` khác nhau thế nào? Khi nào dùng cái nào?"
 a = """
-- **Merge:** tạo merge commit nối hai nhánh; giữ nguyên lịch sử thật, không đổi commit cũ
-- **Rebase:** chép lại các commit của nhánh lên đầu nhánh đích → lịch sử thẳng, nhưng commit có hash mới
+- **Merge:** tạo merge commit nối hai branch; giữ nguyên lịch sử thật, không đổi commit cũ
+- **Rebase:** chép lại các commit của branch lên đầu branch đích → lịch sử thẳng, nhưng commit có hash mới
 
 Thường dùng: rebase để cập nhật branch cá nhân chưa chia sẻ theo `main`; merge (qua PR) để đưa tính năng vào `main`.
 """
@@ -245,6 +245,8 @@ a = """
 - **`fetch`:** chỉ tải commit mới từ remote về các remote branch (`origin/main`), **không** đụng vào branch đang làm
 - **`pull`:** = `fetch` + `merge` (hoặc `rebase` nếu dùng `--rebase`) vào branch hiện tại
 
+Từ Git 2.33, nếu hai bên đã phân kỳ mà chưa cấu hình `pull.rebase` / `pull.ff`, `pull` dừng lại và yêu cầu chọn cách gộp.
+
 `fetch` an toàn để xem trước có gì mới trước khi gộp.
 """
 level = "core"
@@ -256,6 +258,8 @@ a = """
 `--force` ghi đè remote bất kể có gì, có thể **xóa mất commit** người khác vừa push.
 
 `--force-with-lease` chỉ ghi đè nếu remote vẫn đúng như lần bạn fetch gần nhất; có ai push thêm thì từ chối.
+
+Lưu ý: IDE tự fetch ngầm có thể làm "lease" mất tác dụng → kết hợp thêm `--force-if-includes`.
 """
 level = "basic"
 topics = ["remote-sync"]
@@ -280,6 +284,8 @@ a = """
 3. `git add <file>` để đánh dấu đã xử lý
 4. `git commit` (merge) hoặc `git rebase --continue` (rebase)
 
+Bẫy: khi **rebase** thì ngược lại — phía trên là branch đích, phía dưới mới là commit của bạn.
+
 Muốn bỏ cuộc: `git merge --abort` / `git rebase --abort`.
 """
 level = "basic"
@@ -300,7 +306,7 @@ topics = ["repo-hosting"]
 [[qa]]
 q = "Fork và branch khác nhau thế nào? Khi nào cần fork?"
 a = """
-- **Branch:** nhánh trong **cùng repo**, cần quyền ghi vào repo đó
+- **Branch:** nằm trong **cùng repo**, cần quyền ghi vào repo đó
 - **Fork:** bản sao của cả repo dưới tài khoản của bạn
 
 Fork khi không có quyền ghi (đóng góp open source): sửa trên fork rồi mở PR về repo gốc.
@@ -455,7 +461,7 @@ level = "core"
 topics = ["git-model"]
 
 [[quiz]]
-q = "Merge `feature` vào `main` khi `main` không có commit mới nào kể từ lúc tách nhánh. Mặc định Git sẽ?"
+q = "Merge `feature` vào `main` khi `main` không có commit mới nào kể từ lúc tách branch. Mặc định Git sẽ?"
 options = [
   "Fast-forward: dời `main` lên, không tạo merge commit",
   "Luôn tạo merge commit",
@@ -463,7 +469,7 @@ options = [
   "Tự rebase `feature`",
 ]
 answer = "A"
-explain = "Lịch sử không rẽ nhánh nên chỉ cần dời con trỏ. Muốn có merge commit thì thêm `--no-ff`."
+explain = "Lịch sử không phân kỳ (diverge) nên chỉ cần dời con trỏ. Muốn có merge commit thì thêm `--no-ff`."
 level = "core"
 topics = ["merge-rebase"]
 
@@ -495,12 +501,18 @@ topics = ["stash-cherrypick-conflict"]
 pitfall = true
 
 [[quiz]]
-q = "GitLab gọi khái niệm tương đương Pull Request của GitHub là?"
-options = ["Push Request", "Change Request", "Patch Set", "Merge Request"]
+q = "Lệnh nào đưa repo vào trạng thái detached HEAD?"
+options = [
+  "`git switch main`",
+  "`git switch -c fix`",
+  "`git commit -m wip`",
+  "`git checkout <commit-hash>`",
+]
 answer = "D"
-explain = "GitLab: Merge Request (MR); GitHub, Bitbucket: Pull Request (PR)."
+explain = "Checkout thẳng một commit (hoặc tag) làm `HEAD` không trỏ vào branch nào. Commit tạo ra lúc đó dễ bị mất nếu không tạo branch."
 level = "basic"
-topics = ["repo-hosting"]
+topics = ["git-model"]
+pitfall = true
 
 # ================================================================ QUIZ — HTTP
 

@@ -1,7 +1,7 @@
-"""Đóng gói anki/cards/<mục>.toml thành anki/LearningNotes.apkg.
+"""Đóng gói anki/cards/<mục>.toml thành anki/Technical.apkg.
 
-Cấu trúc deck:   Learning Notes::<Mục>::1. Theory | 2. Q&A | 3. Quiz
-Note type riêng (Learning Notes Theory / Q&A / Quiz, xem templates.py) đi kèm trong .apkg.
+Cấu trúc deck:   Technical::<Mục>::1. Theory | 2. Q&A | 3. Quiz
+Note type riêng (Technical Theory / Q&A / Quiz, xem templates.py) đi kèm trong .apkg.
 
 Mỗi mục một file TOML gồm các bảng [[theory]], [[qa]], [[quiz]] (xem anki/README.md).
 Nội dung viết bằng Markdown rút gọn: `code`, **đậm**, "- " gạch đầu dòng, "1. " đánh số,
@@ -26,10 +26,10 @@ from pathlib import Path
 
 import genanki
 
-ROOT_DECK = "Learning Notes"
+ROOT_DECK = "Technical"
 HERE = Path(__file__).resolve().parent
 CARDS_DIR = HERE / "cards"
-OUTPUT = HERE / "LearningNotes.apkg"
+OUTPUT = HERE / "Technical.apkg"
 
 # Tên file trong cards/ (bỏ .toml) → tên deck. Thêm mục mới: tạo file + thêm một dòng ở đây.
 SECTIONS = {
@@ -73,6 +73,7 @@ EXPECTED_TOPICS = {
 }
 
 CORE_RATIO = (0.60, 0.70)
+PITFALL_RATIO = (0.20, 0.30)
 MAX_LETTER_SHARE = 0.35
 
 # Trường bắt buộc của từng loại thẻ; "pitfall" là trường tùy chọn chung
@@ -101,7 +102,7 @@ def section_label(section: str) -> str:
 
 def card_guid(card: Card) -> str:
     # GUID chỉ phụ thuộc loại + nội dung chính: sửa giải thích / tag rồi import lại → giữ lịch ôn
-    return genanki.guid_for(f"learning-notes|{card.kind}|{card.key}")
+    return genanki.guid_for(f"technical|{card.kind}|{card.key}")
 
 
 # ---------------------------------------------------------------- Markdown rút gọn → HTML
@@ -112,6 +113,8 @@ NUMBERED = re.compile(r"^\d+\. (.*)$")
 
 def inline(text: str) -> str:
     # Phần trong `...` giữ nguyên chữ (chỉ escape); phần ngoài mới xử lý **đậm**
+    if text.count("`") % 2:
+        raise ValueError(f"số dấu ` lẻ (thiếu dấu đóng code): {text}")
     parts = text.split("`")
     out = []
     for i, part in enumerate(parts):
@@ -246,20 +249,25 @@ def load_cards(cards_dir: Path) -> list[Card]:
                     raise ValueError(f"{where}: trùng với {seen[(kind, key)]}")
                 seen[(kind, key)] = where
 
-                correct = None
-                if kind == "theory":
-                    fields = [md_to_html(entry["term"]), md_to_html(entry["explain"])]
-                elif kind == "qa":
-                    fields = [md_to_html(entry["q"]), md_to_html(entry["a"])]
-                else:
-                    options, keys = options_html(entry["options"], where)
-                    correct = entry["answer"].strip().upper()
-                    if len(correct) != 1 or correct not in keys:
-                        raise ValueError(f"{where}: đáp án đúng {correct!r} không nằm trong {list(keys)}")
-                    fields = [md_to_html(entry["q"]), options, correct, md_to_html(entry["explain"])]
-
+                try:
+                    fields, correct = convert(kind, entry, where)
+                except ValueError as e:
+                    message = str(e)
+                    raise ValueError(message if message.startswith(where) else f"{where}: {message}") from e
                 cards.append(Card(section, kind, key, fields, tags_for(section, kind, entry), correct, where))
     return cards
+
+
+def convert(kind: str, entry: dict, where: str) -> tuple[list[str], str | None]:
+    if kind == "theory":
+        return [md_to_html(entry["term"]), md_to_html(entry["explain"])], None
+    if kind == "qa":
+        return [md_to_html(entry["q"]), md_to_html(entry["a"])], None
+    options, keys = options_html(entry["options"], where)
+    correct = entry["answer"].strip().upper()
+    if len(correct) != 1 or correct not in keys:
+        raise ValueError(f"{where}: đáp án đúng {correct!r} không nằm trong {list(keys)}")
+    return [md_to_html(entry["q"]), options, correct, md_to_html(entry["explain"])], correct
 
 
 # ---------------------------------------------------------------- chất lượng & thống kê
@@ -282,6 +290,10 @@ def check_quality(cards: list[Card]) -> list[str]:
         core = sum("level::core" in c.tags for c in items) / len(items)
         if not CORE_RATIO[0] <= core <= CORE_RATIO[1]:
             warnings.append(f"WARN {section}: tỉ lệ core {core:.0%} ngoài khoảng 60–70%")
+
+        pitfall = sum("pitfall" in c.tags for c in items) / len(items)
+        if not PITFALL_RATIO[0] <= pitfall <= PITFALL_RATIO[1]:
+            warnings.append(f"WARN {section}: tỉ lệ pitfall {pitfall:.0%} ngoài khoảng 20–30%")
 
         letters = [c.correct for c in items if c.kind == "quiz"]
         if len(letters) >= 4:

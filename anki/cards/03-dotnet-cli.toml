@@ -66,6 +66,8 @@ explain = """
 File MSBuild được **tự động import** vào mọi project nằm trong thư mục đó và các thư mục con.
 
 Dùng để đặt thiết lập chung một lần cho cả solution: `Nullable`, `TreatWarningsAsErrors`, `LangVersion`, analyzer...
+
+MSBuild chỉ import **file gần nhất** tìm thấy khi đi ngược lên thư mục cha; muốn kế thừa file ở cấp trên thì file con phải tự `Import` nó.
 """
 level = "core"
 topics = ["build-props"]
@@ -106,7 +108,7 @@ topics = ["build-config"]
 [[theory]]
 term = ".NET tool (global vs local)"
 explain = """
-Ứng dụng console phân phối qua NuGet (vd. `dotnet-ef`, `dotnet-format`).
+Ứng dụng console phân phối qua NuGet (vd. `dotnet-ef`, `csharpier`).
 - **Global:** `dotnet tool install -g`, dùng mọi nơi trên máy
 - **Local:** khai báo trong `.config/dotnet-tools.json` của repo, version cố định theo repo
 """
@@ -203,8 +205,7 @@ topics = ["build-config"]
 [[qa]]
 q = "Vì sao team nên dùng local tool (`dotnet-tools.json`) thay vì để mỗi người tự cài global tool?"
 a = """
-Version tool được ghim trong repo → mọi máy dev và CI dùng đúng một version (vd. `dotnet-ef` khớp với version EF Core).
-Clone repo xong chỉ cần `dotnet tool restore`.
+Version tool được ghim trong repo → mọi máy dev và CI dùng đúng một version (vd. `dotnet-ef` khớp với version EF Core), không phụ thuộc máy ai đã cài gì.
 """
 level = "basic"
 topics = ["dotnet-tool"]
@@ -212,7 +213,7 @@ topics = ["dotnet-tool"]
 [[qa]]
 q = "Vì sao xóa `bin/` và `obj/` thường sửa được lỗi build \"lạ\"?"
 a = """
-`obj/` giữ cache restore và các file sinh ra. Sau khi đổi tên project, đổi TFM, đổi package hay chuyển nhánh, cache cũ có thể không khớp với project hiện tại.
+`obj/` giữ cache restore và các file sinh ra. Sau khi đổi tên project, đổi TFM, đổi package hay chuyển branch, cache cũ có thể không khớp với project hiện tại.
 
 Xóa đi buộc restore và build lại sạch từ đầu.
 """
@@ -233,25 +234,27 @@ topics = ["solution"]
 # ================================================================ QUIZ
 
 [[quiz]]
-q = "Lệnh tạo một project console mới?"
-options = ["`dotnet create console`", "`dotnet new console`", "`dotnet init console`", "`dotnet add console`"]
+q = "File nào chỉ có tác dụng khi chạy local bằng `dotnet run` / IDE và **không** được dùng khi deploy?"
+options = ["`appsettings.json`", "`Properties/launchSettings.json`", "`global.json`", "`Directory.Build.props`"]
 answer = "B"
-explain = "`dotnet new <template>`; xem danh sách template bằng `dotnet new list`."
+explain = "`launchSettings.json` (URL, `ASPNETCORE_ENVIRONMENT`...) chỉ dành cho máy dev. Trên server phải đặt biến môi trường / cấu hình thật, nếu không app chạy với environment mặc định là `Production`."
 level = "basic"
 topics = ["cli-commands"]
+pitfall = true
 
 [[quiz]]
-q = "`dotnet test` có build project trước khi chạy test không?"
+q = "Có `Directory.Build.props` ở thư mục gốc và một file khác ở `src/Api/`. Project trong `src/Api/` nhận thiết lập từ đâu?"
 options = [
-  "Có — tự restore và build trước",
-  "Không, phải `dotnet build` trước",
-  "Chỉ restore, không build",
-  "Chỉ khi thêm `--build`",
+  "Chỉ file gần nhất (`src/Api/`), trừ khi file đó tự `Import` file ở gốc",
+  "Cả hai, MSBuild tự gộp từ trên xuống",
+  "Chỉ file ở thư mục gốc",
+  "Báo lỗi trùng file",
 ]
 answer = "A"
-explain = "Muốn bỏ bước build (đã build ở bước trước của CI) thì dùng `--no-build`."
+explain = "MSBuild dừng ở file đầu tiên tìm thấy khi đi ngược lên thư mục cha. Muốn kế thừa file cấp trên thì thêm một dòng `<Import>` trỏ tới nó (thường dùng `GetPathOfFileAbove`)."
 level = "core"
-topics = ["cli-commands"]
+topics = ["build-props"]
+pitfall = true
 
 [[quiz]]
 q = "Từ .NET 8, `dotnet publish` không ghi `-c` thì dùng configuration nào?"
@@ -263,17 +266,17 @@ topics = ["publish"]
 pitfall = true
 
 [[quiz]]
-q = "Lệnh thêm một project có sẵn vào solution?"
+q = "Project A có `ProjectReference` tới project B. Package mà B khai báo bằng `PackageReference` có dùng được trong code của A không?"
 options = [
-  "`dotnet add sln App.csproj`",
-  "`dotnet new sln add App.csproj`",
-  "`dotnet sln add App.csproj`",
-  "`dotnet solution include App.csproj`",
+  "Không, A phải tự khai báo lại",
+  "Chỉ khi A và B cùng TargetFramework",
+  "Có — package đi theo bắc cầu (transitive) sang A, trừ khi B đặt `PrivateAssets` là `all`",
+  "Chỉ khi build Release",
 ]
 answer = "C"
-explain = "`dotnet sln [file] add <csproj>` (thêm `--solution-folder` để đặt vào solution folder)."
+explain = "Dependency của B chảy sang A. Dễ vô tình phụ thuộc vào package của project khác — nên khai báo trực tiếp những package A thật sự dùng."
 level = "core"
-topics = ["solution"]
+topics = ["dependencies"]
 
 [[quiz]]
 q = "Project cần build cho cả `net8.0` và `net10.0` thì khai báo thế nào?"
@@ -289,17 +292,18 @@ level = "core"
 topics = ["csproj"]
 
 [[quiz]]
-q = "Bật Central Package Management cần đặt thuộc tính nào trong `Directory.Packages.props`?"
+q = "Đã bật Central Package Management. Thêm `PackageReference` tới một package mới vào `.csproj` nhưng quên khai báo `PackageVersion` thì?"
 options = [
-  "`ManagePackageVersionsCentrally` = `true`",
-  "`CentralPackages` = `true`",
-  "`UseCentralVersions` = `enable`",
-  "`PackageVersions` = `all`",
+  "Restore báo lỗi NU1010",
+  "Tự lấy bản mới nhất trên NuGet",
+  "Lấy version mà project khác trong solution đang dùng",
+  "Bỏ qua package đó, build vẫn thành công",
 ]
 answer = "A"
-explain = "Sau đó khai báo version bằng các dòng `<PackageVersion Include=\"...\" Version=\"...\" />`."
+explain = "Mọi `PackageReference` phải có `PackageVersion` tương ứng trong `Directory.Packages.props`, nếu không restore lỗi NU1010."
 level = "basic"
 topics = ["build-props"]
+pitfall = true
 
 [[quiz]]
 q = "Đã bật Central Package Management, `PackageReference` trong `.csproj` viết thế nào?"
@@ -323,7 +327,7 @@ options = [
   "Một bộ cài `.msi`",
 ]
 answer = "C"
-explain = "Single-file gom app vào một file thực thi; vẫn cần chỉ định RID (`-r win-x64`)."
+explain = "Single-file gom app vào một file thực thi. Không ghi `-r` thì SDK dùng RID của máy đang build — deploy sang hệ điều hành khác phải chỉ định (vd. `-r linux-x64`)."
 level = "basic"
 topics = ["publish"]
 

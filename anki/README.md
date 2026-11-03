@@ -1,4 +1,4 @@
-# Anki — Learning Notes
+# Anki — Technical
 
 Bộ thẻ ôn tập mục 01 → 05 (theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)), chủ yếu để nhắc lại kiến thức phục vụ phỏng vấn.
 Kỹ năng viết / đọc code thì luyện bằng thực hành, không làm thẻ.
@@ -7,10 +7,10 @@ Kỹ năng viết / đọc code thì luyện bằng thực hành, không làm th
 
 ```powershell
 pip install --user genanki          # một lần
-python anki/build_deck.py           # sinh anki/LearningNotes.apkg (không commit)
+python anki/build_deck.py           # sinh anki/Technical.apkg (không commit)
 ```
 
-Anki → **File → Import** → chọn `anki/LearningNotes.apkg`.
+Anki → **File → Import** → chọn `anki/Technical.apkg`.
 
 - Sau khi đổi giao diện (`templates.py`): khi import chọn **Update note types: Always**.
 - Thẻ nhận diện theo **loại + câu hỏi / khái niệm**: sửa đáp án, giải thích, level, topic rồi import lại → cập nhật thẻ cũ, giữ lịch ôn. Sửa `q` / `term` → Anki coi là thẻ mới (xóa tay thẻ cũ).
@@ -18,7 +18,7 @@ Anki → **File → Import** → chọn `anki/LearningNotes.apkg`.
 Cây deck:
 
 ```
-Learning Notes
+Technical
 ├─ 01. C# Basics            ├─ 1. Theory  ├─ 2. Q&A  └─ 3. Quiz
 ├─ 02. LINQ & Async
 ├─ 03. .NET CLI & Multi-Project
@@ -89,8 +89,8 @@ Test của script: `python -m unittest discover -s anki/tests -v`.
 
 | Mục đích | Điều kiện tìm |
 |---|---|
-| Một mục | `deck:"Learning Notes::02. LINQ & Async"` |
-| Chỉ phần quan trọng | `deck:"Learning Notes" tag:level::core` |
-| Chỉ các bẫy | `deck:"Learning Notes" tag:pitfall` |
-| Chỉ trắc nghiệm (ôn nhanh trước phỏng vấn) | `deck:"Learning Notes" tag:type::quiz` |
+| Một mục | `deck:"Technical::02. LINQ & Async"` |
+| Chỉ phần quan trọng | `deck:"Technical" tag:level::core` |
+| Chỉ các bẫy | `deck:"Technical" tag:pitfall` |
+| Chỉ trắc nghiệm (ôn nhanh trước phỏng vấn) | `deck:"Technical" tag:type::quiz` |
 | Một chủ đề | `tag:topic::transactions` |

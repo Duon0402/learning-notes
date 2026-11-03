@@ -20,9 +20,9 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(
             [(m.model_id, m.name) for m in MODELS],
             [
-                (1_762_100_001, "Learning Notes Theory"),
-                (1_762_100_002, "Learning Notes Q&A"),
-                (1_762_100_003, "Learning Notes Quiz"),
+                (1_762_100_001, "Technical Theory"),
+                (1_762_100_002, "Technical Q&A"),
+                (1_762_100_003, "Technical Quiz"),
             ],
         )
 

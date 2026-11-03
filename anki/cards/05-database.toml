@@ -60,7 +60,7 @@ topics = ["sql-basics"]
 term = "Chuẩn hóa (1NF, 2NF, 3NF)"
 explain = """
 - **1NF:** mỗi ô một giá trị nguyên tử, không có nhóm cột lặp lại
-- **2NF:** 1NF + mọi cột phụ thuộc vào **toàn bộ** khóa chính (không phụ thuộc một phần khóa ghép)
+- **2NF:** 1NF + mọi cột phụ thuộc vào **toàn bộ** Primary Key (không phụ thuộc một phần của composite key)
 - **3NF:** 2NF + không có phụ thuộc bắc cầu (cột không khóa phụ thuộc cột không khóa khác)
 
 Mục đích: tránh dữ liệu trùng lặp và lỗi khi cập nhật.
@@ -71,9 +71,9 @@ topics = ["design"]
 [[theory]]
 term = "Quan hệ 1-1, 1-N, N-N"
 explain = """
-- **1-1:** FK có ràng buộc `UNIQUE` (hoặc dùng chung khóa chính)
+- **1-1:** FK có constraint `UNIQUE` (hoặc dùng chung Primary Key)
 - **1-N:** FK đặt ở bảng phía "nhiều" (`Orders.CustomerId`)
-- **N-N:** bảng trung gian (junction table) chứa 2 FK, khóa chính thường là cặp 2 FK đó
+- **N-N:** bảng trung gian (junction table) chứa 2 FK, PK thường là cặp 2 FK đó
 """
 level = "core"
 topics = ["design"]
@@ -92,7 +92,7 @@ topics = ["design"]
 [[theory]]
 term = "Primary Key"
 explain = """
-Định danh duy nhất mỗi dòng: `UNIQUE` + `NOT NULL`, mỗi bảng có đúng một PK (có thể gồm nhiều cột).
+Định danh duy nhất mỗi dòng: `UNIQUE` + `NOT NULL`, mỗi bảng có tối đa một PK — nên luôn có (có thể gồm nhiều cột).
 
 SQL Server: tạo PK sẽ tạo unique index, mặc định là **clustered** nếu bảng chưa có clustered index.
 """
@@ -174,7 +174,7 @@ topics = ["transactions"]
 term = "Stored procedure"
 explain = """
 Tập lệnh SQL đặt tên, lưu trong database, gọi bằng `EXEC` kèm tham số.
-- Execution plan được cache và dùng lại
+- Execution plan được cache và dùng lại (query có tham số từ ORM cũng được cache, nên đây không còn là lợi thế riêng)
 - Phân quyền: cấp `EXECUTE` mà không cần cấp quyền trực tiếp trên bảng
 - Gom nhiều bước trong một lần gọi, giảm round-trip mạng
 """
@@ -263,7 +263,7 @@ a = """
 SQL Server **không** tự tạo index cho FK (khác với PK).
 Thiếu index thì:
 - `JOIN` theo FK phải scan bảng con
-- Xóa / sửa dòng cha phải scan bảng con để kiểm tra ràng buộc → chậm và lock nhiều
+- Xóa / sửa dòng cha phải scan bảng con để kiểm tra constraint → chậm và lock nhiều
 """
 level = "core"
 topics = ["indexes"]
@@ -398,10 +398,21 @@ a = """
 - Chạy trong transaction của câu lệnh → làm câu lệnh chậm, kéo dài lock
 - Trigger gọi trigger khó kiểm soát
 
-Phù hợp cho audit log hoặc ràng buộc phức tạp mà constraint không làm được.
+Phù hợp cho audit log hoặc kiểm tra dữ liệu phức tạp mà constraint không làm được.
 """
 level = "basic"
 topics = ["triggers"]
+
+[[qa]]
+q = "Vì sao trong `BEGIN CATCH` phải kiểm tra `IF @@TRANCOUNT > 0` trước `ROLLBACK`?"
+a = """
+Lỗi có thể xảy ra **trước** `BEGIN TRANSACTION`, hoặc transaction đã bị rollback sẵn → không còn transaction nào. `ROLLBACK` lúc đó ném lỗi mới (3903), che mất lỗi gốc.
+
+Mẫu chuẩn: `BEGIN TRY` → `BEGIN TRAN` → … → `COMMIT` → `END TRY` → `BEGIN CATCH` → `IF @@TRANCOUNT > 0 ROLLBACK;` → `THROW;`
+"""
+level = "core"
+topics = ["transactions"]
+pitfall = true
 
 # ================================================================ QUIZ
 
@@ -472,7 +483,7 @@ topics = ["sql-basics"]
 
 [[quiz]]
 q = "Một bảng có tối đa bao nhiêu clustered index?"
-options = ["1", "2", "999", "Không giới hạn"]
+options = ["1", "1 cho mỗi cột trong Primary Key", "Không giới hạn, mỗi index một thứ tự", "Tối đa 999, như non-clustered index"]
 answer = "A"
 explain = "Dữ liệu chỉ sắp xếp vật lý theo một thứ tự. Non-clustered index thì có tới 999."
 level = "core"
@@ -497,6 +508,20 @@ options = ["Không cho phép", "Đúng một", "Không giới hạn", "Tùy coll
 answer = "B"
 explain = "SQL Server coi các `NULL` là trùng nhau trong unique constraint. Cần nhiều `NULL`: filtered unique index `WHERE col IS NOT NULL`. (PostgreSQL thì cho nhiều `NULL`.)"
 level = "core"
+topics = ["constraints"]
+pitfall = true
+
+[[quiz]]
+q = "`ALTER TABLE ... ADD Status INT NOT NULL` (không có `DEFAULT`) trên bảng đang có dữ liệu thì?"
+options = [
+  "Thêm thành công, các dòng cũ nhận `0`",
+  "Thêm thành công, các dòng cũ nhận `NULL`",
+  "Báo lỗi — dòng cũ không có giá trị hợp lệ",
+  "Tự chuyển cột thành cho phép `NULL`",
+]
+answer = "C"
+explain = "Lỗi 4901. Thêm `DEFAULT` (dòng cũ nhận giá trị mặc định), hoặc thêm cột cho phép `NULL`, cập nhật dữ liệu rồi mới đổi sang `NOT NULL`."
+level = "basic"
 topics = ["constraints"]
 pitfall = true
 

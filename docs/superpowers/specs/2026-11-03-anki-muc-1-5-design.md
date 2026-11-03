@@ -45,7 +45,7 @@ Dùng lại **cơ chế** của `Knowledge/anki/build_deck.py` (đọc file đó
 
 ```
 anki/
-├─ build_deck.py          # cards/ → anki/LearningNotes.apkg
+├─ build_deck.py          # cards/ → anki/Technical.apkg
 ├─ README.md              # cách build / import / viết thẻ (ngắn)
 └─ cards/
    ├─ 01-csharp-basics.toml
@@ -61,7 +61,7 @@ anki/
 ### 3.2 Cây deck trong Anki
 
 ```
-Learning Notes
+Technical
 ├─ 01. C# Basics
 │  ├─ 1. Theory
 │  ├─ 2. Q&A
@@ -124,9 +124,9 @@ Tag trong Anki do script sinh: `level::core|basic`, `pitfall`, `topic::<slug>`, 
 
 Để import cùng một bộ sưu tập Anki với deck "Lập trình" mà không đè nhau:
 
-- Root deck `Learning Notes`.
-- Note type riêng: **Learning Notes Theory / Q&A / Quiz**, với `model_id` khác hẳn của Knowledge.
-- GUID thẻ sinh từ `"learning-notes|<loại>|<nội dung chính>"` (có tiền tố riêng), để thẻ cùng câu hỏi ở hai repo không bị Anki coi là một.
+- Root deck `Technical`.
+- Note type riêng: **Technical Theory / Q&A / Quiz**, với `model_id` khác hẳn của Knowledge.
+- GUID thẻ sinh từ `"technical|<loại>|<nội dung chính>"` (có tiền tố riêng), để thẻ cùng câu hỏi ở hai repo không bị Anki coi là một.
 - Deck ID sinh ổn định từ tên deck đầy đủ (như Knowledge), để import lại giữ nguyên lịch ôn.
 
 ### 3.5 Script phải báo lỗi (dừng build) khi
@@ -290,7 +290,7 @@ Nguồn chủ đề là các nhánh của roadmap PDF. "Trọng tâm" là phần
 ## 7. Tiêu chí hoàn thành
 
 1. `python anki/build_deck.py` chạy không lỗi, in thống kê đúng bảng mục 6 (trong khoảng).
-2. File `anki/LearningNotes.apkg` import vào Anki desktop: thấy đúng cây deck mục 3.2 và 3 note type "Learning Notes ...".
+2. File `anki/Technical.apkg` import vào Anki desktop: thấy đúng cây deck mục 3.2 và 3 note type "Technical ...".
 3. Giao diện đạt mục 3.6. Kiểm tra trên Anki desktop và ít nhất một app điện thoại (AnkiDroid hoặc AnkiMobile), ở cả light lẫn dark mode, với:
    - một thẻ có code inline;
    - một câu quiz chọn đúng;
@@ -313,7 +313,7 @@ Nguồn chủ đề là các nhánh của roadmap PDF. "Trọng tâm" là phần
 ## 9. Các lựa chọn Claude tự quyết (người dùng chưa xác nhận)
 
 - Quy mô thẻ ở mục 6.
-- Tên root deck `Learning Notes`, tên file `cards/01-csharp-basics.toml` ...
+- Tên root deck `Technical`, tên file `cards/01-csharp-basics.toml` ...
 - Bỏ Data Structures & Algorithms khỏi mục 04.
 - Quy tắc chất lượng chỉ cảnh báo, không dừng build (mục 3.5).
 - Độ mịn: mỗi gạch đầu dòng trọng tâm ≥ 1 thẻ; quy mô là mức mềm ±10% (mục 4).

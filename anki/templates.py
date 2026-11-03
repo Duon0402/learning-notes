@@ -102,7 +102,7 @@ def wrap(kind: str, label: str, body: str) -> str:
 
 THEORY_MODEL = genanki.Model(
     1_762_100_001,
-    "Learning Notes Theory",
+    "Technical Theory",
     fields=[{"name": "Term"}, {"name": "Explanation"}, {"name": "Section"}, {"name": "Pitfall"}, {"name": "Core"}],
     templates=[{
         "name": "Theory",
@@ -117,7 +117,7 @@ THEORY_MODEL = genanki.Model(
 
 QA_MODEL = genanki.Model(
     1_762_100_002,
-    "Learning Notes Q&A",
+    "Technical Q&A",
     fields=[{"name": "Question"}, {"name": "Answer"}, {"name": "Section"}, {"name": "Pitfall"}, {"name": "Core"}],
     templates=[{
         "name": "Q&A",
@@ -179,7 +179,7 @@ QUIZ_BACK_SCRIPT = """<script>
 
 QUIZ_MODEL = genanki.Model(
     1_762_100_003,
-    "Learning Notes Quiz",
+    "Technical Quiz",
     fields=[
         {"name": "Question"}, {"name": "Options"}, {"name": "Correct"},
         {"name": "Explanation"}, {"name": "Section"}, {"name": "Pitfall"}, {"name": "Core"},

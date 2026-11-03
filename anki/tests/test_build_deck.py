@@ -148,6 +148,15 @@ class LoadCardsTests(BuildDeckTestCase):
         self.assertEqual(html.count("<li"), 2)
         self.assertIn("<code>a || b</code>", html)
 
+    def test_odd_backtick_raises_with_location(self):
+        write(self.cards, SECTION, QA.replace("Vì vậy", "Dùng `List<int> nhé"))
+        with self.assertRaisesRegex(ValueError, r"01-csharp-basics.toml qa #1.*`"):
+            self.load()
+
+    def test_fenced_block_backticks_allowed(self):
+        write(self.cards, SECTION, QA.replace('a = "Vì vậy"', 'a = """\n```\nx\n```\n"""'))
+        self.assertEqual(self.load()[0].fields[1], "<pre>x</pre>")
+
     def test_duplicate_key_raises(self):
         write(self.cards, SECTION, QA)
         write(self.cards, "02-linq-async", QA)
@@ -172,7 +181,7 @@ class LoadCardsTests(BuildDeckTestCase):
         write(self.cards, SECTION, QA.replace('"Vì sao?"', '"  Vì sao?  "').replace("Vì vậy", "Đáp khác"))
         second = self.load()[0]
 
-        expected = genanki.guid_for("learning-notes|qa|Vì sao?")
+        expected = genanki.guid_for("technical|qa|Vì sao?")
         self.assertEqual(build_deck.card_guid(first), expected)
         self.assertEqual(build_deck.card_guid(second), expected)
 
@@ -202,6 +211,15 @@ class QualityTests(BuildDeckTestCase):
     def test_quality_warns_core_ratio(self):
         write(self.cards, SECTION, self.quizzes("ABCD", level="basic"))
         self.assertTrue(any("core" in w for w in self.warnings()))
+
+    def test_quality_warns_pitfall_ratio(self):
+        write(self.cards, SECTION, self.quizzes("ABCD"))
+        self.assertTrue(any("pitfall" in w for w in self.warnings()))
+
+    def test_quality_no_pitfall_warning_in_range(self):
+        text = self.quizzes("ABCD").replace('topics = ["x"]', 'topics = ["x"]\npitfall = true', 1)
+        write(self.cards, SECTION, text)
+        self.assertFalse(any("pitfall" in w for w in self.warnings()))
 
     def test_quality_warns_missing_topic(self):
         write(self.cards, SECTION, self.quizzes("ABCD"))
@@ -242,7 +260,7 @@ class PackageTests(BuildDeckTestCase):
 
         decks = build_deck.build_package(self.load(), output)
 
-        name = "Learning Notes::01. C# Basics::3. Quiz"
+        name = "Technical::01. C# Basics::3. Quiz"
         deck = next(d for d in decks if d.name == name)
         self.assertEqual(deck.deck_id, 1_762_200_000 + zlib.crc32(name.encode("utf-8")) % 1_000_000_000)
         self.assertTrue(output.exists())

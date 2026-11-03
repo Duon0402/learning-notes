@@ -89,7 +89,7 @@ topics = ["type-system"]
 term = "record"
 explain = """
 Kiểu dữ liệu tập trung vào dữ liệu (data-centric), compiler tự sinh:
-- Value equality: `==` / `Equals` so sánh theo giá trị các property
+- Value equality: `==` / `Equals` so sánh theo giá trị mọi field (kể cả field `private`)
 - `ToString()` in ra các property
 - `with` expression: tạo bản copy có sửa vài property
 - `record` (= `record class`) là reference type; `record struct` là value type
@@ -253,7 +253,6 @@ a = """
 - **`Equals()`:** method `virtual`, chọn theo kiểu thật lúc runtime; mặc định so sánh reference (class) hoặc giá trị các field (struct)
 - **`==`:** operator, chọn lúc compile theo kiểu khai báo của biến; class có thể overload (`string`, `record` so sánh giá trị)
 
-Bẫy: hai biến kiểu `object` chứa `string` → `==` so sánh reference.
 """
 level = "core"
 topics = ["equality"]
@@ -308,7 +307,7 @@ topics = ["gc-dispose"]
 [[qa]]
 q = "`const` và `readonly` khác nhau thế nào? Bẫy khi đổi giá trị `const` trong library?"
 a = """
-- **`const`:** hằng lúc compile, chỉ cho kiểu nguyên thủy / `string`, ngầm là `static`
+- **`const`:** hằng lúc compile, chỉ cho kiểu số, `bool`, `char`, `string`, `enum` (hoặc `null`), ngầm là `static`
 - **`readonly`:** gán một lần lúc khai báo hoặc trong constructor, giá trị quyết định lúc runtime, kiểu bất kỳ
 
 Bẫy: giá trị `const` được **chép thẳng** vào assembly gọi nó. Đổi `const` trong library mà không build lại project dùng nó → project đó vẫn dùng giá trị cũ. Giá trị có thể đổi → dùng `static readonly`.
@@ -401,6 +400,17 @@ a = """
 level = "basic"
 topics = ["code-style"]
 
+[[qa]]
+q = "`sealed` dùng cho class và method để làm gì? Khi nào nên dùng?"
+a = """
+- **`sealed class`:** không cho kế thừa (vd. `string`)
+- **`sealed override`:** class con không được override tiếp method đó
+
+Dùng khi class không được thiết kế để kế thừa — tránh class con phá vỡ bất biến. JIT còn có thể tối ưu lời gọi (devirtualization).
+"""
+level = "basic"
+topics = ["oop"]
+
 # ================================================================ QUIZ
 
 [[quiz]]
@@ -474,17 +484,18 @@ topics = ["equality"]
 pitfall = true
 
 [[quiz]]
-q = "`readonly struct` đảm bảo điều gì?"
+q = "`readonly struct` thêm đảm bảo gì so với `struct` thường?"
 options = [
-  "Struct không thể bị kế thừa",
-  "Mọi field đều readonly, compiler tránh được defensive copy",
   "Luôn được cấp phát trên stack",
-  "Không thể gán `null`",
+  "Mọi field đều readonly, compiler tránh được defensive copy",
+  "Không bị copy khi truyền làm tham số",
+  "Được truyền theo reference như class",
 ]
 answer = "B"
-explain = "Struct vốn đã không kế thừa được và không null được. `readonly struct` bảo đảm bất biến, nhờ đó compiler bỏ được các bản copy phòng thủ khi truyền `in` / gọi method."
+explain = "Vị trí cấp phát và ngữ nghĩa copy không đổi. `readonly struct` chỉ bảo đảm bất biến, nhờ đó compiler bỏ được các bản copy phòng thủ khi truyền `in` / gọi method."
 level = "basic"
 topics = ["type-system"]
+pitfall = true
 
 [[quiz]]
 q = "`int?` thực chất là kiểu gì?"
@@ -550,10 +561,15 @@ level = "core"
 topics = ["dotnet-platform"]
 
 [[quiz]]
-q = "Phiên bản nào là LTS?"
-options = [".NET 10", ".NET 9", ".NET 11", ".NET 7"]
+q = "Publish bằng Native AOT phải chấp nhận hạn chế nào?"
+options = [
+  "Reflection và sinh code lúc runtime bị hạn chế, code phải tương thích trimming",
+  "Không chạy được trên Linux",
+  "Không dùng được `async` / `await`",
+  "File output lớn hơn và khởi động chậm hơn JIT",
+]
 answer = "A"
-explain = "Bản chẵn là LTS (.NET 8, .NET 10); bản lẻ là STS."
+explain = "AOT biên dịch sẵn ra mã máy, không có JIT lúc chạy: khởi động nhanh, ít bộ nhớ, nhưng code dùng reflection / dynamic loading hoặc thư viện không tương thích trimming có thể lỗi."
 level = "basic"
 topics = ["dotnet-platform"]
 
