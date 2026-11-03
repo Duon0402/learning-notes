@@ -1,4 +1,8 @@
 ﻿using CSharpBasics;
+using System.Text;
+
+Console.OutputEncoding = Encoding.UTF8;
+Console.InputEncoding = Encoding.UTF8;
 
 Console.WriteLine("==================================================================");
 Console.WriteLine("   MỤC 1: C# NỀN TẢNG (KIỂU DỮ LIỆU, STRUCT, GENERICS, NULLABLE)  ");
