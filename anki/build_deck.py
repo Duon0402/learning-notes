@@ -38,6 +38,7 @@ SECTIONS = {
     "03-dotnet-cli": "03. .NET CLI & Multi-Project",
     "04-git-http": "04. Git & HTTP",
     "05-database": "05. Database Fundamentals",
+    "06-efcore-basics": "06. EF Core Basics",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -47,6 +48,7 @@ TARGETS = {
     "03-dotnet-cli": (25, 35),
     "04-git-http": (45, 55),
     "05-database": (45, 55),
+    "06-efcore-basics": (25, 35),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -69,6 +71,9 @@ EXPECTED_TOPICS = {
     ],
     "05-database": [
         "sql-basics", "design", "constraints", "indexes", "transactions", "stored-procedures", "triggers",
+    ],
+    "06-efcore-basics": [
+        "orm-dbcontext", "packages-tools", "conventions", "fluent-api", "relationships", "migrations", "ensurecreated",
     ],
 }
 

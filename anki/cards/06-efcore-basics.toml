@@ -1,0 +1,385 @@
+# 06. EF Core Basics — roadmap.sh/aspnet-core: Entity Framework Core
+# (DbContext, Code-First, Data Annotations / Fluent API, Migrations)
+# Phiên bản tham chiếu: EF Core 8
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "EF Core (O/RM)"
+explain = """
+Object-Relational Mapper: tự ánh xạ Class / Property C# ↔ bảng / cột trong database.
+- Dịch LINQ (Expression Tree) thành SQL riêng của từng Database Provider (SQL Server, PostgreSQL, SQLite...)
+- Theo dõi thay đổi của object (Change Tracker) rồi sinh `INSERT` / `UPDATE` / `DELETE` khi `SaveChanges`
+
+Giải quyết "impedance mismatch": object có kế thừa, tham chiếu, collection; database chỉ có bảng, cột, khóa.
+"""
+level = "core"
+topics = ["orm-dbcontext"]
+
+[[theory]]
+term = "`DbContext`"
+explain = """
+Một phiên làm việc với database:
+- **`DbSet<T>`:** điểm truy vấn và thêm / xóa cho từng entity (vai trò Repository)
+- **Change Tracker:** ghi nhận entity nào Added / Modified / Deleted
+- **`SaveChanges`:** đẩy toàn bộ thay đổi trong một Transaction (vai trò Unit of Work)
+
+Cấu hình bằng `OnConfiguring` (lab, console) hoặc truyền `DbContextOptions` qua constructor khi đăng ký `AddDbContext` trong DI.
+"""
+level = "core"
+topics = ["orm-dbcontext"]
+
+[[theory]]
+term = "Các package của EF Core"
+explain = """
+- **`Microsoft.EntityFrameworkCore`:** phần lõi, dùng chung cho mọi database (`HasKey`, `Property`, `HasOne`...)
+- **`Microsoft.EntityFrameworkCore.Relational`:** phần riêng cho database quan hệ (`ToTable`, `HasColumnName`, `HasColumnType`, `HasDefaultValueSql`)
+- **Provider** (`.SqlServer`, `.Sqlite`, `Npgsql...`): tự kéo theo Relational
+- **`Microsoft.EntityFrameworkCore.Design`:** cần ở startup project để công cụ `dotnet ef` chạy được
+- **`dotnet-ef`:** .NET tool (`dotnet tool install --global dotnet-ef`) cung cấp lệnh `dotnet ef`
+
+Giữ cùng major version cho mọi package EF Core.
+"""
+level = "core"
+topics = ["packages-tools"]
+
+[[theory]]
+term = "Conventions mặc định của EF Core"
+explain = """
+Không cần cấu hình nếu đặt tên theo quy ước:
+- **Primary Key:** property tên `Id` hoặc `<TênClass>Id`; kiểu `int` / `long` / `Guid` tự sinh giá trị khi thêm mới
+- **Foreign Key:** `<TênNavigation>Id` hoặc `<TênClassCha>Id` (vd. `UserId` cạnh navigation `User`)
+- **NOT NULL:** khi bật Nullable Reference Types, `string` → `NOT NULL`, `string?` → cho phép `NULL`
+- **Tên bảng:** theo tên property `DbSet<T>` (`Users`), không có `DbSet` thì theo tên class
+"""
+level = "core"
+topics = ["conventions"]
+
+[[theory]]
+term = "Thứ tự ưu tiên cấu hình model"
+explain = """
+**Fluent API > Data Annotations > Conventions**
+
+Cùng một thuộc tính được cấu hình ở nhiều nơi thì nơi có ưu tiên cao hơn thắng. Fluent API làm được mọi thứ Data Annotations làm, và nhiều hơn (Index, Default Value SQL, cấu hình quan hệ chi tiết...).
+"""
+level = "core"
+topics = ["fluent-api"]
+
+[[theory]]
+term = "`IEntityTypeConfiguration<T>`"
+explain = """
+Tách cấu hình Fluent API của từng entity ra một class riêng thay vì dồn hết vào `OnModelCreating`:
+
+- Viết class `PostConfiguration : IEntityTypeConfiguration<Post>`, cấu hình trong `Configure(EntityTypeBuilder<Post> builder)`
+- Đăng ký từng cái: `modelBuilder.ApplyConfiguration(new PostConfiguration())`
+- Hoặc quét cả assembly: `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)`
+"""
+level = "basic"
+topics = ["fluent-api"]
+
+[[theory]]
+term = "Navigation property và Foreign Key property"
+explain = """
+- **Navigation property:** tham chiếu tới entity liên quan — `Post.User` (phía 1), `User.Posts` (phía nhiều, `ICollection<Post>`)
+- **Foreign Key property:** cột FK dạng giá trị — `Post.UserId`
+
+Navigation bắt buộc thường khai báo `User User { get; set; } = null!;`: EF gán giá trị khi nạp dữ liệu, `null!` chỉ để tắt cảnh báo nullable của compiler.
+"""
+level = "basic"
+topics = ["relationships"]
+
+[[theory]]
+term = "`DeleteBehavior`"
+explain = """
+Xử lý bản ghi con khi xóa bản ghi cha:
+- **`Cascade`:** xóa luôn bản ghi con — **mặc định khi FK bắt buộc** (`int UserId`)
+- **`ClientSetNull`:** EF gán FK = `NULL` cho các entity con đang được track; database không có hành động — **mặc định khi FK tùy chọn** (`int? UserId`)
+- **`SetNull`:** database tự gán FK = `NULL`
+- **`Restrict` / `NoAction`:** không cho xóa cha khi còn con → lỗi vi phạm Foreign Key
+"""
+level = "core"
+topics = ["relationships"]
+
+[[theory]]
+term = "Các file của một migration"
+explain = """
+`dotnet ef migrations add InitialCreate` sinh ra trong thư mục `Migrations/`:
+- **`<timestamp>_InitialCreate.cs`:** `Up()` áp thay đổi, `Down()` hoàn tác chính những thay đổi đó
+- **`<timestamp>_InitialCreate.Designer.cs`:** metadata của migration
+- **`<TênContext>ModelSnapshot.cs`:** ảnh chụp model **hiện tại**, được cập nhật mỗi lần thêm migration
+
+Cả ba đều phải commit vào source control.
+"""
+level = "core"
+topics = ["migrations"]
+
+[[theory]]
+term = "Bảng `__EFMigrationsHistory`"
+explain = """
+Bảng EF tự tạo trong database, lưu tên các migration **đã apply**.
+
+`dotnet ef database update` (hoặc `Database.Migrate()`) đọc bảng này, so với danh sách migration trong code, rồi chỉ chạy `Up()` của những migration còn thiếu theo đúng thứ tự.
+"""
+level = "core"
+topics = ["migrations"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Vì sao không được dùng chung một `DbContext` cho nhiều thao tác chạy song song? Cần chạy song song thì làm sao?"
+a = """
+`DbContext` **không thread-safe**: Change Tracker và connection bên trong không chịu được truy cập đồng thời. Chạy 2 query cùng lúc (vd. `Task.WhenAll`) trên một instance sẽ lỗi:
+
+`InvalidOperationException: A second operation was started on this context instance before a previous operation completed.`
+
+Cách làm: mỗi tác vụ song song dùng một instance riêng — tạo qua `IDbContextFactory<T>` (`AddDbContextFactory`) hoặc mở scope mới bằng `IServiceScopeFactory`. Nếu không cần song song thì `await` lần lượt từng query.
+"""
+level = "core"
+topics = ["orm-dbcontext"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao `AddDbContext` đăng ký `DbContext` với lifetime **Scoped** mà không phải Singleton?"
+a = """
+Mỗi HTTP request nhận một `DbContext` riêng, dispose khi request kết thúc.
+
+Nếu là Singleton:
+- Nhiều request dùng chung một instance không thread-safe → lỗi khi chạy đồng thời
+- Change Tracker giữ mọi entity từng nạp → tốn bộ nhớ, dữ liệu cũ (stale)
+- Lỗi `SaveChanges` của request này ảnh hưởng request khác
+
+`DbContext` được thiết kế để sống ngắn: một đơn vị công việc rồi bỏ.
+"""
+level = "core"
+topics = ["orm-dbcontext"]
+
+[[qa]]
+q = "Project chỉ cài `Microsoft.EntityFrameworkCore`, gọi `builder.ToTable(\"Posts\")` thì báo không có method này. Vì sao?"
+a = """
+`ToTable` là extension method của **`Microsoft.EntityFrameworkCore.Relational`** — "bảng" là khái niệm riêng của database quan hệ, package lõi không có.
+
+Sửa: cài package provider (`Microsoft.EntityFrameworkCore.SqlServer`, `.Sqlite`...). Provider tự kéo theo Relational, namespace vẫn là `Microsoft.EntityFrameworkCore`. Tương tự với `HasColumnName`, `HasColumnType`, `HasDefaultValueSql`.
+"""
+level = "basic"
+topics = ["packages-tools"]
+pitfall = true
+
+[[qa]]
+q = "Khi chạy `dotnet ef migrations add`, công cụ lấy instance `DbContext` từ đâu?"
+a = """
+Tạo lúc design-time, theo thứ tự:
+1. Nếu có class implement **`IDesignTimeDbContextFactory<TContext>`** → dùng nó, bỏ qua các cách khác
+2. Lấy từ DI của ứng dụng (chạy phần build host trong `Program` của startup project)
+3. Gọi constructor không tham số (khi đó cấu hình nằm trong `OnConfiguring`)
+
+Dùng factory khi app không build được host lúc design-time, hoặc muốn connection string riêng cho migration.
+"""
+level = "basic"
+topics = ["packages-tools"]
+
+[[qa]]
+q = "Quan hệ 1-N User–Post cần cấu hình bằng Fluent API ở cả `UserConfiguration` lẫn `PostConfiguration` không?"
+a = """
+Không — đó là **một** quan hệ, chỉ cấu hình ở **một phía**:
+
+- Từ Post: `HasOne(p => p.User).WithMany(u => u.Posts).HasForeignKey(p => p.UserId)`
+- Hoặc từ User: `HasMany(u => u.Posts).WithOne(p => p.User).HasForeignKey(p => p.UserId)`
+
+Cấu hình cả hai phía là lặp lại, dễ mâu thuẫn. Hay chọn phía chứa Foreign Key. Nếu tên property theo convention, EF tự suy ra quan hệ — viết tường minh để rõ ràng và chủ động chọn `OnDelete`.
+"""
+level = "core"
+topics = ["relationships"]
+
+[[qa]]
+q = "Khi nào dùng Data Annotations, khi nào dùng Fluent API?"
+a = """
+- **Data Annotations** (`[Required]`, `[MaxLength]`, `[Table]`...): nhanh, dễ đọc ngay trên entity; hợp app nhỏ. Nhược điểm: entity phụ thuộc thư viện hạ tầng, nhiều cấu hình không làm được (Index có filter, `HasDefaultValueSql`, cấu hình quan hệ chi tiết...)
+- **Fluent API:** giữ entity là POCO sạch, làm được mọi cấu hình, ưu tiên cao nhất
+
+Thực tế hay dùng Fluent API tách theo `IEntityTypeConfiguration<T>`. `[Required]` / `[MaxLength]` trên DTO còn có tác dụng validate input, khác mục đích với cấu hình database.
+"""
+level = "core"
+topics = ["fluent-api"]
+
+[[qa]]
+q = "`dotnet ef migrations add` so sánh model hiện tại với cái gì để biết cần sinh thay đổi nào? Có đọc database không?"
+a = """
+So với **`ModelSnapshot.cs`** trong code, **không** kết nối database.
+
+Hệ quả:
+- Sửa tay database (thêm cột bằng SQL) thì EF không biết → migration sau có thể lỗi hoặc thiếu
+- Xóa / sửa tay file snapshot làm migration kế tiếp sinh sai
+- Database đúng hay chưa chỉ biết khi `database update` (đọc `__EFMigrationsHistory`)
+"""
+level = "core"
+topics = ["migrations"]
+pitfall = true
+
+[[qa]]
+q = "Migration vừa tạo đã apply vào database, giờ muốn bỏ nó đi. Làm thế nào?"
+a = """
+1. Revert database về migration trước: `dotnet ef database update <TênMigrationTrước>` → chạy `Down()` của migration cần bỏ (`database update 0` để revert tất cả)
+2. Xóa migration khỏi code: `dotnet ef migrations remove` → xóa file và khôi phục snapshot
+
+`migrations remove` từ chối khi migration đã apply (trừ khi thêm `--force` để EF tự revert). Migration đã lên môi trường dùng chung thì **không xóa** — tạo migration mới để sửa.
+"""
+level = "core"
+topics = ["migrations"]
+
+[[qa]]
+q = "Triển khai migration lên production thế nào cho an toàn? Vì sao không nên gọi `Database.Migrate()` lúc app khởi động?"
+a = """
+`Migrate()` lúc startup:
+- App phải có quyền DDL (tạo / sửa bảng) trên database production
+- Nhiều instance khởi động cùng lúc có thể đua nhau chạy migration
+- Lỗi giữa chừng làm app không khởi động được, khó kiểm soát
+
+Cách an toàn:
+- **`dotnet ef migrations script --idempotent -o update.sql`:** sinh SQL có kiểm tra `__EFMigrationsHistory`, chạy lại nhiều lần vẫn đúng → review rồi chạy trong pipeline / bởi DBA
+- **`dotnet ef migrations bundle`:** đóng gói thành file chạy `efbundle` cho bước deploy
+"""
+level = "core"
+topics = ["migrations"]
+
+[[qa]]
+q = "`Database.EnsureCreated()` khác `Database.Migrate()` thế nào? Dùng chung được không?"
+a = """
+- **`EnsureCreated`:** database chưa có → tạo database và toàn bộ schema theo model hiện tại, **không** qua migration, **không** tạo `__EFMigrationsHistory`. Đã có → không làm gì
+- **`Migrate`:** apply các migration còn thiếu, có ghi lịch sử
+
+Không dùng chung: database tạo bằng `EnsureCreated` không có lịch sử, nên `Migrate` / `database update` sẽ chạy lại `InitialCreate` và lỗi "table already exists". `EnsureCreated` (kèm `EnsureDeleted`) chỉ hợp cho test, lab, prototype.
+"""
+level = "core"
+topics = ["ensurecreated"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Entity `Product` có các property sau, **không** cấu hình gì thêm. Property nào được EF Core tự nhận là Primary Key?"
+options = ["`Code`", "`Key`", "`ProductId`", "`ProductKey`"]
+answer = "C"
+explain = "Convention chỉ nhận `Id` hoặc `<TênClass>Id`. `Key`, `Code`, `ProductKey` phải cấu hình bằng `[Key]` hoặc `HasKey`, nếu không EF báo lỗi entity không có khóa."
+level = "basic"
+topics = ["conventions"]
+
+[[quiz]]
+q = "Project bật Nullable Reference Types. Entity có `public string Title { get; set; }`, không có annotation hay Fluent API. Migration sinh cột `Title` thế nào?"
+options = [
+  "`NOT NULL`",
+  "Cho phép `NULL` vì `string` là reference type",
+  "`NOT NULL` và độ dài tối đa 255",
+  "Không sinh cột cho đến khi có `[Required]`",
+]
+answer = "A"
+explain = "Khi bật Nullable Reference Types, EF đọc `string` (không có `?`) là bắt buộc → `NOT NULL`; muốn cho phép `NULL` thì khai báo `string?`. Độ dài không bị giới hạn (SQL Server: `nvarchar(max)`) cho tới khi cấu hình `HasMaxLength` / `[MaxLength]`."
+level = "core"
+topics = ["conventions"]
+pitfall = true
+
+[[quiz]]
+q = "Tạo một `User` mới có sẵn 2 `Post` trong `user.Posts`, gọi `context.Users.Add(user)` rồi `SaveChanges()`. Kết quả?"
+options = [
+  "Chỉ `User` được lưu, phải `Add` từng `Post` riêng",
+  "Cả `User` và 2 `Post` được lưu trong một Transaction, `UserId` của Post tự được gán",
+  "Lỗi vì `Post.UserId` đang bằng 0",
+  "Lưu `User` trước, 2 `Post` lưu ở lần `SaveChanges` tiếp theo",
+]
+answer = "B"
+explain = "`Add` đánh dấu cả đồ thị object (entity và các entity liên quan chưa được track) là Added. `SaveChanges` chèn `User` trước, lấy Id sinh ra gán vào FK của các `Post`, tất cả trong một Transaction."
+level = "basic"
+topics = ["orm-dbcontext"]
+
+[[quiz]]
+q = "Solution có `App.Api` (startup) và `App.Data` (chứa `DbContext`). Chạy `dotnet ef migrations add Init --project App.Data --startup-project App.Api` báo thiếu `Microsoft.EntityFrameworkCore.Design`. Cần cài package này vào đâu?"
+options = [
+  "`App.Data`, vì đó là nơi chứa migration",
+  "Cài global bằng `dotnet tool install`",
+  "Cả hai project",
+  "`App.Api` — startup project",
+]
+answer = "D"
+explain = "Công cụ `dotnet ef` chạy dựa trên startup project nên package Design phải nằm ở đó. `--project` chỉ là nơi ghi file migration. Thứ cài global là `dotnet-ef` (công cụ CLI), không thay được package Design."
+level = "basic"
+topics = ["packages-tools"]
+pitfall = true
+
+[[quiz]]
+q = "Quan hệ User–Post cấu hình `.OnDelete(DeleteBehavior.Restrict)`. Xóa một `User` còn `Post` rồi `SaveChanges()`. Điều gì xảy ra?"
+options = [
+  "Các `Post` bị xóa theo",
+  "`Post.UserId` được gán `NULL`",
+  "Lỗi vi phạm Foreign Key, `User` không bị xóa",
+  "`User` bị xóa, các `Post` giữ nguyên `UserId` cũ",
+]
+answer = "C"
+explain = "`Restrict` không cho xóa bản ghi cha khi còn bản ghi con tham chiếu tới. Xóa theo là `Cascade`, gán `NULL` là `SetNull` / `ClientSetNull`. Database có Foreign Key nên không bao giờ để lại `UserId` trỏ tới dòng không tồn tại."
+level = "core"
+topics = ["relationships"]
+
+[[quiz]]
+q = "Database đã được tạo bằng `EnsureCreated()`. Sau đó thêm property `Phone` vào `User`, chạy lại app (vẫn gọi `EnsureCreated()`, không có `EnsureDeleted()`). Kết quả?"
+options = [
+  "Không có gì thay đổi; query có cột `Phone` sẽ lỗi vì cột không tồn tại",
+  "EF tự thêm cột `Phone` vào bảng `Users`",
+  "EF xóa và tạo lại database với cột mới",
+  "EF tự sinh một migration cho cột `Phone`",
+]
+answer = "A"
+explain = "`EnsureCreated` chỉ kiểm tra database đã tồn tại chưa; có rồi thì bỏ qua hoàn toàn, không bao giờ cập nhật schema. Muốn schema đi theo model thì dùng Migrations (hoặc trong lab: `EnsureDeleted` rồi `EnsureCreated`, mất hết dữ liệu)."
+level = "core"
+topics = ["ensurecreated"]
+pitfall = true
+
+[[quiz]]
+q = "Property `Title` có `[MaxLength(100)]`, đồng thời Fluent API cấu hình `.HasMaxLength(200)`. Cột trong database có độ dài bao nhiêu?"
+options = [
+  "100 — attribute đặt trực tiếp trên property nên ưu tiên",
+  "200 — Fluent API ghi đè Data Annotations",
+  "Lỗi vì cấu hình mâu thuẫn",
+  "Không giới hạn",
+]
+answer = "B"
+explain = "Thứ tự ưu tiên: Fluent API > Data Annotations > Conventions. Hai cấu hình không gây lỗi, cái ưu tiên cao hơn thắng."
+level = "core"
+topics = ["fluent-api"]
+
+[[quiz]]
+q = "Entity `OrderItem` có khóa chính ghép từ `OrderId` và `ProductId`. Cách khai báo nào **đúng** trong EF Core 8?"
+options = [
+  "Đặt `[Key]` lên cả hai property",
+  "Đặt tên hai property theo convention là đủ",
+  "Chỉ làm được bằng cách đổi sang một cột `Id` riêng",
+  "`HasKey(x => new { x.OrderId, x.ProductId })` hoặc `[PrimaryKey(nameof(OrderId), nameof(ProductId))]` trên class",
+]
+answer = "D"
+explain = "Đặt `[Key]` lên nhiều property là lỗi. Từ EF Core 7 có attribute `[PrimaryKey]` đặt trên class; trước đó composite key chỉ cấu hình được bằng Fluent API `HasKey`. Convention không bao giờ tự suy ra khóa ghép."
+level = "basic"
+topics = ["conventions"]
+pitfall = true
+
+[[quiz]]
+q = "Hai dev tạo migration ở hai branch khác nhau rồi merge. File nào gần như chắc chắn bị conflict?"
+options = [
+  "`<TênContext>ModelSnapshot.cs`",
+  "File `.Designer.cs` của từng migration",
+  "File `.csproj`",
+  "Bảng `__EFMigrationsHistory`",
+]
+answer = "A"
+explain = "Mỗi migration đều cập nhật cùng một file snapshot. Cách xử lý thường gặp: giữ code đã merge, bỏ migration của mình (`migrations remove`), rồi `migrations add` lại để snapshot sinh đúng. File migration và Designer có tên theo timestamp nên không trùng; `__EFMigrationsHistory` là bảng trong database, không nằm trong source."
+level = "basic"
+topics = ["migrations"]
+
+[[quiz]]
+q = "Database đã có sẵn, muốn sinh entity và `DbContext` từ schema của nó (Database-First). Dùng lệnh nào?"
+options = [
+  "`dotnet ef migrations add Init`",
+  "`dotnet ef dbcontext scaffold \"<connection string>\" <provider>`",
+  "`dotnet ef database update`",
+  "`dotnet ef dbcontext info`",
+]
+answer = "B"
+explain = "`dbcontext scaffold` đọc schema và sinh code (thêm `--context`, `--output-dir`, `--table` để giới hạn). `migrations add` đi chiều ngược lại (code → migration), `database update` apply migration, `dbcontext info` chỉ in thông tin context."
+level = "basic"
+topics = ["orm-dbcontext"]
