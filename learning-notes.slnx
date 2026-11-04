@@ -14,4 +14,7 @@
   <Folder Name="/src/06_EFCore_Basics/">
     <Project Path="src/06_EFCore_Basics/EFCoreBasics.csproj" />
   </Folder>
+  <Folder Name="/src/07_EFCore_Advanced/">
+    <Project Path="src/07_EFCore_Advanced/EFCoreAdvanced.csproj" />
+  </Folder>
 </Solution>
