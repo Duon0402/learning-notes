@@ -17,4 +17,7 @@
   <Folder Name="/src/07_EFCore_Advanced/">
     <Project Path="src/07_EFCore_Advanced/EFCoreAdvanced.csproj" />
   </Folder>
+  <Folder Name="/src/08_AspNetCore_Basics/">
+    <Project Path="src/08_AspNetCore_Basics/AspNetCoreBasics.csproj" />
+  </Folder>
 </Solution>
