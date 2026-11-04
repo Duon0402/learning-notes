@@ -13,18 +13,8 @@ namespace EFCoreBasics.Data
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
-            // Sử dụng SQLite cục bộ phục vụ lab thực hành.
-            // Dùng đường dẫn tuyệt đối tới thư mục project để `dotnet ef`, `dotnet run` và F5
-            // luôn trỏ cùng một file, bất kể thư mục đang chạy lệnh là gì.
-            var dbPath = Path.Combine(GetProjectDirectory(), "efcore_basics.db");
-            optionsBuilder.UseSqlite($"Data Source={dbPath}");
-        }
-
-        // [CallerFilePath] được compiler điền đường dẫn của file này (Data/AppDbContext.cs) lúc build,
-        // nên lùi lên một cấp là ra thư mục project.
-        private static string GetProjectDirectory([CallerFilePath] string sourceFilePath = "")
-        {
-            return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFilePath)!, ".."));
+            // Sử dụng SQLite cục bộ phục vụ lab thực hành
+            optionsBuilder.UseSqlite("Data Source=efcore_basics.db");
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
