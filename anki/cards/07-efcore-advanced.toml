@@ -1,0 +1,391 @@
+# 07. EF Core Advanced — roadmap.sh/aspnet-core: Entity Framework Core
+# (Change Tracker, AsNoTracking, Eager / Explicit / Lazy Loading, N+1, Split Query)
+# Phiên bản tham chiếu: EF Core 8
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "`EntityState`"
+explain = """
+Trạng thái Change Tracker gán cho mỗi entity:
+- **`Detached`:** context không theo dõi (vd. đọc bằng `AsNoTracking`, object tự `new`)
+- **`Unchanged`:** đang theo dõi, chưa sửa gì so với lúc nạp
+- **`Added`:** sẽ `INSERT` khi `SaveChanges`
+- **`Modified`:** sẽ `UPDATE` (chỉ các cột đã đổi)
+- **`Deleted`:** sẽ `DELETE`
+
+Sau `SaveChanges` thành công: `Added` / `Modified` → `Unchanged`, `Deleted` → `Detached`.
+"""
+level = "core"
+topics = ["change-tracker"]
+
+[[theory]]
+term = "Snapshot change tracking và `DetectChanges`"
+explain = """
+1. Tracking query nạp entity → Change Tracker lưu thêm một **bản chụp (snapshot)** giá trị ban đầu, state `Unchanged`
+2. Code sửa property thẳng trên object — EF chưa biết gì
+3. `SaveChanges` gọi **`DetectChanges()`**: so từng entity đang track với snapshot → property khác thì đánh dấu `Modified`
+4. Sinh `UPDATE` chỉ cho các cột đã đổi, chạy trong một Transaction
+
+Chi phí: thêm bộ nhớ cho snapshot và CPU để so sánh — càng track nhiều entity càng chậm.
+"""
+level = "core"
+topics = ["change-tracker"]
+
+[[theory]]
+term = "Identity Resolution"
+explain = """
+Trong một `DbContext`, mỗi Primary Key ứng với **đúng một instance** trong bộ nhớ.
+
+Tracking query trả về dòng có key đã được track → EF trả lại chính instance đó, không tạo object mới và **không ghi đè** giá trị đang có trong bộ nhớ. Nhờ vậy sửa ở đâu cũng là sửa cùng một object, và các navigation được nối với nhau (relationship fixup).
+"""
+level = "core"
+topics = ["change-tracker"]
+
+[[theory]]
+term = "`AsNoTracking()`"
+explain = """
+Query không đưa kết quả vào Change Tracker: không tạo snapshot, không chạy `DetectChanges`, entity ở state `Detached`.
+- Nhanh hơn, ít bộ nhớ hơn; context không giữ tham chiếu nên GC thu hồi được sớm
+- Mỗi dòng tạo một instance mới, kể cả khi trùng key (không có Identity Resolution)
+- Sửa entity rồi `SaveChanges` sẽ **không** lưu gì
+
+Dùng cho dữ liệu chỉ đọc (GET endpoint, báo cáo).
+"""
+level = "core"
+topics = ["no-tracking"]
+
+[[theory]]
+term = "3 chiến lược nạp dữ liệu liên quan"
+explain = """
+- **Eager Loading:** nạp kèm ngay trong query bằng `Include` / `ThenInclude` (SQL `JOIN`)
+- **Explicit Loading:** query entity chính trước, khi cần thì chủ động nạp: `context.Entry(blog).Collection(b => b.Posts).LoadAsync()` / `.Reference(p => p.Blog).LoadAsync()`
+- **Lazy Loading:** navigation tự nạp khi được truy cập lần đầu (package `Microsoft.EntityFrameworkCore.Proxies` + `UseLazyLoadingProxies()`, navigation `virtual`) — dễ gây N+1
+
+Không dùng cách nào thì navigation **không được nạp** (collection rỗng / reference `null`).
+"""
+level = "core"
+topics = ["eager-loading", "explicit-lazy-loading"]
+
+[[theory]]
+term = "Cartesian Explosion và `AsSplitQuery()`"
+explain = """
+`Include` hai collection **ngang hàng** trong một query (vd. `Blog` → `Posts` và `Blog` → `Contributors`) sinh `JOIN` nhân chéo: 50 post × 20 contributor = 1.000 dòng cho **một** blog, dữ liệu blog lặp lại 1.000 lần.
+
+`AsSplitQuery()` tách thành nhiều câu SQL (một câu cho blog, một cho posts, một cho contributors), EF tự ráp object lại trong bộ nhớ → hết dữ liệu trùng lặp, đổi lại tốn nhiều round-trip hơn.
+"""
+level = "core"
+topics = ["split-query"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Khi nào nên dùng `AsNoTracking()`, khi nào không?"
+a = """
+**Nên:** dữ liệu chỉ đọc rồi trả ra ngoài — GET endpoint, danh sách, báo cáo, export. Nhanh hơn, ít bộ nhớ hơn.
+
+**Không:** khi định sửa entity rồi `SaveChanges` trong cùng context — entity không được track nên thay đổi không được lưu.
+
+Ứng dụng đọc nhiều có thể đặt mặc định no-tracking cho cả context, chỗ nào cần ghi thì dùng `AsTracking()`.
+"""
+level = "core"
+topics = ["no-tracking"]
+
+[[qa]]
+q = "`AsNoTracking()` và `AsNoTrackingWithIdentityResolution()` khác nhau thế nào?"
+a = """
+Cả hai đều không track (không lưu được thay đổi). Khác ở chỗ trùng key:
+- **`AsNoTracking`:** mỗi dòng kết quả tạo một instance mới — query 100 post kèm `Include(p => p.Blog)` cùng một blog → 100 object `Blog` giống nhau
+- **`AsNoTrackingWithIdentityResolution`:** trong phạm vi query, cùng key chỉ tạo một instance → 1 object `Blog` dùng chung
+
+Dùng bản WithIdentityResolution khi kết quả có nhiều entity trùng lặp (tiết kiệm bộ nhớ, đồ thị object đúng tham chiếu).
+"""
+level = "core"
+topics = ["no-tracking"]
+
+[[qa]]
+q = "Vấn đề N+1 query là gì? Phát hiện và khắc phục thế nào?"
+a = """
+1 query lấy danh sách N dòng, rồi mỗi dòng phát sinh thêm 1 query để nạp dữ liệu liên quan → N+1 lần gọi database. Vd. lazy loading trong `foreach (var blog in blogs) blog.Posts.Count` với 100 blog → 101 query.
+
+**Phát hiện:** bật log SQL (`LogTo`, MiniProfiler, APM) thấy cùng một câu SQL lặp lại nhiều lần.
+
+**Khắc phục:** nạp sẵn bằng `Include`, hoặc projection `Select(b => new { b.Name, PostCount = b.Posts.Count })` để EF gộp thành một câu SQL.
+"""
+level = "core"
+topics = ["n-plus-one"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào nên dùng `AsSplitQuery()`? Nó có nhược điểm gì?"
+a = """
+**Nên:** query `Include` từ hai collection trở lên với lượng dữ liệu lớn → tránh Cartesian Explosion.
+
+**Nhược điểm:**
+- Nhiều round-trip tới database thay vì một
+- Các câu SQL chạy ở các thời điểm khác nhau → dữ liệu có thể đổi giữa chừng, kết quả không nhất quán (trừ khi bọc trong Transaction mức Snapshot / Serializable)
+- Dùng với `Skip` / `Take` phải `OrderBy` theo cột duy nhất, nếu không các câu SQL có thể trả về tập dòng khác nhau
+
+Một collection hoặc dữ liệu nhỏ → single query (mặc định) thường nhanh hơn.
+"""
+level = "core"
+topics = ["split-query"]
+
+[[qa]]
+q = "Vì sao Web API thường không bật Lazy Loading?"
+a = """
+- **N+1 ẩn:** truy cập navigation trong vòng lặp là phát sinh query, nhìn code không thấy
+- **Serialize JSON:** serializer đọc mọi navigation → kích hoạt lazy load dây chuyền, có thể kéo cả đồ thị dữ liệu hoặc vòng lặp tham chiếu
+- **Context đã dispose:** truy cập navigation sau khi request / scope kết thúc → lỗi
+
+Dữ liệu cần trả ra nên được nạp tường minh bằng `Include` hoặc projection sang DTO.
+"""
+level = "core"
+topics = ["explicit-lazy-loading"]
+pitfall = true
+
+[[qa]]
+q = "Đọc entity bằng `AsNoTracking()`, sửa property rồi gọi `SaveChanges()` nhưng database không đổi. Vì sao? Cập nhật đúng thế nào?"
+a = """
+Entity đang `Detached` → Change Tracker không biết nó tồn tại, `SaveChanges` không có gì để lưu (trả về 0).
+
+Cách sửa:
+- Đọc bằng tracking query (bỏ `AsNoTracking`) rồi sửa — đơn giản nhất
+- `context.Update(entity)`: gắn lại và đánh dấu **mọi** cột là `Modified` → `UPDATE` toàn bộ cột
+- `context.Attach(entity)` (state `Unchanged`) rồi `context.Entry(entity).Property(x => x.Name).IsModified = true` → chỉ `UPDATE` cột chỉ định
+"""
+level = "core"
+topics = ["no-tracking"]
+pitfall = true
+
+[[qa]]
+q = "Background service dùng một `DbContext` xử lý hàng triệu bản ghi thì chạy chậm dần rồi hết bộ nhớ. Vì sao, sửa thế nào?"
+a = """
+Mọi entity nạp bằng tracking query đều nằm lại trong Change Tracker (kèm snapshot) suốt đời context → bộ nhớ tăng mãi, `DetectChanges` mỗi lần `SaveChanges` cũng chậm dần.
+
+Cách sửa:
+- Xử lý theo lô, mỗi lô một scope / context mới (`IServiceScopeFactory.CreateScope()` hoặc `IDbContextFactory<T>`)
+- Chỉ đọc thì dùng `AsNoTracking()`
+- Xong mỗi lô gọi `context.ChangeTracker.Clear()` để bỏ theo dõi toàn bộ entity
+"""
+level = "core"
+topics = ["change-tracker"]
+pitfall = true
+
+[[qa]]
+q = "API chỉ cần trả tên blog và số bài viết. Vì sao projection `Select` tốt hơn `Include(b => b.Posts)`?"
+a = """
+`Select(b => new { b.Name, PostCount = b.Posts.Count })`:
+- SQL chỉ lấy đúng các cột cần, đếm bằng `COUNT` ngay trong database
+- Không phải tải toàn bộ post (kể cả cột `Content` lớn) về bộ nhớ
+- Kết quả là DTO / anonymous type nên không bị track
+
+`Include` nạp nguyên entity và mọi cột của post chỉ để đếm. Với API đọc, projection sang DTO thường là lựa chọn mặc định.
+"""
+level = "core"
+topics = ["projection"]
+
+[[qa]]
+q = "Explicit Loading dùng khi nào? Làm sao chỉ nạp một phần collection?"
+a = """
+Khi việc có cần dữ liệu liên quan hay không phụ thuộc logic chạy tới đâu (vd. chỉ nạp `Posts` nếu blog đang active) — tránh `Include` thừa cho mọi trường hợp.
+
+Chỉ nạp một phần bằng `Query()`:
+`await context.Entry(blog).Collection(b => b.Posts).Query().Where(p => p.IsPublished).LoadAsync();`
+
+`Query()` còn dùng để đếm mà không nạp: `.Query().CountAsync()`.
+"""
+level = "basic"
+topics = ["explicit-lazy-loading"]
+
+[[qa]]
+q = "Vừa gán `blog.Name = \"Mới\"` (chưa `SaveChanges`), `context.Entry(blog).State` đã là `Modified`. Vì sao, khi EF dùng snapshot chứ không theo dõi từng lệnh gán?"
+a = """
+`context.Entry(entity)` tự chạy `DetectChanges` cho **riêng entity đó** trước khi trả về, nên state được cập nhật ngay.
+
+Các API khác cũng tự gọi `DetectChanges`: `SaveChanges`, `ChangeTracker.Entries()`, `DbSet.Local`... Nếu chỉ gán property mà không gọi API nào, state nội bộ vẫn là `Unchanged` cho tới lúc đó.
+"""
+level = "basic"
+topics = ["change-tracker"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Tracking query nạp blog `Id = 1`, sửa `blog.Name = \"Mới\"` (chưa `SaveChanges`). Sau đó query lại `context.Blogs.First(b => b.Id == 1)` trên cùng context. Kết quả?"
+options = [
+  "Object mới với `Name` lấy từ database",
+  "Chính object cũ, nhưng `Name` bị ghi đè bằng giá trị trong database",
+  "Chính object cũ, `Name` vẫn là `\"Mới\"`",
+  "Lỗi vì entity đang ở state `Modified`",
+]
+answer = "C"
+explain = "Identity Resolution: key đã được track thì EF trả lại instance đang có và không ghi đè giá trị trong bộ nhớ (câu SQL vẫn chạy). Muốn lấy giá trị database: `context.Entry(blog).Reload()` hoặc query bằng `AsNoTracking()`."
+level = "core"
+topics = ["change-tracker"]
+pitfall = true
+
+[[quiz]]
+q = "`context.Blogs.Find(1)` khác `context.Blogs.FirstOrDefault(b => b.Id == 1)` ở điểm nào?"
+options = [
+  "`Find` tìm trong Change Tracker trước; nếu entity đã được track thì trả về luôn, không gửi query",
+  "`Find` luôn query database, `FirstOrDefault` đọc từ cache",
+  "`Find` trả về entity `Detached`",
+  "`Find` ném exception nếu không tìm thấy",
+]
+answer = "A"
+explain = "`Find` / `FindAsync` tra theo Primary Key, ưu tiên entity đang track; không có mới query database và trả `null` nếu không thấy. `FirstOrDefault` luôn gửi SQL (nhưng vẫn trả instance đang track nhờ Identity Resolution)."
+level = "basic"
+topics = ["change-tracker"]
+
+[[quiz]]
+q = "Muốn mọi query của context mặc định **không** tracking, chỉ một vài chỗ cần ghi mới bật lại. Cấu hình thế nào?"
+options = [
+  "Gọi `ChangeTracker.Clear()` sau mỗi query",
+  "`optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)`, chỗ cần ghi dùng `AsTracking()`",
+  "Đặt `AutoDetectChangesEnabled = false`",
+  "Không làm được, phải thêm `AsNoTracking()` vào từng query",
+]
+answer = "B"
+explain = "`UseQueryTrackingBehavior` đổi mặc định cho mọi query; `AsTracking()` bật lại cho từng query. `AutoDetectChangesEnabled = false` chỉ tắt việc tự gọi `DetectChanges`, entity vẫn được track; `Clear()` bỏ track sau khi đã track."
+level = "basic"
+topics = ["no-tracking"]
+
+[[quiz]]
+q = "`context.Blogs.Select(b => new BlogDto { Name = b.Name, PostCount = b.Posts.Count }).ToList()` — có cần thêm `AsNoTracking()` không?"
+options = [
+  "Có, nếu không mỗi `BlogDto` sẽ bị track",
+  "Có, nếu không EF nạp cả `Posts` vào bộ nhớ",
+  "Không, nhưng phải thêm `Include(b => b.Posts)` để đếm được",
+  "Không — kết quả là DTO chứ không phải entity nên không bị track",
+]
+answer = "D"
+explain = "Change Tracker chỉ theo dõi entity. Projection sang DTO / anonymous type không track gì (trừ khi trong projection có chứa nguyên entity, vd. `new { Blog = b }`). `b.Posts.Count` được dịch thành `COUNT` trong SQL, không cần `Include`."
+level = "core"
+topics = ["projection"]
+
+[[quiz]]
+q = "`context.Blogs.Include(b => b.Posts).Select(b => new { b.Name }).ToList()` — `Include` có tác dụng gì?"
+options = [
+  "Không — EF bỏ qua `Include` vì kết quả cuối không trả về entity `Blog`",
+  "Nạp `Posts` vào Change Tracker dù không trả về",
+  "Thêm `JOIN` vào SQL nên kết quả bị nhân dòng theo số post",
+  "Gây lỗi runtime vì `Include` đứng trước `Select`",
+]
+answer = "A"
+explain = "`Include` chỉ có nghĩa khi query trả về entity. Có projection thì cần gì lấy nấy ngay trong `Select` (vd. `Posts = b.Posts.Select(p => p.Title)`)."
+level = "basic"
+topics = ["projection"]
+
+[[quiz]]
+q = "Chỉ muốn nạp kèm các post đã publish của blog. Viết thế nào (EF Core 5+)?"
+options = [
+  "`Include(b => b.Posts).Where(p => p.IsPublished)`",
+  "Không làm được, phải nạp hết rồi lọc trong bộ nhớ",
+  "`Include(b => b.Posts.Where(p => p.IsPublished))`",
+  "`Include(b => b.Posts).ThenInclude(p => p.IsPublished)`",
+]
+answer = "C"
+explain = "Filtered Include: đặt `Where` / `OrderBy` / `Take` ngay trong biểu thức của `Include`. Phương án A lọc danh sách **blog** chứ không lọc post (và không biên dịch được với `p.IsPublished`)."
+level = "basic"
+topics = ["eager-loading"]
+
+[[quiz]]
+q = "Cần nạp `Blog` kèm `Posts`, và mỗi `Post` kèm `Tags`. Viết thế nào?"
+options = [
+  "`Include(b => b.Posts).Include(b => b.Tags)`",
+  "`Include(b => b.Posts).ThenInclude(p => p.Tags)`",
+  "`Include(b => b.Posts.Tags)`",
+  "`Include(b => b.Posts)` là đủ, `Tags` tự được nạp theo",
+]
+answer = "B"
+explain = "`ThenInclude` đi tiếp từ navigation vừa `Include`. `Blog` không có navigation `Tags`, còn `b.Posts.Tags` không hợp lệ vì `Posts` là collection. EF không tự nạp các cấp sâu hơn."
+level = "core"
+topics = ["eager-loading"]
+
+[[quiz]]
+q = "Muốn dùng Lazy Loading bằng proxy, cần những gì?"
+options = [
+  "Chỉ cần khai báo navigation là `virtual`",
+  "Gọi `Include` cho navigation cần lazy load",
+  "Chỉ cần gọi `UseLazyLoadingProxies()`",
+  "Package `Microsoft.EntityFrameworkCore.Proxies` + `UseLazyLoadingProxies()` + navigation `virtual` (entity class public, không `sealed`)",
+]
+answer = "D"
+explain = "EF tạo class proxy kế thừa entity và override navigation `virtual` để chèn việc nạp dữ liệu — nên thiếu một trong các điều kiện là không chạy. Mặc định EF Core không bật lazy loading."
+level = "basic"
+topics = ["explicit-lazy-loading"]
+
+[[quiz]]
+q = "Không bật lazy loading. Query `var blog = context.Blogs.First(b => b.Id == 1);` (không `Include`, context chưa track post nào), rồi đọc `blog.Posts.Count`. Kết quả?"
+options = [
+  "`0` — collection rỗng, không có query nào được gửi",
+  "EF tự gửi query nạp `Posts`",
+  "`NullReferenceException`",
+  "`InvalidOperationException` vì navigation chưa được nạp",
+]
+answer = "A"
+explain = "Không có lazy loading thì navigation chỉ chứa những gì đã được nạp. Collection được khởi tạo `new List<Post>()` nên trả `0` — dễ tưởng nhầm là blog không có bài viết. (Navigation không khởi tạo thì sẽ là `null`.)"
+level = "core"
+topics = ["eager-loading"]
+pitfall = true
+
+[[quiz]]
+q = "Context đã nạp (tracking) toàn bộ `Posts` của blog `Id = 1` từ trước. Giờ query `context.Blogs.First(b => b.Id == 1)` **không** `Include`. `blog.Posts` chứa gì?"
+options = [
+  "Rỗng, vì không có `Include`",
+  "`null`",
+  "Các post đã track — EF tự nối navigation (relationship fixup)",
+  "Lỗi vì post được nạp trước blog",
+]
+answer = "C"
+explain = "Khi entity được track, EF tự nối các navigation với những entity liên quan đang có trong context. Vì thế kết quả của cùng một câu query có thể khác nhau tùy context đã nạp gì trước đó."
+level = "basic"
+topics = ["change-tracker"]
+
+[[quiz]]
+q = "Muốn mọi query của context mặc định dùng split query, chỉ vài chỗ dùng single query. Cấu hình thế nào?"
+options = [
+  "Thêm `AsSplitQuery()` vào từng query, không có cấu hình chung",
+  "`UseSqlite(conn, o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))`, chỗ cần thì dùng `AsSingleQuery()`",
+  "`UseQueryTrackingBehavior(QueryTrackingBehavior.SplitQuery)`",
+  "Bật `EnableSensitiveDataLogging()`",
+]
+answer = "B"
+explain = "Hành vi tách query cấu hình trong options của provider (`UseSqlServer` / `UseSqlite`...). Mặc định là single query; khi query có nhiều collection `Include` mà chưa cấu hình, EF ghi warning gợi ý chọn một trong hai."
+level = "basic"
+topics = ["split-query"]
+
+[[quiz]]
+q = "Single query `Include` hai collection ngang hàng của một blog: 50 `Posts` và 20 `Contributors`. Database trả về khoảng bao nhiêu dòng?"
+options = ["70", "50", "21", "1.000"]
+answer = "D"
+explain = "`JOIN` hai collection độc lập tạo tích Descartes: 50 × 20 = 1.000 dòng, thông tin blog lặp lại ở mọi dòng. Đây là Cartesian Explosion — dùng `AsSplitQuery()` để lấy 1 + 50 + 20 dòng qua 3 câu SQL."
+level = "core"
+topics = ["split-query"]
+pitfall = true
+
+[[quiz]]
+q = "`await context.Blogs.Where(b => b.IsArchived).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, \"Archived\"))` (EF Core 7+) khác cách nạp entity, sửa rồi `SaveChanges` thế nào?"
+options = [
+  "Giống hệt, chỉ là cú pháp ngắn hơn",
+  "Chạy thẳng một câu `UPDATE` trên database, không nạp entity, không qua Change Tracker",
+  "Nạp entity với `AsNoTracking` rồi cập nhật từng dòng",
+  "Chỉ đánh dấu `Modified`, phải gọi `SaveChanges` mới chạy",
+]
+answer = "B"
+explain = "`ExecuteUpdate` / `ExecuteDelete` gửi một câu SQL cho cả tập dòng — rất nhanh với cập nhật hàng loạt. Đổi lại: entity đang track trong context **không** được cập nhật theo, và không đi qua logic của `SaveChanges` (interceptor, concurrency token...)."
+level = "basic"
+topics = ["change-tracker"]
+
+[[quiz]]
+q = "Muốn xem câu SQL EF Core sinh ra cho một query LINQ mà không cần chạy nó. Dùng gì?"
+options = [
+  "`query.ToQueryString()`",
+  "`query.ToString()` luôn trả về SQL",
+  "`context.Database.GetDbConnection()`",
+  "`EnableSensitiveDataLogging()`",
+]
+answer = "A"
+explain = "`ToQueryString()` (EF Core 5+) trả về SQL của `IQueryable`. Muốn xem mọi câu SQL lúc chạy (để bắt N+1) thì bật `LogTo(Console.WriteLine)`; `EnableSensitiveDataLogging` chỉ thêm giá trị tham số vào log."
+level = "basic"
+topics = ["n-plus-one"]

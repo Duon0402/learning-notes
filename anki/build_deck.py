@@ -39,6 +39,7 @@ SECTIONS = {
     "04-git-http": "04. Git & HTTP",
     "05-database": "05. Database Fundamentals",
     "06-efcore-basics": "06. EF Core Basics",
+    "07-efcore-advanced": "07. EF Core Advanced",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -49,6 +50,7 @@ TARGETS = {
     "04-git-http": (45, 55),
     "05-database": (45, 55),
     "06-efcore-basics": (25, 35),
+    "07-efcore-advanced": (25, 35),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -74,6 +76,9 @@ EXPECTED_TOPICS = {
     ],
     "06-efcore-basics": [
         "orm-dbcontext", "packages-tools", "conventions", "fluent-api", "relationships", "migrations", "ensurecreated",
+    ],
+    "07-efcore-advanced": [
+        "change-tracker", "no-tracking", "eager-loading", "explicit-lazy-loading", "n-plus-one", "split-query", "projection",
     ],
 }
 
