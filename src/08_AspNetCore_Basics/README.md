@@ -2,7 +2,7 @@
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → ASP.NET Core Basics · Kế hoạch TECH: buổi #19–22
 
-> **Trạng thái:** đang học. Đã xong buổi 19 (project Web API, `Program.cs`, pipeline). Buổi 20–22 bổ sung dần vào mục [6. Các buổi tiếp theo](#6-các-buổi-tiếp-theo).
+> **Trạng thái:** đang học. Đã xong buổi 19 (project Web API, `Program.cs`, pipeline) và buổi 20 (Configuration). Buổi 21–22 bổ sung dần — xem [6. Các buổi tiếp theo](#6-các-buổi-tiếp-theo).
 
 ---
 
@@ -12,6 +12,7 @@
   - Hiểu một app ASP.NET Core khởi động thế nào: `Program.cs` làm những gì, theo thứ tự nào.
   - Phân biệt 3 loại lệnh trong `Program.cs`: đăng ký **service**, thêm **middleware**, khai báo **endpoint** — và loại nào phụ thuộc thứ tự.
   - Nắm mô hình **middleware pipeline**: request đi vào theo thứ tự đăng ký, response đi ra theo chiều ngược lại.
+  - *(Buổi 20)* Đọc cấu hình từ nhiều nguồn, hiểu nguồn nào ghi đè nguồn nào, và đọc config thành class có kiểu bằng **Options pattern** (`IOptions<T>`).
 
 - **Vị trí trong lộ trình**:
   - Chặng **ASP.NET Core Basics** của roadmap: nền cho mọi chặng sau (DI, Caching, Logging, Testing...).
@@ -103,6 +104,76 @@ Thiếu nửa `Add` thì tùy tính năng:
 
 Template .NET 9+ không còn Swagger UI; tài liệu OpenAPI dạng JSON ở `/openapi/v1.json` (chỉ trong Development).
 
+### F. Configuration — key-value từ nhiều nguồn (buổi 20)
+
+Mọi nguồn được "làm phẳng" thành các cặp **key → value (chuỗi)**, cấp lồng nhau nối bằng dấu `:`:
+
+```json
+"Greeting": { "Message": "Xin chào", "MaxItems": 5 }
+```
+→ `Greeting:Message = "Xin chào"`, `Greeting:MaxItems = "5"`
+
+Các nguồn mặc định (xem 2.B), **nguồn sau ghi đè nguồn trước** theo từng key:
+
+| Thứ tự | Nguồn | Cách viết key `Greeting:Message` |
+|---|---|---|
+| 1 | `appsettings.json` | `"Greeting": { "Message": "..." }` |
+| 2 | `appsettings.{Environment}.json` | như trên |
+| 3 | User Secrets (chỉ Development) | `dotnet user-secrets set "Greeting:Message" "..."` |
+| 4 | Biến môi trường | `Greeting__Message` — dùng `__` thay `:` vì nhiều hệ điều hành không cho `:` trong tên biến |
+| 5 | Tham số dòng lệnh | `--Greeting:Message=...` |
+
+- Ghi đè **theo từng key**, không thay cả section: command line đổi `Message` thì `MaxItems` vẫn lấy từ `appsettings.json`.
+- Key **không phân biệt hoa thường**: `greeting:message` cũng đọc được.
+- `dotnet run` lấy profile đầu tiên trong `launchSettings.json` → `environmentVariables` của profile đó cũng là biến môi trường (nguồn 4).
+- Tham số dòng lệnh đi vào app qua biến `args` (tham số `string[] args` của `Main` mà top-level statements tự sinh) → `CreateBuilder(args)` thêm làm nguồn cuối. Với `dotnet run`, phần sau dấu `--` mới là tham số của app: `dotnet run -- --Greeting:Message=abc`. Chạy bằng Visual Studio thì đặt trong `"commandLineArgs"` của profile.
+
+Các cách đọc trực tiếp từ `IConfiguration`:
+
+| Cách | Kết quả khi key không tồn tại |
+|---|---|
+| `config["Greeting:Message"]` | `null` (luôn là `string?`) |
+| `config.GetValue<int>("Greeting:MaxItems")` | `default(T)` — vd. `0`, **không báo lỗi** |
+| `config.GetValue("Greeting:MaxItems", 10)` | giá trị mặc định truyền vào (`10`) |
+| `config.GetSection("Greeting").Get<GreetingOptions>()` | `null` nếu cả section không có |
+
+Mặc định file JSON được nạp với `reloadOnChange: true`: sửa `appsettings.json` khi app đang chạy thì `IConfiguration` nhận giá trị mới, không cần restart.
+
+**User Secrets:** lưu secret khi dev **ngoài repo** (`%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`) để không lỡ commit mật khẩu / API key. Bật bằng `dotnet user-secrets init` (thêm `UserSecretsId` vào `.csproj`). Chỉ được đọc khi Environment là `Development`.
+
+### G. Options pattern — đọc config thành class (buổi 20)
+
+Thay vì rải chuỗi `"Greeting:Message"` khắp code, gom section thành một class:
+
+```csharp
+public class GreetingOptions
+{
+    public const string SectionName = "Greeting";
+
+    public string Message { get; set; } = string.Empty;
+    public int MaxItems { get; set; }
+}
+
+builder.Services.Configure<GreetingOptions>(builder.Configuration.GetSection(GreetingOptions.SectionName));
+```
+
+Rồi inject vào nơi cần dùng. Có 3 interface, khác nhau ở lifetime và việc có nhận giá trị mới khi file config thay đổi:
+
+| Interface | Lifetime | Sửa file khi đang chạy | Dùng khi |
+|---|---|---|---|
+| `IOptions<T>` | Singleton | ❌ Giữ giá trị lúc đọc lần đầu | Config không đổi trong lúc chạy (phổ biến nhất) |
+| `IOptionsSnapshot<T>` | Scoped | ✅ Đọc lại ở mỗi request | Cần giá trị mới mỗi request; **không** inject được vào Singleton |
+| `IOptionsMonitor<T>` | Singleton | ✅ `CurrentValue` luôn mới, có `OnChange(...)` | Cần giá trị mới trong service Singleton / background service |
+
+**Validate khi khởi động** — để thiếu hoặc sai config thì app dừng ngay thay vì chạy với giá trị `0` / `""`:
+
+```csharp
+builder.Services.AddOptions<GreetingOptions>()
+    .Bind(builder.Configuration.GetSection(GreetingOptions.SectionName))
+    .ValidateDataAnnotations()   // dùng [Required], [Range(1, 100)]... đặt trên property
+    .ValidateOnStart();          // kiểm tra lúc khởi động, không đợi lần dùng đầu tiên
+```
+
 ---
 
 ## 3. Code & Kịch Bản Thực Hành (Code & Verify)
@@ -163,6 +234,78 @@ Thử lần lượt (đoán kết quả trước khi chạy):
 
 </details>
 
+### C. Đọc config từ nhiều nguồn (buổi 20)
+
+**Bước 1 — `appsettings.json`.** Thêm section (ngang cấp `"Logging"`):
+
+```json
+"Greeting": {
+  "Message": "Xin chào từ appsettings.json",
+  "MaxItems": 5
+}
+```
+
+Thêm endpoint vào `Program.cs`:
+
+```csharp
+app.MapGet("/config", (IConfiguration config) => new
+{
+    Message = config["Greeting:Message"],
+    MaxItems = config.GetValue<int>("Greeting:MaxItems")
+});
+```
+
+`IConfiguration` được inject thẳng vào tham số của handler. Chạy rồi gọi `/config`.
+
+**Bước 2–4 — ghi đè `Greeting:Message`** bằng các nguồn khác:
+
+| Bước | Nguồn | Cách làm |
+|---|---|---|
+| 2 | `appsettings.Development.json` | Thêm `"Greeting": { "Message": "Từ Development.json" }` |
+| 3 | Biến môi trường | Thêm `"Greeting__Message": "Từ biến môi trường"` vào `environmentVariables` của profile `http` trong `launchSettings.json` |
+| 4 | Tham số dòng lệnh | `dotnet run --project src/08_AspNetCore_Basics -- --Greeting:Message="Từ command line"` |
+
+Đoán trước khi chạy:
+1. Làm xong cả 4 bước, `/config` trả `Message` nào? `MaxItems` lấy từ đâu?
+2. Sửa `MaxItems` trong `appsettings.json` **khi app đang chạy** rồi gọi lại `/config` (không restart) — giá trị có đổi không?
+
+<details>
+<summary>Kết quả (mở sau khi tự chạy)</summary>
+
+1. `Message = "Từ command line"` — nguồn cuối cùng thắng. `MaxItems = 5` từ `appsettings.json`, vì các nguồn sau chỉ ghi đè key `Message`.
+2. Có đổi — file JSON được nạp với `reloadOnChange: true`, `IConfiguration` luôn đọc giá trị mới.
+
+</details>
+
+### D. Options pattern (buổi 20)
+
+**Bước 5 — đọc bằng class.** Thêm class `GreetingOptions` (mục 2.G) vào cuối `Program.cs`, đăng ký bằng `builder.Services.Configure<GreetingOptions>(...)` **trước** `Build()`, rồi thêm endpoint:
+
+```csharp
+app.MapGet("/options", (
+    IOptions<GreetingOptions> options,
+    IOptionsSnapshot<GreetingOptions> snapshot,
+    IOptionsMonitor<GreetingOptions> monitor) => new
+{
+    Options = options.Value.MaxItems,
+    Snapshot = snapshot.Value.MaxItems,
+    Monitor = monitor.CurrentValue.MaxItems
+});
+```
+
+(cần `using Microsoft.Extensions.Options;` ở đầu file)
+
+**Bước 6 — đoán rồi thử:** gọi `/options`, sau đó sửa `MaxItems` trong `appsettings.json` khi app đang chạy và gọi lại. Cột nào đổi, cột nào không?
+
+<details>
+<summary>Kết quả (mở sau khi tự chạy)</summary>
+
+Trước khi sửa: cả ba đều là `5`. Sau khi sửa thành `7`: `Options = 5`, `Snapshot = 7`, `Monitor = 7`. `IOptions<T>` là Singleton, đọc một lần rồi giữ nguyên; hai interface còn lại theo dõi thay đổi của file.
+
+</details>
+
+**Bước 7 — validate.** Đổi sang `AddOptions<GreetingOptions>().Bind(...).ValidateDataAnnotations().ValidateOnStart()`, thêm `[Range(1, 100)]` cho `MaxItems` (`using System.ComponentModel.DataAnnotations;`), đặt `MaxItems` thành `0` rồi chạy app — app có khởi động được không?
+
 ---
 
 ## 4. Bẫy thường gặp & Best Practices (Gotchas)
@@ -189,6 +332,29 @@ Thử lần lượt (đoán kết quả trước khi chạy):
 - **Vấn đề**: URL và `ASPNETCORE_ENVIRONMENT` trong `launchSettings.json` chỉ có tác dụng khi chạy local. Lên server không đặt biến môi trường → app chạy `Production` (vd. `/openapi/v1.json` biến mất, `appsettings.Development.json` không được đọc).
 - **Best Practice**: cấu hình môi trường thật bằng biến môi trường / cấu hình của nơi deploy.
 
+### E. Thiếu hoặc gõ sai key config — app vẫn chạy với giá trị rỗng (buổi 20)
+
+- **Vấn đề**: `config.GetValue<int>("Greeting:MaxItem")` (thiếu chữ `s`) trả `0`, `config["..."]` trả `null` — không exception nào. Lỗi chỉ lộ ra khi logic chạy sai.
+- **Best Practice**: dùng Options pattern kèm `ValidateDataAnnotations()` + `ValidateOnStart()` để app dừng ngay lúc khởi động nếu config thiếu / sai.
+- **Lưu ý khi chọn attribute** (đã thử):
+  - `[Required]` trên `string`: thiếu key → property giữ `string.Empty` → **bị chặn**, vì `[Required]` coi `null`, `""` và chuỗi toàn khoảng trắng đều không hợp lệ.
+  - `[Required]` trên `int`: thiếu key → `0` → **không bị chặn**, vì `int` không bao giờ `null`. Muốn bắt thiếu key thì dùng `[Range(1, ...)]` hoặc khai báo `int?` kèm `[Required]`.
+
+### F. Biến môi trường viết `:` thay vì `__` (buổi 20)
+
+- **Vấn đề**: tên biến có dấu `:` không đặt được trên nhiều nền tảng (vd. bash báo `export: 'Greeting:Message': not a valid identifier`). Biến không được tạo → app âm thầm dùng giá trị trong `appsettings.json`.
+- **Best Practice**: luôn viết `Greeting__Message` — chạy được trên mọi nền tảng; ASP.NET Core tự đổi `__` thành `:`.
+
+### G. Commit secret vào `appsettings.json` (buổi 20)
+
+- **Vấn đề**: connection string có mật khẩu, API key nằm trong `appsettings.json` → lên Git là lộ, kể cả xóa ở commit sau vẫn còn trong lịch sử.
+- **Best Practice**: dev dùng User Secrets; môi trường thật dùng biến môi trường hoặc kho secret (Azure Key Vault...). `appsettings.json` chỉ chứa giá trị không nhạy cảm.
+
+### H. Dùng `IOptions<T>` nhưng mong đợi nhận giá trị mới (buổi 20)
+
+- **Vấn đề**: sửa config khi đang chạy, `IOptions<T>` vẫn trả giá trị cũ cho tới khi restart.
+- **Best Practice**: cần giá trị mới thì dùng `IOptionsSnapshot<T>` (theo request) hoặc `IOptionsMonitor<T>` (trong Singleton).
+
 ---
 
 ## 5. Câu hỏi tự vấn kiểm tra (Self-Check Q&A)
@@ -209,10 +375,24 @@ Thử lần lượt (đoán kết quả trước khi chạy):
 - **Trả lời**:
   - `app.Run()` khởi động web server và chặn luồng chính cho tới khi app tắt. Code phía sau chỉ chạy lúc shutdown.
 
+**Câu hỏi 4 (buổi 20): Cùng key `Greeting:Message` có trong `appsettings.json`, `appsettings.Development.json`, biến môi trường và tham số dòng lệnh. App nhận giá trị nào? Các key khác trong section `Greeting` thì sao?**
+
+- **Trả lời**:
+  - Giá trị từ tham số dòng lệnh — nguồn nạp sau cùng ghi đè các nguồn trước.
+  - Việc ghi đè tính **theo từng key**: các key khác trong `Greeting` vẫn lấy từ nguồn có chúng (vd. `appsettings.json`).
+
+**Câu hỏi 5 (buổi 20): `IOptions<T>`, `IOptionsSnapshot<T>`, `IOptionsMonitor<T>` khác nhau thế nào?**
+
+- **Trả lời**:
+  - `IOptions<T>`: Singleton, đọc một lần, không nhận thay đổi khi file config đổi.
+  - `IOptionsSnapshot<T>`: Scoped, đọc lại ở mỗi request; không inject được vào service Singleton.
+  - `IOptionsMonitor<T>`: Singleton, `CurrentValue` luôn là giá trị mới nhất, có `OnChange` để phản ứng khi config đổi.
+
 ---
 
 ## 6. Các buổi tiếp theo
 
-- [ ] **Buổi 20:** Configuration — `appsettings.json`, `IOptions`, biến môi trường, User Secrets
+- [x] **Buổi 19:** Project Web API, `Program.cs`, middleware pipeline
+- [x] **Buổi 20:** Configuration — `appsettings.json`, `IOptions`, biến môi trường, User Secrets *(mục 2.F–G, 3.C–D)*
 - [ ] **Buổi 21:** Controller và Routing — CRUD endpoint với dữ liệu in-memory, test bằng Postman
 - [ ] **Buổi 22:** Middleware tự viết, Filters and Attributes, so sánh Controller với Minimal API

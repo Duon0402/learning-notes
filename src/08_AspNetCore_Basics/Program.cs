@@ -1,8 +1,16 @@
+using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+builder.Services.AddOptions<GreetingOptions>()
+    .Bind(builder.Configuration.GetSection(GreetingOptions.SectionName))
+    .ValidateDataAnnotations()   // dùng [Required], [Range(1, 100)]... đặt trên property
+    .ValidateOnStart();          // kiểm tra lúc khởi động, không đợi lần dùng đầu tiên
 
 var app = builder.Build();
 
@@ -47,9 +55,37 @@ app.MapGet("/weatherforecast", () =>
 })
 .WithName("GetWeatherForecast");
 
+app.MapGet("/config", (IConfiguration config) => new
+{
+    Message = config["Greeting:Message"],
+    MaxItems = config.GetValue<int>("Greeting:MaxItems")
+});
+
+app.MapGet("/options", (
+    IOptions<GreetingOptions> options,
+    IOptionsSnapshot<GreetingOptions> snapshot,
+    IOptionsMonitor<GreetingOptions> monitor) => new
+    {
+        Options = options.Value.MaxItems,
+        Snapshot = snapshot.Value.MaxItems,
+        Monitor = monitor.CurrentValue.MaxItems
+    });
+
 app.Run();
 
 record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 {
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+}
+
+
+class GreetingOptions
+{
+    public const string SectionName = "Greeting";
+
+    [Required]
+    public string Message { get; set; } = string.Empty;
+
+    [Range(1, 100)]
+    public int MaxItems { get; set; }
 }
