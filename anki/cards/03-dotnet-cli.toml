@@ -4,20 +4,6 @@
 # ================================================================ THEORY
 
 [[theory]]
-term = ".NET CLI (`dotnet`)"
-explain = """
-Công cụ dòng lệnh đi kèm .NET SDK để làm mọi việc với project mà không cần IDE:
-- Tạo: `dotnet new`
-- Build / chạy: `dotnet build`, `dotnet run`, `dotnet watch`
-- Test / đóng gói: `dotnet test`, `dotnet publish`, `dotnet pack`
-- Quản lý: `dotnet sln`, `dotnet add package / reference`
-
-Visual Studio, Rider và CI đều gọi cùng một bộ MSBuild bên dưới.
-"""
-level = "basic"
-topics = ["cli-commands"]
-
-[[theory]]
 term = "Solution (`.sln` / `.slnx`)"
 explain = """
 File gom nhiều project lại để mở, build, test cùng lúc.
@@ -37,16 +23,6 @@ explain = """
 - Package khai báo bằng `PackageReference` ngay trong file
 """
 level = "core"
-topics = ["csproj"]
-
-[[theory]]
-term = "`ImplicitUsings`"
-explain = """
-`<ImplicitUsings>enable</ImplicitUsings>`: SDK tự sinh file `global using` cho các namespace hay dùng (`System`, `System.Linq`, `System.Threading.Tasks`...; web SDK thêm `Microsoft.AspNetCore.*`).
-
-File sinh ra nằm trong `obj/` (`*.GlobalUsings.g.cs`).
-"""
-level = "basic"
 topics = ["csproj"]
 
 [[theory]]
@@ -73,28 +49,6 @@ level = "core"
 topics = ["build-props"]
 
 [[theory]]
-term = "Central Package Management (`Directory.Packages.props`)"
-explain = """
-Quản lý version mọi package ở **một file**:
-- `Directory.Packages.props`: `<ManagePackageVersionsCentrally>true</...>` và các dòng `<PackageVersion Include="..." Version="..." />`
-- `.csproj` chỉ còn `<PackageReference Include="..." />`, không ghi version
-
-Tránh mỗi project dùng một version khác nhau.
-"""
-level = "basic"
-topics = ["build-props"]
-
-[[theory]]
-term = "`global.json`"
-explain = """
-Ghim version .NET SDK cho repo (vd. `"version": "10.0.100"`, kèm `rollForward`).
-
-Mọi máy dev và CI build bằng cùng một SDK, tránh "máy tôi build được".
-"""
-level = "basic"
-topics = ["build-config"]
-
-[[theory]]
 term = "`bin/` vs `obj/`"
 explain = """
 - **`obj/`:** file trung gian — kết quả restore (`project.assets.json`), file sinh tự động, cache build
@@ -104,16 +58,6 @@ Cả hai đều sinh lại được → luôn đưa vào `.gitignore`.
 """
 level = "core"
 topics = ["build-config"]
-
-[[theory]]
-term = ".NET tool (global vs local)"
-explain = """
-Ứng dụng console phân phối qua NuGet (vd. `dotnet-ef`, `csharpier`).
-- **Global:** `dotnet tool install -g`, dùng mọi nơi trên máy
-- **Local:** khai báo trong `.config/dotnet-tools.json` của repo, version cố định theo repo
-"""
-level = "basic"
-topics = ["dotnet-tool"]
 
 # ================================================================ Q&A
 
@@ -362,5 +306,31 @@ q = "`project.assets.json` (kết quả restore) nằm ở đâu?"
 options = ["`bin/`", "`obj/`", "Thư mục gốc solution", "`.config/`"]
 answer = "B"
 explain = "Restore ghi vào `obj/`; build đọc file này để biết dùng dll nào của từng package."
+level = "basic"
+topics = ["build-config"]
+
+[[quiz]]
+q = "Project bật `<ImplicitUsings>enable</ImplicitUsings>`, code dùng `List<T>` mà không có `using System.Collections.Generic;` vẫn compile. Các `global using` đó nằm ở đâu?"
+options = [
+  "Đầu file `Program.cs`",
+  "Trong file `.csproj`",
+  "Trong `Directory.Build.props`",
+  "File `*.GlobalUsings.g.cs` do SDK sinh ra trong `obj/`",
+]
+answer = "D"
+explain = "SDK sinh file `global using` cho các namespace hay dùng (`System`, `System.Linq`...; web SDK thêm `Microsoft.AspNetCore.*`). Thêm / bớt bằng `<Using Include=\"...\" />` / `<Using Remove=\"...\" />` trong `.csproj`."
+level = "basic"
+topics = ["csproj"]
+
+[[quiz]]
+q = "File `global.json` ở gốc repo dùng để làm gì?"
+options = [
+  "Khai báo version package dùng chung cho mọi project",
+  "Ghim version .NET SDK mà lệnh `dotnet` dùng trong repo",
+  "Khai báo `TargetFramework` cho mọi project",
+  "Cấu hình app lúc chạy, thay cho `appsettings.json`",
+]
+answer = "B"
+explain = "Vd. `\"version\": \"10.0.100\"` kèm `rollForward` → mọi máy dev và CI build bằng cùng SDK. Version package dùng chung là việc của `Directory.Packages.props`; TFM nằm trong `.csproj` / `Directory.Build.props`."
 level = "basic"
 topics = ["build-config"]

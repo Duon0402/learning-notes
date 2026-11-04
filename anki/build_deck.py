@@ -300,6 +300,10 @@ def check_quality(cards: list[Card]) -> list[str]:
         if not PITFALL_RATIO[0] <= pitfall <= PITFALL_RATIO[1]:
             warnings.append(f"WARN {section}: tỉ lệ pitfall {pitfall:.0%} ngoài khoảng 20–30%")
 
+        basic_theory = sum(c.kind == "theory" and "level::basic" in c.tags for c in items)
+        if basic_theory:
+            warnings.append(f"WARN {section}: {basic_theory} thẻ theory level basic (theory chỉ dành cho kiến thức core)")
+
         letters = [c.correct for c in items if c.kind == "quiz"]
         if len(letters) >= 4:
             for letter, count in sorted(Counter(letters).items()):

@@ -56,39 +56,6 @@ level = "core"
 topics = ["conventions"]
 
 [[theory]]
-term = "Thứ tự ưu tiên cấu hình model"
-explain = """
-**Fluent API > Data Annotations > Conventions**
-
-Cùng một thuộc tính được cấu hình ở nhiều nơi thì nơi có ưu tiên cao hơn thắng. Fluent API làm được mọi thứ Data Annotations làm, và nhiều hơn (Index, Default Value SQL, cấu hình quan hệ chi tiết...).
-"""
-level = "core"
-topics = ["fluent-api"]
-
-[[theory]]
-term = "`IEntityTypeConfiguration<T>`"
-explain = """
-Tách cấu hình Fluent API của từng entity ra một class riêng thay vì dồn hết vào `OnModelCreating`:
-
-- Viết class `PostConfiguration : IEntityTypeConfiguration<Post>`, cấu hình trong `Configure(EntityTypeBuilder<Post> builder)`
-- Đăng ký từng cái: `modelBuilder.ApplyConfiguration(new PostConfiguration())`
-- Hoặc quét cả assembly: `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)`
-"""
-level = "basic"
-topics = ["fluent-api"]
-
-[[theory]]
-term = "Navigation property và Foreign Key property"
-explain = """
-- **Navigation property:** tham chiếu tới entity liên quan — `Post.User` (phía 1), `User.Posts` (phía nhiều, `ICollection<Post>`)
-- **Foreign Key property:** cột FK dạng giá trị — `Post.UserId`
-
-Navigation bắt buộc thường khai báo `User User { get; set; } = null!;`: EF gán giá trị khi nạp dữ liệu, `null!` chỉ để tắt cảnh báo nullable của compiler.
-"""
-level = "basic"
-topics = ["relationships"]
-
-[[theory]]
 term = "`DeleteBehavior`"
 explain = """
 Xử lý bản ghi con khi xóa bản ghi cha:
@@ -109,16 +76,6 @@ explain = """
 - **`<TênContext>ModelSnapshot.cs`:** ảnh chụp model **hiện tại**, được cập nhật mỗi lần thêm migration
 
 Cả ba đều phải commit vào source control.
-"""
-level = "core"
-topics = ["migrations"]
-
-[[theory]]
-term = "Bảng `__EFMigrationsHistory`"
-explain = """
-Bảng EF tự tạo trong database, lưu tên các migration **đã apply**.
-
-`dotnet ef database update` (hoặc `Database.Migrate()`) đọc bảng này, so với danh sách migration trong code, rồi chỉ chạy `Up()` của những migration còn thiếu theo đúng thứ tự.
 """
 level = "core"
 topics = ["migrations"]
@@ -383,3 +340,63 @@ answer = "B"
 explain = "`dbcontext scaffold` đọc schema và sinh code (thêm `--context`, `--output-dir`, `--table` để giới hạn). `migrations add` đi chiều ngược lại (code → migration), `database update` apply migration, `dbcontext info` chỉ in thông tin context."
 level = "basic"
 topics = ["orm-dbcontext"]
+
+[[quiz]]
+q = "Entity `Post` có navigation `public User Author { get; set; }`. Property nào EF Core tự nhận là Foreign Key mà không cần cấu hình?"
+options = ["`UserKey`", "`AuthorUser`", "`AuthorId` hoặc `UserId`", "`PostUserId`"]
+answer = "C"
+explain = "Convention nhận FK theo tên `<TênNavigation><TênPK>` (`AuthorId`) hoặc `<TênClassCha><TênPK>` (`UserId`), với PK là `Id`. Tên khác phải chỉ rõ bằng `HasForeignKey` hoặc `[ForeignKey]`; nếu không, EF tự tạo một shadow property làm FK."
+level = "core"
+topics = ["conventions"]
+
+[[quiz]]
+q = "`modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)` làm gì?"
+options = [
+  "Tạo bảng cho mọi class trong assembly",
+  "Đọc Data Annotations trên các entity trong assembly",
+  "Chỉ áp cấu hình cho các entity đã có `DbSet` trong context",
+  "Tìm mọi class implement `IEntityTypeConfiguration<T>` trong assembly và gọi `Configure` của chúng",
+]
+answer = "D"
+explain = "Dùng Reflection quét assembly, thay cho việc gọi tay `modelBuilder.ApplyConfiguration(new PostConfiguration())` cho từng entity. Data Annotations được EF đọc sẵn, không cần method này; bảng chỉ được tạo cho các entity thuộc model."
+level = "basic"
+topics = ["fluent-api"]
+
+[[quiz]]
+q = "Vì sao navigation bắt buộc hay được khai báo `public User User { get; set; } = null!;`?"
+options = [
+  "Chỉ để tắt cảnh báo nullable của compiler; EF gán giá trị khi nạp dữ liệu (vd. dùng `Include`)",
+  "Để EF tự nạp `User` mỗi khi query `Post`",
+  "Bắt buộc để EF nhận property là navigation",
+  "Đánh dấu quan hệ là tùy chọn",
+]
+answer = "A"
+explain = "`null!` là null-forgiving operator: báo compiler \"tin tôi, không null\", không có tác dụng lúc chạy. Không có `Include` (hay lazy loading) thì `post.User` vẫn là `null`. Quan hệ tùy chọn khai báo bằng `User?` và FK `int?`."
+level = "basic"
+topics = ["relationships"]
+
+[[quiz]]
+q = "`Post` có FK tùy chọn `int? UserId`, không cấu hình `OnDelete`. Xóa một `User` (context đang track cả các `Post` của nó) rồi `SaveChanges()`. Mặc định điều gì xảy ra?"
+options = [
+  "Các `Post` bị xóa theo",
+  "Lỗi vi phạm Foreign Key",
+  "Không có gì xảy ra với các `Post`",
+  "EF gán `UserId = NULL` cho các `Post` đang được track, rồi xóa `User`",
+]
+answer = "D"
+explain = "FK tùy chọn mặc định là `ClientSetNull`: EF tự gán `NULL` cho các entity con **đang track**, database không có hành động. Nếu các `Post` không được nạp vào context thì database chặn → lỗi Foreign Key. FK bắt buộc (`int UserId`) mặc định là `Cascade`."
+level = "core"
+topics = ["relationships"]
+
+[[quiz]]
+q = "`dotnet ef database update` dựa vào đâu để biết migration nào chưa được apply?"
+options = [
+  "So sánh `ModelSnapshot.cs` với schema thật của database",
+  "Bảng `__EFMigrationsHistory` trong database",
+  "Thời điểm chạy lần trước, lưu trong thư mục `obj/`",
+  "Chạy lại mọi migration, bỏ qua lệnh bị lỗi",
+]
+answer = "B"
+explain = "`__EFMigrationsHistory` lưu tên các migration đã apply. EF so danh sách này với các migration trong code rồi chạy `Up()` của những cái còn thiếu theo thứ tự. EF không so sánh schema thật, nên sửa tay database thì EF không biết."
+level = "core"
+topics = ["migrations"]

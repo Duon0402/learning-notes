@@ -66,6 +66,7 @@ Nội dung là **Markdown rút gọn**, không viết HTML. Ký tự `<` viết 
 
 Quy tắc:
 - Thuật ngữ chuyên ngành giữ tiếng Anh (Class, Interface, Index, Transaction...). Chỉ diễn giải bằng tiếng Việt.
+- Chọn loại thẻ theo cách cần nhớ: phải **tự giải thích** được → **Theory** (khái niệm) hoặc **Q&A** (so sánh, vì sao); chỉ cần **nhận ra** đúng/sai (chi tiết, bẫy, trường hợp biên) → **Quiz**. Theory luôn là `level = "core"`.
 - Mỗi thẻ một ý. Một kiến thức không hỏi ở cả Q&A lẫn Quiz.
 - Phương án nhiễu của quiz là hiểu lầm phổ biến. Rải đều đáp án đúng.
 - Không làm thẻ dạng "đoạn code này in ra gì".
@@ -79,6 +80,7 @@ Quy tắc:
 Script in **WARN** khi lệch chất lượng:
 - quy mô thẻ;
 - tỉ lệ core 60–70%;
+- có thẻ theory level `basic`;
 - một chữ cái đáp án chiếm > 35%;
 - topic chưa có thẻ.
 

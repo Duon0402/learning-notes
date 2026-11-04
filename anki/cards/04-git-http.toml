@@ -36,27 +36,6 @@ level = "core"
 topics = ["git-model"]
 
 [[theory]]
-term = "Detached HEAD"
-explain = """
-`HEAD` trỏ thẳng vào một commit thay vì một branch (vd. `git checkout <hash>` hoặc checkout một tag).
-
-Commit tạo ra lúc này không thuộc branch nào → chuyển đi chỗ khác là "mất" (chỉ còn trong `reflog`). Muốn giữ: `git switch -c <tên-branch-mới>`.
-"""
-level = "basic"
-topics = ["git-model"]
-pitfall = true
-
-[[theory]]
-term = "Fast-forward merge"
-explain = """
-Khi branch đích không có commit mới nào kể từ lúc tách branch, Git chỉ cần **dời con trỏ** branch đích lên commit mới nhất — không tạo merge commit.
-
-`git merge --no-ff` buộc tạo merge commit để giữ dấu vết "đã có một feature branch".
-"""
-level = "basic"
-topics = ["merge-rebase"]
-
-[[theory]]
 term = "`git reflog`"
 explain = """
 Nhật ký **cục bộ** mọi lần `HEAD` di chuyển (commit, checkout, reset, rebase...), mặc định giữ khoảng 90 ngày.
@@ -65,37 +44,6 @@ Là "lưới an toàn": tìm lại commit sau khi `reset --hard` nhầm hay reba
 """
 level = "core"
 topics = ["undo"]
-
-[[theory]]
-term = "`.gitattributes` và line ending"
-explain = """
-Windows dùng CRLF, Linux / macOS dùng LF. Không thống nhất → diff báo sửa cả file dù không đổi gì.
-
-`.gitattributes` với `* text=auto` để Git chuẩn hóa: lưu LF trong repo, chuyển theo hệ điều hành khi checkout. Cấu hình nằm trong repo nên áp dụng cho cả team (khác `core.autocrlf` chỉ là thiết lập trên từng máy).
-"""
-level = "basic"
-topics = ["gitignore-attributes"]
-
-[[theory]]
-term = "`git stash`"
-explain = """
-Cất tạm các thay đổi chưa commit để có working tree sạch (vd. cần chuyển branch gấp).
-- `git stash` / `git stash push -m "..."`: cất
-- `git stash pop`: lấy lại và xóa khỏi stash
-- `git stash list`: xem danh sách
-"""
-level = "basic"
-topics = ["stash-cherrypick-conflict"]
-
-[[theory]]
-term = "`git cherry-pick`"
-explain = """
-Áp dụng thay đổi của một (hoặc vài) commit cụ thể lên branch hiện tại, tạo thành **commit mới** (hash khác).
-
-Hay dùng để đưa một bản sửa lỗi từ `main` sang branch release mà không merge cả branch.
-"""
-level = "basic"
-topics = ["stash-cherrypick-conflict"]
 
 # ================================================================ THEORY — GitHub / GitLab
 
@@ -169,29 +117,6 @@ Sau đó mọi dữ liệu được mã hóa bằng khóa đối xứng (nhanh).
 """
 level = "core"
 topics = ["https-tls"]
-
-[[theory]]
-term = "HTTP/3 (QUIC)"
-explain = """
-HTTP/3 chạy trên **QUIC** (dựa trên UDP) thay vì TCP:
-- Mất một gói tin không làm nghẽn các stream khác (hết head-of-line blocking ở tầng TCP)
-- Kết nối nhanh hơn, TLS 1.3 tích hợp sẵn
-- Đổi mạng (Wi-Fi → 4G) không phải kết nối lại
-"""
-level = "basic"
-topics = ["http-versions"]
-
-[[theory]]
-term = "`ETag` và conditional request"
-explain = """
-Server gửi `ETag` (mã phiên bản của resource). Lần sau client gửi `If-None-Match: <etag>`:
-- Không đổi → `304 Not Modified`, không gửi lại body (tiết kiệm băng thông)
-- Đã đổi → `200` kèm dữ liệu mới
-
-`If-Match` dùng cho optimistic concurrency khi cập nhật (sai → `412 Precondition Failed`).
-"""
-level = "basic"
-topics = ["http-headers"]
 
 # ================================================================ Q&A — Git
 
@@ -615,3 +540,64 @@ answer = "B"
 explain = "HTTP/1.1 và HTTP/2 chạy trên TCP; HTTP/3 chạy trên QUIC (UDP)."
 level = "basic"
 topics = ["http-versions"]
+
+[[quiz]]
+q = "Đang ở detached HEAD (vừa `git checkout <hash>`), đã tạo 2 commit và muốn giữ lại. Làm gì?"
+options = [
+  "`git checkout main`, các commit sẽ tự đi theo",
+  "`git stash` rồi `git switch main`",
+  "`git push origin HEAD`",
+  "`git switch -c fix-xyz` để tạo branch trỏ vào commit hiện tại",
+]
+answer = "D"
+explain = "Commit ở detached HEAD không thuộc branch nào; rời đi mà chưa tạo branch thì chỉ còn tìm được qua `git reflog`. `stash` chỉ cất thay đổi **chưa commit**."
+level = "basic"
+topics = ["git-model"]
+pitfall = true
+
+[[quiz]]
+q = "Team dùng cả Windows lẫn macOS. PR báo sửa cả file dù chỉ đổi một dòng, do khác line ending. Cách khắc phục cho cả team?"
+options = [
+  "Mỗi người tự đặt `core.autocrlf`",
+  "Thêm các file đó vào `.gitignore`",
+  "Commit file `.gitattributes` với `* text=auto`",
+  "Review bằng `git diff -w` để bỏ qua khoảng trắng",
+]
+answer = "C"
+explain = "`.gitattributes` nằm trong repo nên áp dụng cho mọi người: Git lưu LF trong repo, chuyển theo hệ điều hành khi checkout. `core.autocrlf` là thiết lập riêng từng máy, dễ thiếu; `diff -w` chỉ che triệu chứng."
+level = "basic"
+topics = ["gitignore-attributes"]
+
+[[quiz]]
+q = "`git stash pop` khác `git stash apply` ở điểm nào?"
+options = [
+  "`pop` chỉ lấy lại các file đã staged",
+  "`pop` áp thay đổi rồi xóa entry khỏi stash (giữ lại nếu bị conflict); `apply` áp nhưng vẫn giữ entry",
+  "`apply` chỉ dùng được với stash mới nhất",
+  "Hai lệnh giống hệt nhau",
+]
+answer = "B"
+explain = "`apply` hữu ích khi muốn áp cùng một stash lên nhiều branch; xóa tay bằng `git stash drop`. Cả hai đều nhận được `stash@{n}` bất kỳ."
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+
+[[quiz]]
+q = "`git cherry-pick a1b2c3` (một commit trên `main`) khi đang ở branch `release`. Kết quả?"
+options = [
+  "`release` có commit mới cùng nội dung thay đổi nhưng hash khác",
+  "`release` nhận đúng commit `a1b2c3` (cùng hash)",
+  "`release` được merge toàn bộ `main`",
+  "Commit `a1b2c3` bị chuyển khỏi `main` sang `release`",
+]
+answer = "A"
+explain = "Cherry-pick áp lại diff của commit lên branch hiện tại → commit mới (parent khác nên hash khác), commit gốc vẫn ở `main`. Hay dùng để đưa bản sửa lỗi sang branch release mà không merge cả branch."
+level = "basic"
+topics = ["stash-cherrypick-conflict"]
+
+[[quiz]]
+q = "Client gửi `PUT` kèm `If-Match: \"v5\"`, nhưng resource trên server đã lên `\"v6\"` do người khác vừa sửa. Server nên trả?"
+options = ["`304 Not Modified`", "`409 Conflict`", "`200 OK` và ghi đè", "`412 Precondition Failed`"]
+answer = "D"
+explain = "`If-Match` là điều kiện tiên quyết; ETag không khớp → `412`, không ghi đè (optimistic concurrency). `304` dành cho `GET` kèm `If-None-Match`; `409` là xung đột trạng thái nói chung, không gắn với header điều kiện."
+level = "basic"
+topics = ["http-headers"]

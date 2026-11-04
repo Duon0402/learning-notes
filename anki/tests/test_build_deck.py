@@ -221,6 +221,14 @@ class QualityTests(BuildDeckTestCase):
         write(self.cards, SECTION, text)
         self.assertFalse(any("pitfall" in w for w in self.warnings()))
 
+    def test_quality_warns_basic_theory(self):
+        write(self.cards, SECTION, THEORY.replace('level = "core"', 'level = "basic"') + self.quizzes("ABCD"))
+        self.assertTrue(any("theory level basic" in w for w in self.warnings()))
+
+    def test_quality_no_basic_theory_warning_for_core(self):
+        write(self.cards, SECTION, THEORY + self.quizzes("ABCD"))
+        self.assertFalse(any("theory level basic" in w for w in self.warnings()))
+
     def test_quality_warns_missing_topic(self):
         write(self.cards, SECTION, self.quizzes("ABCD"))
         with mock.patch.dict(build_deck.EXPECTED_TOPICS, {SECTION: ["dotnet-runtime", "x"]}):

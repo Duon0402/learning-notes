@@ -46,17 +46,6 @@ level = "core"
 topics = ["sql-basics"]
 
 [[theory]]
-term = "Window function (`OVER`)"
-explain = """
-Tính toán trên một "cửa sổ" các dòng liên quan mà **không gộp** dòng như `GROUP BY`.
-
-Vd. `ROW_NUMBER() OVER (PARTITION BY CustomerId ORDER BY OrderDate DESC)` đánh số đơn hàng của từng khách → lấy đơn mới nhất mỗi khách.
-Hay dùng: `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `SUM(...) OVER`, `LAG` / `LEAD`.
-"""
-level = "basic"
-topics = ["sql-basics"]
-
-[[theory]]
 term = "Chuẩn hóa (1NF, 2NF, 3NF)"
 explain = """
 - **1NF:** mỗi ô một giá trị nguyên tử, không có nhóm cột lặp lại
@@ -76,17 +65,6 @@ explain = """
 - **N-N:** bảng trung gian (junction table) chứa 2 FK, PK thường là cặp 2 FK đó
 """
 level = "core"
-topics = ["design"]
-
-[[theory]]
-term = "Surrogate key vs Natural key"
-explain = """
-- **Natural key:** giá trị có nghĩa nghiệp vụ (email, mã số thuế) — có thể thay đổi, có thể dài
-- **Surrogate key:** giá trị vô nghĩa do hệ thống sinh (`IDENTITY`, `GUID`) — ổn định, ngắn
-
-Thường dùng surrogate key làm PK, natural key đặt `UNIQUE`.
-"""
-level = "basic"
 topics = ["design"]
 
 [[theory]]
@@ -110,17 +88,6 @@ Khi xóa / sửa dòng cha (`ON DELETE` / `ON UPDATE`):
 - `SET NULL` / `SET DEFAULT`
 """
 level = "core"
-topics = ["constraints"]
-
-[[theory]]
-term = "`CHECK` và `DEFAULT` constraint"
-explain = """
-- **`CHECK`:** điều kiện dữ liệu phải thỏa, vd. `CHECK (Price >= 0)`, `CHECK (EndDate > StartDate)`
-- **`DEFAULT`:** giá trị tự điền khi `INSERT` không ghi cột đó, vd. `DEFAULT SYSUTCDATETIME()`
-
-Đặt ở database thì mọi ứng dụng ghi vào đều phải tuân theo.
-"""
-level = "basic"
 topics = ["constraints"]
 
 [[theory]]
@@ -622,3 +589,42 @@ answer = "D"
 explain = "`deleted` = giá trị cũ, `inserted` = giá trị mới. `old` / `new` là cú pháp của MySQL / PostgreSQL."
 level = "core"
 topics = ["triggers"]
+
+[[quiz]]
+q = "Window function (`... OVER (...)`) khác `GROUP BY` ở điểm cơ bản nào?"
+options = [
+  "Window function chỉ dùng được với `ROW_NUMBER`",
+  "Window function chạy trước `WHERE`",
+  "`GROUP BY` không dùng được hàm tổng hợp",
+  "Window function giữ nguyên từng dòng, chỉ thêm cột tính trên các dòng liên quan; `GROUP BY` gộp mỗi nhóm thành một dòng",
+]
+answer = "D"
+explain = "Vd. `SUM(Amount) OVER (PARTITION BY CustomerId)` cho mỗi đơn hàng thêm cột tổng tiền của khách đó mà vẫn giữ đủ dòng. Window function tính ở bước `SELECT`, tức sau `WHERE` / `GROUP BY` / `HAVING`."
+level = "basic"
+topics = ["sql-basics"]
+
+[[quiz]]
+q = "Bảng `Users` có cột `Email`, mỗi người một email. Chọn Primary Key thế nào?"
+options = [
+  "Cột `Id` tự sinh (`IDENTITY`) làm PK, đặt `UNIQUE` cho `Email`",
+  "`Email` làm PK vì đã duy nhất",
+  "PK ghép `Id` + `Email`",
+  "Không cần PK, chỉ cần `UNIQUE` trên `Email`",
+]
+answer = "A"
+explain = "Surrogate key (`Id`) ngắn và không bao giờ đổi. Natural key như email có thể thay đổi (phải cập nhật mọi FK) và dài (index, FK to hơn). Tính duy nhất nghiệp vụ vẫn giữ bằng `UNIQUE`."
+level = "basic"
+topics = ["design"]
+
+[[quiz]]
+q = "Muốn mọi ứng dụng ghi vào bảng `Products` đều không lưu được `Price` âm. Dùng gì là phù hợp nhất?"
+options = [
+  "`DEFAULT 0` cho cột `Price`",
+  "`CHECK (Price >= 0)`",
+  "Validate trong code ứng dụng là đủ",
+  "Trigger `AFTER INSERT` báo lỗi",
+]
+answer = "B"
+explain = "`CHECK` constraint đặt ở database nên mọi nguồn ghi đều phải tuân theo, rẻ và rõ ràng. Validate ở app không chặn được app / script khác; trigger làm được nhưng nặng và khó bảo trì hơn; `DEFAULT` chỉ điền khi không truyền giá trị."
+level = "basic"
+topics = ["constraints"]

@@ -36,36 +36,6 @@ level = "core"
 topics = ["dotnet-platform"]
 
 [[theory]]
-term = ".NET SDK vs .NET Runtime"
-explain = """
-- **SDK:** để phát triển — compiler, `dotnet build / run / publish`, kèm luôn runtime
-- **Runtime:** chỉ để chạy app đã build (máy server / máy người dùng)
-"""
-level = "basic"
-topics = ["dotnet-platform"]
-
-[[theory]]
-term = "Target Framework Moniker (TFM)"
-explain = """
-Chuỗi khai báo app build cho nền tảng nào, đặt trong `<TargetFramework>` của `.csproj`.
-- Ví dụ: `net10.0`, `net8.0`, `netstandard2.0`
-- Nhiều target: `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`
-"""
-level = "basic"
-topics = ["dotnet-platform"]
-
-[[theory]]
-term = "LTS vs STS"
-explain = """
-- **LTS (Long Term Support):** bản chẵn (.NET 8, .NET 10), hỗ trợ 3 năm — chọn cho production
-- **STS (Standard Term Support):** bản lẻ (.NET 9, .NET 11), hỗ trợ 24 tháng (từ .NET 9; trước đó 18 tháng)
-
-Mỗi tháng 11 ra một bản .NET mới.
-"""
-level = "basic"
-topics = ["dotnet-platform"]
-
-[[theory]]
 term = "Value type vs Reference type"
 explain = """
 - **Value type** (`int`, `bool`, `struct`, `enum`): biến chứa trực tiếp dữ liệu; gán = copy toàn bộ giá trị
@@ -154,28 +124,6 @@ Lambda (`x => x * 2`) là cách viết gọn để tạo delegate.
 """
 level = "core"
 topics = ["delegates-lambda"]
-
-[[theory]]
-term = "Extension method"
-explain = """
-Thêm method cho kiểu có sẵn mà không sửa / kế thừa kiểu đó.
-- Method `static` trong `static class`, tham số đầu có `this`: `static bool IsEmpty(this string s)`
-- Chỉ là cú pháp: compiler đổi `s.IsEmpty()` thành `Ext.IsEmpty(s)`
-- LINQ được xây dựng hoàn toàn bằng extension method
-"""
-level = "basic"
-topics = ["language-features"]
-
-[[theory]]
-term = "StyleCop / Roslyn analyzer"
-explain = """
-Công cụ kiểm tra code lúc build theo bộ rule chung của team.
-- Cài package `StyleCop.Analyzers`; cấu hình thêm trong `stylecop.json`
-- Bật / tắt và đặt mức nghiêm trọng từng rule trong `.editorconfig`
-- Kết hợp `TreatWarningsAsErrors` để vi phạm làm build fail
-"""
-level = "basic"
-topics = ["code-style"]
 
 [[theory]]
 term = "Access modifiers"
@@ -634,3 +582,45 @@ answer = "A"
 explain = "Severity đặt trong `.editorconfig`: `dotnet_diagnostic.SA1101.severity = none`. `stylecop.json` chỉ chứa thiết lập riêng của rule (tên công ty, vị trí `using`...)."
 level = "basic"
 topics = ["code-style"]
+
+[[quiz]]
+q = "Server chỉ cần **chạy** một app ASP.NET Core đã publish dạng framework-dependent. Cần cài gì?"
+options = [".NET SDK", ".NET Runtime (bản dành cho app console)", "Không cần cài gì", "ASP.NET Core Runtime"]
+answer = "D"
+explain = "SDK dùng để phát triển (compiler, `dotnet build`...) — cài lên server là thừa. .NET Runtime thường không có shared framework của ASP.NET Core. Chỉ khi publish self-contained thì server mới không cần cài runtime."
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[quiz]]
+q = "Library cần dùng được cho cả app .NET Framework 4.8 lẫn app .NET 8. Đặt `TargetFramework` là gì?"
+options = ["`netstandard2.0`", "`net8.0`", "`net48`", "`netcoreapp3.1`"]
+answer = "A"
+explain = "`netstandard2.0` là bộ API chung mà cả .NET Framework (4.6.1+) lẫn .NET Core / .NET 5+ đều hỗ trợ. `net8.0` không dùng được từ .NET Framework; `net48` thì ngược lại. Cách khác: multi-target `<TargetFrameworks>net48;net8.0</TargetFrameworks>`."
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[quiz]]
+q = "Về chu kỳ phát hành .NET, phát biểu nào đúng?"
+options = [
+  "Bản lẻ (.NET 9, .NET 11) là LTS vì ra sau bản chẵn",
+  "LTS và STS hỗ trợ cùng thời gian, chỉ khác số tính năng",
+  "Bản chẵn (.NET 8, .NET 10) là LTS, hỗ trợ 3 năm; bản lẻ là STS, hỗ trợ 24 tháng",
+  "Mọi bản đều hỗ trợ 3 năm, LTS chỉ là tên gọi",
+]
+answer = "C"
+explain = "Mỗi tháng 11 ra một bản mới. Bản chẵn là LTS (3 năm), bản lẻ là STS (24 tháng, từ .NET 9; trước đó 18 tháng). Production thường chọn LTS."
+level = "basic"
+topics = ["dotnet-platform"]
+
+[[quiz]]
+q = "Extension method `static bool IsValid(this Order o)` có truy cập được field `private` của `Order` không?"
+options = [
+  "Có, vì tham số `this` cho quyền như instance method",
+  "Không — nó chỉ là static method bình thường; compiler đổi `o.IsValid()` thành `OrderExtensions.IsValid(o)`",
+  "Có, nếu đặt cùng namespace với `Order`",
+  "Có, nếu `Order` là `partial class`",
+]
+answer = "B"
+explain = "Extension method chỉ là cú pháp gọi cho đẹp; nó nằm trong một `static class` khác nên chỉ thấy member `public` / `internal` như mọi code bên ngoài."
+level = "basic"
+topics = ["language-features"]

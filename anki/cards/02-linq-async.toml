@@ -28,49 +28,6 @@ level = "core"
 topics = ["deferred-execution"]
 
 [[theory]]
-term = "`yield return` (iterator)"
-explain = """
-Method trả `IEnumerable<T>` dùng `yield return` sẽ được compiler biến thành state machine:
-- Trả từng phần tử khi được yêu cầu (lazy), không tạo cả list trong bộ nhớ
-- Thân method chỉ bắt đầu chạy khi duyệt lần đầu — kể cả code kiểm tra tham số
-- `yield break` kết thúc sớm
-"""
-level = "basic"
-topics = ["deferred-execution"]
-
-[[theory]]
-term = "Expression Tree"
-explain = """
-Lambda gán cho `Expression<Func<T, bool>>` không được biên dịch thành code chạy, mà thành **cấu trúc dữ liệu** mô tả biểu thức.
-
-`IQueryable<T>` nhận expression tree để provider (EF Core...) dịch sang ngôn ngữ khác, như SQL.
-"""
-level = "basic"
-topics = ["ienumerable-iqueryable"]
-
-[[theory]]
-term = "`SelectMany`"
-explain = """
-Chiếu mỗi phần tử thành một sequence rồi **làm phẳng** tất cả thành một sequence duy nhất.
-
-Vd. `orders.SelectMany(o => o.Items)` → toàn bộ item của mọi order, thay vì danh sách các danh sách.
-"""
-level = "basic"
-topics = ["projection-grouping"]
-
-[[theory]]
-term = "`GroupBy` và `IGrouping<TKey, TElement>`"
-explain = """
-Gom phần tử theo key. Mỗi nhóm là một `IGrouping` gồm:
-- `Key`: giá trị key
-- Chính nó là `IEnumerable` các phần tử thuộc nhóm
-
-Thường đi kèm `Select(g => new { g.Key, Count = g.Count() })`.
-"""
-level = "basic"
-topics = ["projection-grouping"]
-
-[[theory]]
 term = "`async` / `await`"
 explain = """
 - `async`: cho phép dùng `await` trong method; compiler biến method thành state machine
@@ -102,16 +59,6 @@ level = "core"
 topics = ["async-basics"]
 
 [[theory]]
-term = "`ValueTask<T>`"
-explain = """
-Struct thay cho `Task<T>`, tránh cấp phát object khi method **thường hoàn thành đồng bộ** (vd. có sẵn trong cache).
-
-Mặc định vẫn dùng `Task`; chỉ dùng `ValueTask` khi đo được lợi ích ở đường code nóng.
-"""
-level = "basic"
-topics = ["async-basics"]
-
-[[theory]]
 term = "`CancellationToken`"
 explain = """
 Cơ chế hủy **hợp tác**: bên gọi yêu cầu hủy qua `CancellationTokenSource.Cancel()`, bên làm việc tự kiểm tra và dừng.
@@ -121,17 +68,6 @@ Cơ chế hủy **hợp tác**: bên gọi yêu cầu hủy qua `CancellationTok
 """
 level = "core"
 topics = ["cancellation-configureawait"]
-
-[[theory]]
-term = "`IAsyncEnumerable<T>`"
-explain = """
-Sequence mà mỗi phần tử có thể phải chờ async mới có (stream dữ liệu từ DB / API).
-- Tạo: method `async` dùng `yield return`
-- Duyệt: `await foreach`
-- Xử lý từng phần tử ngay khi tới, không phải chờ cả danh sách
-"""
-level = "basic"
-topics = ["async-enumerable"]
 
 # ================================================================ Q&A
 
@@ -491,3 +427,55 @@ explain = "`WhenAny` trả về task kết thúc đầu tiên (có thể đang `
 level = "core"
 topics = ["whenall"]
 pitfall = true
+
+[[quiz]]
+q = "Method `IEnumerable<string> Read(string path)` dùng `yield return`, dòng đầu là `if (path == null) throw new ArgumentNullException(nameof(path));`. Gọi `var lines = Read(null);` và chưa duyệt. Kết quả?"
+options = [
+  "Ném exception ngay tại dòng gọi",
+  "Trả về sequence rỗng",
+  "Lỗi compile",
+  "Chưa ném gì; exception chỉ xuất hiện khi bắt đầu duyệt `lines`",
+]
+answer = "D"
+explain = "Toàn bộ thân iterator (kể cả đoạn kiểm tra tham số) chỉ chạy khi duyệt lần đầu. Muốn kiểm tra ngay: method ngoài không dùng `yield` kiểm tra tham số rồi trả về một local function iterator."
+level = "basic"
+topics = ["deferred-execution"]
+
+[[quiz]]
+q = "`Func<User, bool> f = u => u.IsActive;` rồi gọi `db.Users.Where(f).ToList()` với EF Core. Chuyện gì xảy ra?"
+options = [
+  "EF dịch `f` sang SQL `WHERE IsActive = 1`",
+  "Gọi nhầm `Enumerable.Where`: kéo toàn bộ bảng `Users` về rồi lọc trong bộ nhớ",
+  "Lỗi runtime vì EF không dịch được",
+  "Lỗi compile",
+]
+answer = "B"
+explain = "`Func` là delegate đã biên dịch, không phải Expression Tree nên `Queryable.Where` không nhận được; compiler chọn overload `Enumerable.Where` (vì `DbSet` cũng là `IEnumerable`). Sửa: khai báo `Expression<Func<User, bool>> f = ...`."
+level = "basic"
+topics = ["ienumerable-iqueryable"]
+
+[[quiz]]
+q = "`orders.GroupBy(o => o.CustomerId)` trả về sequence gồm các phần tử kiểu gì?"
+options = [
+  "`IGrouping<int, Order>` — có `Key`, bản thân là danh sách các `Order` của nhóm",
+  "`Dictionary<int, List<Order>>`",
+  "`List<Order>` đã sắp theo `CustomerId`",
+  "`KeyValuePair<int, int>` gồm key và số lượng",
+]
+answer = "A"
+explain = "Mỗi nhóm là một `IGrouping<TKey, TElement>`. Muốn ra số lượng thì chiếu tiếp: `Select(g => new { g.Key, Count = g.Count() })`; muốn tra cứu theo key thì dùng `ToLookup` / `ToDictionary`."
+level = "basic"
+topics = ["projection-grouping"]
+
+[[quiz]]
+q = "Khi nào nên trả `ValueTask<T>` thay cho `Task<T>`?"
+options = [
+  "Mặc định cho mọi method async vì nhanh hơn",
+  "Khi kết quả cần được `await` nhiều lần",
+  "Method trên đường code nóng thường hoàn thành đồng bộ (vd. trả từ cache), đã đo thấy chi phí cấp phát `Task`",
+  "Khi method chạy tác vụ CPU-bound lâu",
+]
+answer = "C"
+explain = "`ValueTask<T>` là struct, tránh cấp phát khi có sẵn kết quả. Đổi lại có nhiều hạn chế (không `await` hai lần, không `await` đồng thời), nên mặc định vẫn dùng `Task`."
+level = "basic"
+topics = ["async-basics"]
