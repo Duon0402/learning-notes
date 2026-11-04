@@ -1,0 +1,81 @@
+# Quy trình học chuẩn
+
+Áp dụng cho mọi buổi trong kế hoạch **TECH** (file `Ke-Hoach-TOEIC-2026-2027.xlsx`, sheet TECH), học cùng Claude.
+
+- **Thứ tự:** theo STT trong sheet TECH (đã xếp theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)). Thiếu thời gian thì làm mức **Bắt buộc** trước.
+- **Thời điểm:** chỉ học Tech sau khi đã xong phần tiếng Anh trong ngày.
+- **Một buổi xong** khi tạo ra đúng cột **KẾT QUẢ CẦN CÓ** của buổi đó.
+
+Ký hiệu: 🧑 = bạn làm · 🤖 = Claude làm.
+
+---
+
+## A. Vòng lặp mỗi buổi
+
+### 1. Mở buổi — 🤖
+- Xác định buổi kế tiếp trong sheet TECH; chuyển ghi chú `Đang học (cập nhật dd/mm)` sang buổi đó.
+- Buổi đầu của một mục mới: tạo thư mục `src/NN_TenMuc/` (xem phần C) — 🧑 gõ lệnh tạo project, 🤖 hướng dẫn.
+
+### 2. Viết README trước — 🤖
+Cập nhật README của mục **trước khi** thực hành, chèn vào đúng các phần có sẵn, đánh dấu `(buổi N)`:
+
+| Phần | Nội dung buổi mới |
+|---|---|
+| 1. Mục tiêu | 1 gạch đầu dòng: buổi này giải quyết vấn đề gì |
+| 2. Bản chất | Cơ chế bên dưới, bảng so sánh, sơ đồ |
+| 3. Thực hành | Các bước làm + câu hỏi **đoán trước khi chạy**; đáp án thu gọn trong `<details>` |
+| 4. Bẫy | Lỗi hay gặp + cách tránh |
+| 5. Q&A | 2–3 câu tự kiểm tra |
+| 6. Checklist | Đánh dấu buổi đang học |
+
+Quy tắc khi viết:
+- Mọi khẳng định về hành vi (kết quả chạy, thứ tự, lỗi gì) đều **chạy thử trên project nháp** trước khi ghi.
+- Ghi đúng phiên bản đang dùng (.NET 10, EF Core 8...); thông tin đã lỗi thời thì ghi rõ.
+- Phát hiện sai ở README cũ → sửa ngay và báo lại.
+
+### 3. Đọc và đoán — 🧑
+- Đọc phần 1–2 của buổi.
+- Trả lời các câu **đoán** ở phần 3 **trước** khi chạy code — đoán sai cũng được, đó là lúc học được nhiều nhất.
+
+### 4. Thực hành — 🧑
+- Tự gõ code theo các bước ở phần 3. Claude không viết code thay; bí thì hỏi để được gợi ý.
+- Chạy, so kết quả với câu đoán, rồi mới mở `<details>`.
+
+### 5. Review — 🤖
+- Đọc thay đổi trong code, build kiểm tra 0 lỗi.
+- Chỉ ra chỗ sai / thiếu so với yêu cầu, kèm lý do.
+- Đặt 1–2 câu hỏi kiểm tra hiểu (không chỉ "chạy được").
+
+### 6. Tự giải thích — 🧑
+- Trả lời các câu Q&A ở phần 5 bằng **lời của mình**, không nhìn README.
+- 🤖 nhận xét: đúng / thiếu / hiểu nhầm ở đâu.
+
+### 7. Chốt buổi — 🤖
+- Đối chiếu cột KẾT QUẢ CẦN CÓ → đạt thì tick `x` cột ✔ Xong trong sheet TECH.
+- Tick checklist (phần 6) trong README.
+- 🧑 yêu cầu commit → 🤖 commit một commit cho buổi đó: `feat: <mục> buổi N - <chủ đề>`.
+
+---
+
+## B. Khi xong một mục (nhiều buổi)
+
+1. 🤖 Hoàn thiện README: bỏ dòng "Trạng thái: đang học", rà lại toàn bộ cho liền mạch.
+2. 🤖 Tạo bộ thẻ Anki `anki/cards/NN-<ten>.toml` theo [anki/README.md](../anki/README.md):
+   - Theory chỉ cho kiến thức **core** phải tự giải thích được; chi tiết / bẫy → Quiz; so sánh / vì sao → Q&A.
+   - Khai báo mục trong `anki/build_deck.py`, chạy build + test, 0 WARN.
+3. 🧑 Import `anki/Technical.apkg` vào Anki.
+4. 🧑 Yêu cầu → 🤖 commit + push.
+
+## C. Quy ước repo
+
+| Thứ | Quy ước |
+|---|---|
+| Thư mục mục | `src/NN_TenMuc/` — NN tăng dần theo thứ tự học |
+| Tiêu đề README | `# Mục N: <chủ đề>` + dòng `> Roadmap: ... → <chặng> · Kế hoạch TECH: buổi #a–b` |
+| Project .NET | thêm vào `learning-notes.slnx` |
+| File Anki | `anki/cards/NN-<ten>.toml`, cùng số NN với thư mục |
+
+## D. Ôn tập
+
+- **Hằng ngày:** ôn Anki (gộp chung lúc ôn từ vựng TOEIC).
+- **Trước phỏng vấn:** filtered deck `deck:"Technical" tag:level::core` hoặc `tag:type::quiz` (xem anki/README.md).
