@@ -483,3 +483,8 @@ $RECYCLE.BIN/
 
 # Anki: file sinh ra
 anki/*.apkg
+
+# SQLite: file database sinh ra khi chạy migration/app
+*.db
+*.db-shm
+*.db-wal
