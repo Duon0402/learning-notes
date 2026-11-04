@@ -1,5 +1,7 @@
 # Mục 3: .NET CLI & Cấu Trúc Solution Đa Dự Án (Core, Api, Tests)
 
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Learn the Basics of C# (.NET CLI) · Kế hoạch TECH: buổi #3
+
 ## 1. Mục tiêu bài học (Why & What)
 - **Vấn đề giải quyết**: 
   - Làm chủ toàn diện các thao tác dòng lệnh .NET CLI (`dotnet new`, `sln`, `add reference`, `build`, `test`, `publish`) trực tiếp từ terminal mà không cần phụ thuộc vào giao diện Visual Studio.

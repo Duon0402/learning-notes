@@ -1,5 +1,7 @@
 # Mục 4: Git Nâng Cao & Giao Thức HTTP/HTTPS
 
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → General Development Skills (Git, HTTP) · Kế hoạch TECH: buổi #4
+
 ## 1. Mục tiêu bài học (Why & What)
 
 - **Vấn đề giải quyết**:

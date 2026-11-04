@@ -1,4 +1,6 @@
-# Mục 2 - Nhóm 2: EF Core Nền Tảng — DbContext, Code-First & Migrations
+# Mục 6: EF Core Nền Tảng — DbContext, Code-First & Migrations
+
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Object Relational Mapping — EF Core · Kế hoạch TECH: buổi #13–15
 
 ---
 

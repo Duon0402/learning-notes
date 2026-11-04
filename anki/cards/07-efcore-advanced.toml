@@ -1,4 +1,4 @@
-# 07. EF Core Advanced — roadmap.sh/aspnet-core: Entity Framework Core
+# 07. EF Core Advanced — roadmap.sh/aspnet-core: Object Relational Mapping → Entity Framework Core
 # (Change Tracker, AsNoTracking, Eager / Explicit / Lazy Loading, N+1, Split Query)
 # Phiên bản tham chiếu: EF Core 8
 

@@ -1,4 +1,6 @@
-# Mục 1 - Nhóm 2: Database Fundamentals & Thiết Kế Dữ Liệu Quan Hệ
+# Mục 5: Database Fundamentals & Thiết Kế Dữ Liệu Quan Hệ
+
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Database Fundamentals · Kế hoạch TECH: buổi #5–12
 
 ---
 

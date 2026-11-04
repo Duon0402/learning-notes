@@ -1,5 +1,7 @@
 # Mục 1: C# Nền Tảng (Data Types, Class vs Struct, Generics, Nullable)
 
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Learn the Basics of C# · Kế hoạch TECH: buổi #1
+
 ## 1. Mục tiêu bài học (Why & What)
 - **Vấn đề giải quyết**: Làm chủ 4 cơ chế gốc rễ của ngôn ngữ C#: cơ chế lưu trữ Stack vs Heap, quy tắc sao chép dữ liệu, thiết kế struct hiệu năng cao,trừu tượng hóa an toàn kiểu với Generics, và loại trừ lỗi ném ngoại lệ `NullReferenceException`.
 - **Vị trí trong lộ trình (aspnet-core.pdf)**: Là nhánh bắt buộc tiên quyết (*C# Basics*). Đây là nền tảng trực tiếp để hiểu cách ASP.NET Core truyền nhận dữ liệu qua Middleware/Controller, đăng ký vòng đời đối tượng trong Dependency Injection, và tối ưu hóa GC Allocation trong các ứng dụng web chịu tải lớn.
