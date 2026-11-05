@@ -2,8 +2,6 @@
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → ASP.NET Core Basics · Kế hoạch TECH: buổi #19–22
 
-> **Trạng thái:** đang học. Đã xong buổi 19 (project Web API, `Program.cs`, pipeline), buổi 20 (Configuration) và buổi 21 (Controller và Routing). Buổi 22 bổ sung sau — xem [6. Các buổi tiếp theo](#6-các-buổi-tiếp-theo).
-
 ---
 
 ## 1. Mục tiêu bài học (Why & What)
@@ -14,6 +12,7 @@
   - Nắm mô hình **middleware pipeline**: request đi vào theo thứ tự đăng ký, response đi ra theo chiều ngược lại.
   - *(Buổi 20)* Đọc cấu hình từ nhiều nguồn, hiểu nguồn nào ghi đè nguồn nào, và đọc config thành class có kiểu bằng **Options pattern** (`IOptions<T>`).
   - *(Buổi 21)* Viết REST API bằng **Controller**: attribute routing, lấy dữ liệu từ route / query / body (model binding), trả đúng status code; hiểu vì sao dữ liệu in-memory phải nằm trong service Singleton.
+  - *(Buổi 22)* Tự viết **middleware** dạng class, viết **filter** dạng attribute, phân biệt khi nào dùng cái nào; so sánh **Minimal API** với Controller để chọn đúng.
 
 - **Vị trí trong lộ trình**:
   - Chặng **ASP.NET Core Basics** của roadmap: nền cho mọi chặng sau (DI, Caching, Logging, Testing...).
@@ -250,6 +249,130 @@ Kiểu khai báo của action:
 - **`ActionResult<TodoItem>`**: trả được cả `TodoItem` lẫn `NotFound()` — OpenAPI biết kiểu dữ liệu trả về. Nên dùng.
 - `IActionResult`: trả được mọi thứ nhưng mất thông tin kiểu.
 
+### L. Tự viết middleware (buổi 22)
+
+| Cách | Viết thế nào | Dùng khi |
+|---|---|---|
+| Inline | `app.Use(async (context, next) => { ...; await next(); ... })` (buổi 19) | Thử nhanh, logic vài dòng |
+| **Convention-based class** | Class có constructor nhận `RequestDelegate next` + method `InvokeAsync(HttpContext context, ...)`; đăng ký `app.UseMiddleware<T>()` | Cách phổ biến nhất |
+| `IMiddleware` | Class implement `IMiddleware`, **phải** đăng ký vào DI (`AddScoped<T>()`...) rồi `app.UseMiddleware<T>()` | Cần middleware có lifetime Scoped / Transient |
+
+```csharp
+public class RequestLoggingMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly ILogger<RequestLoggingMiddleware> _logger;   // Singleton → nhận ở constructor được
+
+    public RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
+    {
+        _next = next;
+        _logger = logger;
+    }
+
+    public async Task InvokeAsync(HttpContext context /*, service Scoped nhận ở đây */)
+    {
+        // trước khi request đi tiếp
+        await _next(context);
+        // sau khi response quay về: context.Response.StatusCode đã có
+    }
+}
+```
+
+**Middleware convention-based chỉ được tạo một lần** khi app khởi động rồi dùng cho mọi request — giống Singleton. Vì vậy:
+- Service **Singleton** (`ILogger<T>`, `IOptions<T>`...) → nhận qua **constructor**.
+- Service **Scoped** (`DbContext`...) → nhận qua **tham số của `InvokeAsync`**, DI truyền vào mỗi request.
+- Nhận Scoped qua constructor (đã thử): Development báo `Cannot resolve scoped service ... from root provider`; **Production không báo gì**, một instance Scoped bị dùng chung cho mọi request (captive dependency).
+
+Quy ước hay dùng: viết extension method `app.UseRequestLogging()` bọc `app.UseMiddleware<RequestLoggingMiddleware>()` cho `Program.cs` dễ đọc.
+
+Framework có sẵn: `app.UseHttpLogging()` (log request/response), `app.UseExceptionHandler()` (bắt exception, trả ProblemDetails) — tự viết ở buổi này để hiểu cơ chế.
+
+### M. Filters và Attributes (buổi 22)
+
+Filter là "middleware riêng của MVC": chỉ chạy cho request đi vào **controller**, sau khi đã chọn được action.
+
+```
+Request → [Middleware...] → Routing → MVC:
+            Authorization filter   → kiểm tra quyền
+            Resource filter        → trước model binding (vd. cache)
+            (model binding + validation)
+            Action filter          → trước / sau action, thấy được tham số đã bind
+            ACTION
+            Exception filter       → exception ném ra từ action / filter
+            Result filter          → trước / sau khi ghi kết quả
+```
+
+Viết filter dạng attribute — kế thừa `ActionFilterAttribute`:
+
+```csharp
+public class LogActionArgumentsAttribute : ActionFilterAttribute
+{
+    public override void OnActionExecuting(ActionExecutingContext context)
+    {
+        // context.ActionArguments: tham số đã bind; context.ModelState: kết quả validate
+    }
+
+    public override void OnActionExecuted(ActionExecutedContext context) { }
+}
+```
+
+| Gắn ở đâu | Viết | Áp dụng cho |
+|---|---|---|
+| Action | `[LogActionArguments]` trên method | Một action |
+| Controller | `[LogActionArguments]` trên class | Mọi action của controller |
+| Global | `AddControllers(o => o.Filters.Add<LogActionArgumentsAttribute>())` | Mọi action |
+
+Filter cần service từ DI (vd. `ILogger<T>`): attribute không nhận constructor injection → dùng `[ServiceFilter(typeof(MyFilter))]` (filter đăng ký trong DI) hoặc `[TypeFilter(typeof(MyFilter))]`.
+
+**`[ApiController]` cũng là một filter**: nó thêm `ModelStateInvalidFilter` (action filter chạy **đầu tiên**). Dữ liệu không hợp lệ → trả 400 ngay, các action filter của bạn **không chạy** (đã thử).
+
+### N. Middleware hay Filter? (buổi 22)
+
+| | Middleware | Filter |
+|---|---|---|
+| Chạy cho | **Mọi** request (controller, Minimal API, file tĩnh, 404...) | Chỉ request vào controller |
+| Thấy được | `HttpContext` (URL, header, body thô, status code) | Thêm: action nào, tham số đã bind (`ActionArguments`), `ModelState`, kết quả action |
+| Phạm vi | Toàn app, theo thứ tự trong `Program.cs` | Global / controller / action |
+| Ví dụ | Log mọi request, bắt exception toàn cục, CORS, auth | Log tham số action, kiểm tra quyền theo action, đổi kết quả trả về |
+
+Nguyên tắc: việc liên quan **HTTP nói chung** → middleware; việc cần biết **action / tham số / ModelState** → filter.
+
+### O. Minimal API vs Controller (buổi 22)
+
+```csharp
+var todos = app.MapGroup("/api/minimal/todos");   // gom các endpoint chung tiền tố
+
+todos.MapGet("/{id:int}", (int id, TodoStore store) =>
+    store.GetById(id) is { } todo ? TypedResults.Ok(todo) : Results.NotFound());
+
+todos.MapPost("/", (TodoItem todo, TodoStore store) =>
+{
+    var created = store.Add(todo);
+    return TypedResults.Created($"/api/minimal/todos/{created.Id}", created);
+});
+```
+
+| | Controller | Minimal API |
+|---|---|---|
+| Khai báo | Class + attribute (`[HttpGet]`...) | Lambda / method trong `Map...` |
+| Nhóm endpoint | Một controller class | `MapGroup("/prefix")` |
+| Lấy dữ liệu | Model binding + suy luận của `[ApiController]` | Tự suy luận: class → body, service đăng ký → DI, còn lại → route / query |
+| Validate `[Required]`... | Tự động (`[ApiController]`) | **Không tự động** — .NET 10 bật bằng `builder.Services.AddValidation()` (đã thử: thiếu dòng này, POST `{}` vẫn trả 201) |
+| "Filter" | Action / exception / result filter | Endpoint filter: `.AddEndpointFilter(...)` |
+| Kết quả | `Ok()`, `CreatedAtAction()`... | `TypedResults.Ok()`, `TypedResults.Created()`... |
+| Native AOT | Không hỗ trợ | Hỗ trợ |
+
+Endpoint trả **nhiều loại kết quả** (vd. 200 hoặc 404) thì khai báo kiểu trả về bằng `Results<...>` — compiler kiểm tra, OpenAPI liệt kê đủ các status:
+
+```csharp
+todos.MapGet("/{id:int}", Results<Ok<TodoItem>, NotFound> (int id, TodoStore store) =>
+    store.GetById(id) is { } todo ? TypedResults.Ok(todo) : TypedResults.NotFound());
+```
+
+Khi có nhiều endpoint, gom vào một extension method riêng (vd. `Endpoints/TodoEndpoints.cs` với `app.MapTodoEndpoints()`) để `Program.cs` không phình to — giống vai trò của một controller.
+
+Chọn thế nào: API nhỏ / microservice gọn, cần khởi động nhanh hoặc AOT → **Minimal API**. API lớn, nhiều endpoint, team quen MVC, cần nhiều loại filter → **Controller**. Một app dùng được cả hai cùng lúc.
+
 ---
 
 ## 3. Code & Kịch Bản Thực Hành (Code & Verify)
@@ -444,6 +567,45 @@ Gợi ý: lưu bằng `ConcurrentDictionary<int, TodoItem>`, sinh Id bằng `Int
 
 </details>
 
+### F. Middleware, filter và Minimal API (buổi 22)
+
+Mục tiêu: **mini API quản lý task hoàn chỉnh, có middleware log request**.
+
+**Bước 1 — middleware log request (tự viết).** Tạo `Middlewares/RequestLoggingMiddleware.cs` theo khung ở mục 2.L. Mỗi request log **một dòng** bằng `ILogger`:
+
+```
+HTTP POST /api/todos -> 201 in 12 ms
+```
+
+- Đo thời gian: `var sw = Stopwatch.StartNew();` trước `await _next(context)`, đọc `sw.ElapsedMilliseconds` sau.
+- Status code đọc **sau** `await _next(context)`.
+- Request ném exception cũng phải có log (xem bẫy 4.P).
+- Dùng `->` thay vì `→`: console Windows có thể hiện sai ký tự Unicode thành `â†’`.
+- Thêm extension method `UseRequestLogging()` và gọi trong `Program.cs`.
+- Dọn dẹp: xóa 2 middleware thí nghiệm `[A]` / `[B]` của buổi 19.
+
+**Bước 2 — filter dạng attribute (tự viết).** Tạo `Filters/LogActionArgumentsAttribute.cs` kế thừa `ActionFilterAttribute`, in tên action và tham số đã bind (`context.ActionArguments`). Gắn lên `TodosController`.
+
+**Bước 3 — cùng API bằng Minimal API (tự viết).** Dùng `MapGroup("/api/minimal/todos")`, viết đủ 5 endpoint như bảng ở mục 3.E, dùng chung `TodoStore`. Chưa thêm `AddValidation()`.
+
+**Bước 4 — test.** Gọi đủ các endpoint của cả hai bản (Postman hoặc `AspNetCoreBasics.http`), xem console. Collection Postman có sẵn test: import [postman/AspNetCoreBasics.postman_collection.json](postman/AspNetCoreBasics.postman_collection.json), chạy bằng Collection Runner.
+
+**Đoán trước khi chạy:**
+1. POST hợp lệ vào `/api/todos`: dòng log của middleware và của filter in ra theo thứ tự nào?
+2. POST `{}` (thiếu `title`) vào `/api/todos`: filter của bạn có in gì không?
+3. POST `{}` vào `/api/minimal/todos`: nhận status gì? Thêm `builder.Services.AddValidation();` rồi thử lại thì sao?
+4. Gọi `/api/minimal/todos`: filter `LogActionArguments` có chạy không? Middleware log có chạy không?
+
+<details>
+<summary>Kết quả (mở sau khi tự chạy)</summary>
+
+1. Middleware "trước" → filter `OnActionExecuting` → action → filter `OnActionExecuted` → middleware "sau" (kèm status 201). Filter nằm **bên trong** middleware.
+2. **Không** — `ModelStateInvalidFilter` của `[ApiController]` chạy trước và trả 400 ngay. Middleware vẫn log `-> 400`.
+3. Không có `AddValidation()`: **201** với `title` rỗng — Minimal API không tự validate. Có `AddValidation()`: **400**.
+4. Filter **không** chạy (chỉ dành cho controller); middleware **có** chạy (mọi request). Muốn tương đương filter cho Minimal API thì dùng `.AddEndpointFilter(...)`.
+
+</details>
+
 ---
 
 ## 4. Bẫy thường gặp & Best Practices (Gotchas)
@@ -517,6 +679,26 @@ Gợi ý: lưu bằng `ConcurrentDictionary<int, TodoItem>`, sinh Id bằng `Int
 - **Vấn đề**: trả `200` cho mọi trường hợp, kể cả không tìm thấy (body `null`) hay vừa tạo mới → client phải đoán.
 - **Best Practice**: GET không thấy → `404`; tạo mới → `201` + `Location`; cập nhật / xóa không cần body → `204`.
 
+### M. Nhận service Scoped qua constructor của middleware (buổi 22)
+
+- **Vấn đề**: middleware convention-based chỉ tạo một lần. Nhận `DbContext` (Scoped) ở constructor → Development: `InvalidOperationException: Cannot resolve scoped service ... from root provider`; Production: **không lỗi**, một `DbContext` bị mọi request dùng chung → lỗi luồng, dữ liệu cũ, rò bộ nhớ (đã thử cả hai môi trường).
+- **Best Practice**: service Scoped đặt ở tham số `InvokeAsync(HttpContext context, AppDbContext db)`; hoặc dùng `IMiddleware` đăng ký Scoped.
+
+### N. Đọc status code trước khi gọi `next` (buổi 22)
+
+- **Vấn đề**: log `context.Response.StatusCode` ở đầu middleware luôn ra `200` (giá trị mặc định) — endpoint chưa chạy.
+- **Best Practice**: thông tin của response (status, thời gian xử lý) đọc **sau** `await _next(context)`.
+
+### O. Minimal API không tự validate (buổi 22)
+
+- **Vấn đề**: quen Controller, chuyển sang Minimal API vẫn đặt `[Required]` và nghĩ đã an toàn → POST `{}` vẫn tạo được item với `title` rỗng.
+- **Best Practice**: .NET 10 thêm `builder.Services.AddValidation();`. Phiên bản cũ hơn phải tự validate (hoặc dùng FluentValidation / endpoint filter).
+
+### P. Log status code trong `finally` khi có exception (buổi 22, gặp khi làm bài)
+
+- **Vấn đề**: bọc `await _next(context)` trong `try/finally` rồi log `context.Response.StatusCode` trong `finally` → request ném exception được log `-> 200`, trong khi client nhận **500** (đã thử cả Development lẫn Production). Exception thoát khỏi middleware **trước khi** ai gán status; tầng ngoài (developer exception page / server) mới đổi thành 500.
+- **Best Practice**: tách hai nhánh — chạy xong bình thường thì log status thật; `catch (Exception ex)` thì `LogError(ex, "... -> 500 ...")` rồi `throw;` để tầng ngoài vẫn xử lý exception. Muốn chính tầng này quyết định response lỗi thì dùng `UseExceptionHandler` đặt ngoài cùng.
+
 ---
 
 ## 5. Câu hỏi tự vấn kiểm tra (Self-Check Q&A)
@@ -567,6 +749,24 @@ Gợi ý: lưu bằng `ConcurrentDictionary<int, TodoItem>`, sinh Id bằng `Int
   - `201 Created` qua `CreatedAtAction(...)`: kèm header `Location` trỏ tới URL của resource mới (vd. `/api/Todos/1`) và body là item vừa tạo.
   - Status code là "hợp đồng" với client: 201 nói rõ "đã tạo mới và đây là địa chỉ của nó", 200 chỉ nói "thành công".
 
+**Câu hỏi 9 (buổi 22): Middleware convention-based nhận service ở constructor và ở `InvokeAsync` khác nhau thế nào? Service Scoped nên nhận ở đâu, vì sao?**
+
+- **Trả lời**:
+  - Middleware chỉ được tạo một lần khi khởi động, nên constructor chỉ chạy một lần — service nhận ở đây sống cùng app (hợp với Singleton). `InvokeAsync` chạy mỗi request, DI truyền tham số theo scope của request đó.
+  - Service Scoped phải nhận ở `InvokeAsync`; nhận ở constructor thì Development báo lỗi, Production âm thầm dùng chung một instance cho mọi request.
+
+**Câu hỏi 10 (buổi 22): Khi nào viết middleware, khi nào viết filter?**
+
+- **Trả lời**:
+  - Middleware chạy cho mọi request và chỉ thấy `HttpContext` → việc HTTP chung: log request, bắt exception toàn cục, CORS.
+  - Filter chỉ chạy cho controller nhưng thấy action, tham số đã bind, `ModelState`, kết quả → việc gắn với action: log tham số, kiểm tra quyền theo action, đổi kết quả.
+
+**Câu hỏi 11 (buổi 22): Minimal API khác Controller ở những điểm nào? Khi nào chọn cái nào?**
+
+- **Trả lời**:
+  - Minimal API khai báo bằng lambda trong `Map...`, nhóm bằng `MapGroup`, dùng endpoint filter, **không tự validate** (.NET 10 bật bằng `AddValidation()`), hỗ trợ Native AOT. Controller là class + attribute, có `[ApiController]` tự validate, nhiều loại filter.
+  - API nhỏ / microservice cần gọn, khởi động nhanh → Minimal API; API lớn, nhiều endpoint, cần hệ thống filter → Controller. Dùng chung được trong một app.
+
 ---
 
 ## 6. Các buổi tiếp theo
@@ -574,4 +774,4 @@ Gợi ý: lưu bằng `ConcurrentDictionary<int, TodoItem>`, sinh Id bằng `Int
 - [x] **Buổi 19:** Project Web API, `Program.cs`, middleware pipeline
 - [x] **Buổi 20:** Configuration — `appsettings.json`, `IOptions`, biến môi trường, User Secrets *(mục 2.F–G, 3.C–D)*
 - [x] **Buổi 21:** Controller và Routing — CRUD endpoint với dữ liệu in-memory, test bằng Postman *(mục 2.H–K, 3.E)*
-- [ ] **Buổi 22:** Middleware tự viết, Filters and Attributes, so sánh Controller với Minimal API
+- [x] **Buổi 22:** Middleware tự viết, Filters and Attributes, so sánh Controller với Minimal API *(mục 2.L–O, 3.F, 4.M–P)*
