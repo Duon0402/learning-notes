@@ -16,8 +16,8 @@ Ký hiệu: 🧑 = bạn làm · 🤖 = Claude làm.
 - Xác định buổi kế tiếp trong [tech-checklist.md](tech-checklist.md); chuyển dấu `⏳ đang học` và dòng **Đang học** ở phần Tiến độ sang buổi đó.
 - Buổi đầu của một mục mới: tạo thư mục `src/NN_TenMuc/` (xem phần C) — 🧑 gõ lệnh tạo project, 🤖 hướng dẫn.
 
-### 2. Viết README trước — 🤖
-Cập nhật README của mục **trước khi** thực hành, chèn vào đúng các phần có sẵn, đánh dấu `(buổi N)`:
+### 2. Viết README nháp trước — 🤖
+**Trước khi** thực hành, viết nội dung buổi vào file nháp riêng `src/NN_TenMuc/drafts/buoi-N.md` — dễ theo dõi từng buổi, không làm README chính dài dần khi đang học. File nháp theo đúng 6 phần của README, mỗi phần ghi rõ sẽ gộp vào đâu (vd. `## 2. Bản chất (→ README mục 2.L–O)`). README chính chỉ ghi trạng thái và link tới file nháp.
 
 | Phần | Nội dung buổi mới |
 |---|---|
@@ -59,7 +59,7 @@ Quy tắc khi viết:
 
 ## B. Khi xong một mục (nhiều buổi)
 
-1. 🤖 Hoàn thiện README: bỏ dòng "Trạng thái: đang học", rà lại toàn bộ cho liền mạch.
+1. 🤖 Gộp các file `drafts/buoi-N.md` vào README chính theo vị trí ghi trong từng phần, xóa thư mục `drafts/` (lịch sử git vẫn giữ). Bỏ dòng "Trạng thái: đang học", rà lại toàn bộ cho liền mạch.
 2. 🤖 Tạo bộ thẻ Anki `anki/cards/NN-<ten>.toml` theo [anki/README.md](../anki/README.md):
    - Theory chỉ cho kiến thức **core** phải tự giải thích được; chi tiết / bẫy → Quiz; so sánh / vì sao → Q&A.
    - Khai báo mục trong `anki/build_deck.py`, chạy build + test, 0 WARN.
