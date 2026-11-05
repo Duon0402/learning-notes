@@ -1,10 +1,10 @@
 # Quy trình học chuẩn
 
-Áp dụng cho mọi buổi trong kế hoạch **TECH** (file `Ke-Hoach-TOEIC-2026-2027.xlsx`, sheet TECH), học cùng Claude.
+Áp dụng cho mọi buổi trong kế hoạch **TECH**, học cùng Claude. Danh sách buổi và tiến độ theo dõi tại [tech-checklist.md](tech-checklist.md) — đây là nguồn chính (sheet TECH trong file Excel kế hoạch TOEIC không cập nhật nữa).
 
-- **Thứ tự:** theo STT trong sheet TECH (đã xếp theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)). Thiếu thời gian thì làm mức **Bắt buộc** trước.
+- **Thứ tự:** theo STT trong checklist (đã xếp theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)). Thiếu thời gian thì làm mức **Bắt buộc** trước.
 - **Thời điểm:** chỉ học Tech sau khi đã xong phần tiếng Anh trong ngày.
-- **Một buổi xong** khi tạo ra đúng cột **KẾT QUẢ CẦN CÓ** của buổi đó.
+- **Một buổi xong** khi tạo ra đúng dòng **Kết quả** của buổi đó trong checklist.
 
 Ký hiệu: 🧑 = bạn làm · 🤖 = Claude làm.
 
@@ -13,7 +13,7 @@ Ký hiệu: 🧑 = bạn làm · 🤖 = Claude làm.
 ## A. Vòng lặp mỗi buổi
 
 ### 1. Mở buổi — 🤖
-- Xác định buổi kế tiếp trong sheet TECH; chuyển ghi chú `Đang học (cập nhật dd/mm)` sang buổi đó.
+- Xác định buổi kế tiếp trong [tech-checklist.md](tech-checklist.md); chuyển dấu `⏳ đang học` và dòng **Đang học** ở phần Tiến độ sang buổi đó.
 - Buổi đầu của một mục mới: tạo thư mục `src/NN_TenMuc/` (xem phần C) — 🧑 gõ lệnh tạo project, 🤖 hướng dẫn.
 
 ### 2. Viết README trước — 🤖
@@ -51,7 +51,7 @@ Quy tắc khi viết:
 - 🤖 nhận xét: đúng / thiếu / hiểu nhầm ở đâu.
 
 ### 7. Chốt buổi — 🤖
-- Đối chiếu cột KẾT QUẢ CẦN CÓ → đạt thì tick `x` cột ✔ Xong trong sheet TECH.
+- Đối chiếu dòng **Kết quả** của buổi → đạt thì tick `[x]` trong [tech-checklist.md](tech-checklist.md), thêm link tới thư mục mục, cập nhật bảng Tiến độ.
 - Tick checklist (phần 6) trong README.
 - 🧑 yêu cầu commit → 🤖 commit một commit cho buổi đó: `feat: <mục> buổi N - <chủ đề>`.
 
