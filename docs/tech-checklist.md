@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 20 | 108 |
-| 🔴 Bắt buộc | 13 | 65 |
+| Tất cả | 21 | 108 |
+| 🔴 Bắt buộc | 14 | 65 |
 | ⭐ Trọng tâm | 0 | 35 |
 
-**Đang học:** #21 — Controller và Routing: viết CRUD endpoint với dữ liệu in-memory
+**Đang học:** #22 — Middleware tự viết, Filters and Attributes, so sánh Minimal API với Controller
 
 ## Learn the Basics of C#
 
@@ -70,9 +70,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Project chạy được, giải thích được từng dòng trong Program.cs
 - [x] **#20** Configuration: appsettings.json, IOptions, biến môi trường, User Secrets · 🔴 Bắt buộc · 60′ → [08_AspNetCore_Basics](../src/08_AspNetCore_Basics/)
   - Kết quả: Đọc được config từ 3 nguồn khác nhau
-- [ ] **#21** Controller và Routing: viết CRUD endpoint với dữ liệu in-memory · 🔴 Bắt buộc · 90′ → [08_AspNetCore_Basics](../src/08_AspNetCore_Basics/) ⏳ **đang học**
+- [x] **#21** Controller và Routing: viết CRUD endpoint với dữ liệu in-memory · 🔴 Bắt buộc · 90′ → [08_AspNetCore_Basics](../src/08_AspNetCore_Basics/)
   - Kết quả: 4 endpoint CRUD test được bằng Postman
-- [ ] **#22** Middleware tự viết, Filters and Attributes, so sánh Minimal API với Controller · 🔴 Bắt buộc · 150′ → [08_AspNetCore_Basics](../src/08_AspNetCore_Basics/)
+- [ ] **#22** Middleware tự viết, Filters and Attributes, so sánh Minimal API với Controller · 🔴 Bắt buộc · 150′ → [08_AspNetCore_Basics](../src/08_AspNetCore_Basics/) ⏳ **đang học**
   - Kết quả: Mini API quản lý task hoàn chỉnh, có middleware log request
 
 ## Object Relational Mapping (EF Core)
