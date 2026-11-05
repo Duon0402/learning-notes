@@ -1,3 +1,5 @@
+using AspNetCoreBasics.Endpoints;
+using AspNetCoreBasics.Middlewares;
 using AspNetCoreBasics.Services;
 using Microsoft.Extensions.Options;
 using System.ComponentModel.DataAnnotations;
@@ -19,19 +21,7 @@ builder.Services.AddControllers();   // đăng ký service của MVC (model bind
 
 var app = builder.Build();
 
-app.Use(async (context, next) =>
-{
-    Console.WriteLine($"[A] -> {context.Request.Path}");
-    await next(); // chuyển request cho middleware kế tiếp
-    Console.WriteLine("[A] <-");
-});
-
-app.Use(async (context, next) =>
-{
-    Console.WriteLine("[B] ->");
-    await next();
-    Console.WriteLine("[B] <-");
-});
+app.UseRequestLogging();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -77,6 +67,8 @@ app.MapGet("/options", (
     });
 
 app.MapControllers();                // quét các controller, đăng ký mỗi action thành một endpoint
+
+app.MapTodoEndpoints();              // cùng API Todo viết bằng Minimal API: /api/minimal/todos
 
 app.Run();
 

@@ -1,4 +1,5 @@
-﻿using AspNetCoreBasics.Models;
+﻿using AspNetCoreBasics.Filters;
+using AspNetCoreBasics.Models;
 using AspNetCoreBasics.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -6,6 +7,7 @@ namespace AspNetCoreBasics.Controllers
 {
     [ApiController]                      // bật các hành vi dành cho API (bảng dưới)
     [Route("api/[controller]")]
+    [LogActionArguments]
     public class TodosController : ControllerBase
     {
         private readonly TodoStore _store;
