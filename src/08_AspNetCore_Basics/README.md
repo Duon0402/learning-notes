@@ -2,7 +2,7 @@
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → ASP.NET Core Basics · Kế hoạch TECH: buổi #19–22
 
-> **Trạng thái:** đang học. Đã xong buổi 19 (project Web API, `Program.cs`, pipeline) và buổi 20 (Configuration). Buổi 21–22 bổ sung dần — xem [6. Các buổi tiếp theo](#6-các-buổi-tiếp-theo).
+> **Trạng thái:** đang học. Đã xong buổi 19 (project Web API, `Program.cs`, pipeline), buổi 20 (Configuration) và buổi 21 (Controller và Routing). Buổi 22 bổ sung sau — xem [6. Các buổi tiếp theo](#6-các-buổi-tiếp-theo).
 
 ---
 
@@ -13,6 +13,7 @@
   - Phân biệt 3 loại lệnh trong `Program.cs`: đăng ký **service**, thêm **middleware**, khai báo **endpoint** — và loại nào phụ thuộc thứ tự.
   - Nắm mô hình **middleware pipeline**: request đi vào theo thứ tự đăng ký, response đi ra theo chiều ngược lại.
   - *(Buổi 20)* Đọc cấu hình từ nhiều nguồn, hiểu nguồn nào ghi đè nguồn nào, và đọc config thành class có kiểu bằng **Options pattern** (`IOptions<T>`).
+  - *(Buổi 21)* Viết REST API bằng **Controller**: attribute routing, lấy dữ liệu từ route / query / body (model binding), trả đúng status code; hiểu vì sao dữ liệu in-memory phải nằm trong service Singleton.
 
 - **Vị trí trong lộ trình**:
   - Chặng **ASP.NET Core Basics** của roadmap: nền cho mọi chặng sau (DI, Caching, Logging, Testing...).
@@ -174,6 +175,81 @@ builder.Services.AddOptions<GreetingOptions>()
     .ValidateOnStart();          // kiểm tra lúc khởi động, không đợi lần dùng đầu tiên
 ```
 
+### H. Controller-based API (buổi 21)
+
+Hai nửa trong `Program.cs`:
+
+```csharp
+builder.Services.AddControllers();   // đăng ký service của MVC (model binding, validation, JSON...)
+app.MapControllers();                // quét các controller, đăng ký mỗi action thành một endpoint
+```
+
+Thiếu `AddControllers()` mà gọi `MapControllers()` → `InvalidOperationException: Unable to find the required services...` ngay lúc khởi động (đã thử).
+
+Cấu trúc một controller:
+
+```csharp
+[ApiController]                      // bật các hành vi dành cho API (bảng dưới)
+[Route("api/[controller]")]          // [controller] = tên class bỏ hậu tố "Controller" → api/Todos
+public class TodosController : ControllerBase   // ControllerBase: không có View (dùng cho API)
+{
+    [HttpGet("{id:int}")]            // GET api/todos/5
+    public ActionResult<TodoItem> GetById(int id) { ... }
+}
+```
+
+**`[ApiController]` làm gì** (đã thử khi bỏ attribute này):
+
+| Hành vi | Có `[ApiController]` | Không có |
+|---|---|---|
+| Tham số kiểu class (vd. `TodoItem item`) | Tự lấy từ **JSON body** | Lấy từ query / form → **JSON body bị bỏ qua**, object rỗng |
+| Dữ liệu không hợp lệ (`[Required]` thiếu) | Tự trả **400** kèm danh sách lỗi, action không chạy | Action vẫn chạy, phải tự kiểm tra `ModelState.IsValid` |
+| Route | Bắt buộc attribute routing | Có thể dùng conventional routing |
+| Lỗi 4xx (`NotFound()`...) | Body dạng **ProblemDetails** (`type`, `title`, `status`, `traceId`) | Body rỗng |
+
+**Controller được tạo mới cho mỗi request.** Field trong controller (vd. `private List<TodoItem> _items = new()`) mất sạch sau mỗi request → dữ liệu in-memory phải nằm trong một service đăng ký **Singleton** rồi inject qua constructor.
+
+### I. Attribute routing (buổi 21)
+
+| Viết | Ý nghĩa |
+|---|---|
+| `[Route("api/[controller]")]` trên class | Tiền tố chung cho mọi action |
+| `[HttpGet]` | `GET api/todos` |
+| `[HttpGet("{id}")]` | `GET api/todos/5` — `{id}` gắn vào tham số cùng tên |
+| `[HttpGet("{id:int}")]` | Như trên, **chỉ khớp khi `id` là số nguyên** (route constraint) |
+| `[HttpGet("search")]` + tham số `string q` | `GET api/todos/search?q=abc` — tham số không có trong route → lấy từ query string |
+
+- So khớp URL **không phân biệt hoa thường**: `/API/TODOS/1` vẫn khớp.
+- Constraint khác: `{id:guid}`, `{id:min(1)}`, `{name:alpha}`, `{slug:length(3,50)}`...
+- Có constraint vs không (đã thử với `/api/todos/abc`):
+  - `{id:int}` → **404**: không route nào khớp, action không được gọi.
+  - `{id}` → route khớp, nhưng `"abc"` không chuyển được sang `int` → **400** `"The value 'abc' is not valid."`
+
+### J. Model binding — lấy dữ liệu từ đâu (buổi 21)
+
+| Nguồn | Attribute | `[ApiController]` tự suy ra khi |
+|---|---|---|
+| Route | `[FromRoute]` | Tên tham số có trong route template |
+| Query string | `[FromQuery]` | Kiểu đơn giản (`int`, `string`...) không có trong route |
+| Body (JSON) | `[FromBody]` | Kiểu phức tạp (class) |
+| Header | `[FromHeader]` | Không bao giờ tự suy — phải ghi rõ |
+
+Mỗi request chỉ có **một** body → chỉ một tham số `[FromBody]` cho mỗi action.
+
+### K. Kiểu trả về và status code (buổi 21)
+
+| Helper trong `ControllerBase` | Status | Dùng khi |
+|---|---|---|
+| `Ok(data)` (hoặc `return data;`) | 200 | Đọc thành công |
+| `CreatedAtAction(nameof(GetById), new { id = item.Id }, item)` | 201 + header `Location: .../api/Todos/1` | Tạo mới — client biết ngay URL của resource vừa tạo |
+| `NoContent()` | 204 | Cập nhật / xóa thành công, không cần trả body |
+| `BadRequest(...)` | 400 | Dữ liệu sai (thường `[ApiController]` đã tự làm) |
+| `NotFound()` | 404 | Không có resource với id đó |
+
+Kiểu khai báo của action:
+- **`ActionResult<TodoItem>`**: trả được cả `TodoItem` lẫn `NotFound()` — OpenAPI biết kiểu dữ liệu trả về. Nên dùng.
+- `IActionResult`: trả được mọi thứ nhưng mất thông tin kiểu.
+
 ---
 
 ## 3. Code & Kịch Bản Thực Hành (Code & Verify)
@@ -306,6 +382,68 @@ Trước khi sửa: cả ba đều là `5`. Sau khi sửa thành `7`: `Options =
 
 **Bước 7 — validate.** Đổi sang `AddOptions<GreetingOptions>().Bind(...).ValidateDataAnnotations().ValidateOnStart()`, thêm `[Range(1, 100)]` cho `MaxItems` (`using System.ComponentModel.DataAnnotations;`), đặt `MaxItems` thành `0` rồi chạy app — app có khởi động được không?
 
+### E. CRUD API bằng Controller (buổi 21)
+
+Mục tiêu: **4 nhóm endpoint CRUD** cho danh sách việc cần làm, dữ liệu lưu trong bộ nhớ, test bằng Postman.
+
+**Bước 1 — model.** Tạo `Models/TodoItem.cs`:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+namespace AspNetCoreBasics.Models;
+
+public class TodoItem
+{
+    public int Id { get; set; }
+
+    [Required, MaxLength(200)]
+    public string Title { get; set; } = string.Empty;
+
+    public bool IsDone { get; set; }
+}
+```
+
+**Bước 2 — nơi lưu dữ liệu (tự viết).** Tạo `Services/TodoStore.cs` với các method:
+
+```csharp
+IEnumerable<TodoItem> GetAll();
+TodoItem? GetById(int id);
+TodoItem Add(TodoItem item);          // gán Id mới rồi lưu
+bool Update(int id, TodoItem item);   // false nếu không có id
+bool Delete(int id);                  // false nếu không có id
+```
+
+Gợi ý: lưu bằng `ConcurrentDictionary<int, TodoItem>`, sinh Id bằng `Interlocked.Increment(ref _nextId)` (an toàn khi nhiều request cùng lúc — xem bẫy 4.J). Đăng ký trong `Program.cs`: `builder.Services.AddSingleton<TodoStore>();`
+
+**Bước 3 — controller (tự viết).** `AddControllers()` + `MapControllers()` trong `Program.cs`, rồi tạo `Controllers/TodosController.cs` nhận `TodoStore` qua constructor, đủ các endpoint:
+
+| Method | Route | Body | Kết quả |
+|---|---|---|---|
+| GET | `/api/todos` | — | 200 + danh sách |
+| GET | `/api/todos/{id:int}` | — | 200 + item · 404 nếu không có |
+| POST | `/api/todos` | `{ "title": "..." }` | 201 + header `Location` · 400 nếu thiếu `title` |
+| PUT | `/api/todos/{id:int}` | `{ "title": "...", "isDone": true }` | 204 · 404 nếu không có |
+| DELETE | `/api/todos/{id:int}` | — | 204 · 404 nếu không có |
+
+**Bước 4 — test bằng Postman** (hoặc file `AspNetCoreBasics.http` ngay trong IDE): chạy hết bảng trên, kiểm tra **status code** chứ không chỉ body. Với POST, xem tab Headers để thấy `Location`.
+
+**Đoán trước khi chạy:**
+1. Thử chuyển dữ liệu từ `TodoStore` vào một field `List<TodoItem>` ngay trong controller. POST một item rồi GET danh sách — thấy gì?
+2. `GET /api/todos/abc` trả gì? Bỏ `:int` khỏi route rồi gọi lại — có khác không?
+3. POST body `{ "isDone": true }` (không có `title`) — action `Create` có chạy không?
+4. Tạm xóa `[ApiController]` rồi POST `{ "title": "abc" }` — item được tạo có `title` là gì?
+
+<details>
+<summary>Kết quả (mở sau khi tự chạy)</summary>
+
+1. Danh sách **rỗng** — controller được tạo mới mỗi request, field cũng mất theo. Đó là lý do cần `TodoStore` Singleton.
+2. Có `:int`: **404** (body rỗng) — không route nào khớp. Không có `:int`: **400** kèm `"The value 'abc' is not valid."` — route khớp nhưng chuyển kiểu thất bại.
+3. Không chạy — `[ApiController]` tự trả **400** với `"errors": { "Title": ["The Title field is required."] }`.
+4. `title` **rỗng** — không có `[ApiController]` thì tham số class không lấy từ JSON body; `ModelState.IsValid` là `false` nhưng action vẫn chạy và trả 200. Thêm `[FromBody]` thì nhận được body nhưng vẫn phải tự kiểm tra `ModelState`.
+
+</details>
+
 ---
 
 ## 4. Bẫy thường gặp & Best Practices (Gotchas)
@@ -355,6 +493,30 @@ Trước khi sửa: cả ba đều là `5`. Sau khi sửa thành `7`: `Options =
 - **Vấn đề**: sửa config khi đang chạy, `IOptions<T>` vẫn trả giá trị cũ cho tới khi restart.
 - **Best Practice**: cần giá trị mới thì dùng `IOptionsSnapshot<T>` (theo request) hoặc `IOptionsMonitor<T>` (trong Singleton).
 
+### I. Lưu dữ liệu trong field của controller (buổi 21)
+
+- **Vấn đề**: `private List<TodoItem> _items = new();` trong controller → POST xong, GET lại thấy rỗng. Controller sống đúng một request.
+  - Biến thể đã gặp khi làm bài: đăng ký `AddSingleton<TodoStore>()` nhưng trong constructor controller lại viết `_store = new TodoStore();` → mỗi request vẫn có một store mới, dòng đăng ký Singleton vô tác dụng (đã chạy: POST trả item, GET ngay sau trả `[]`).
+- **Best Practice**: dữ liệu dùng chung giữa các request nằm trong service Singleton (lab) hoặc database (thật), **nhận qua tham số constructor** để DI truyền vào — không tự `new`.
+
+### J. `List<T>` trong service Singleton khi nhiều request cùng lúc (buổi 21)
+
+- **Vấn đề**: Singleton được mọi request dùng chung, các request chạy song song trên nhiều thread. `List<T>` / `Dictionary` không thread-safe → thêm cùng lúc có thể mất dữ liệu, trùng Id, hoặc ném exception khi vừa duyệt vừa thêm. `_nextId++` cũng không an toàn.
+- **Best Practice**: dùng `ConcurrentDictionary`, `Interlocked.Increment`, hoặc bọc bằng `lock`.
+- **Kiểm tra rồi mới ghi** ở 2 bước tách rời cũng là lỗi cùng loại, dù đã dùng `ConcurrentDictionary`:
+  - Trong store: `TryGetValue(id, ...)` rồi `_todos[id] = item` → nếu request khác xóa item ở giữa, phép gán **thêm lại** item vừa bị xóa. Dùng `TryUpdate(id, item, existing)`: chỉ ghi khi giá trị hiện tại vẫn là `existing`.
+  - Trong controller: gọi `GetById` để kiểm tra rồi mới `Update` / `Delete` → thừa một bước và vẫn có khe hở. Dùng luôn `bool` mà `Update` / `Delete` trả về để quyết định `204` hay `404`.
+
+### K. Quên `[ApiController]` (buổi 21)
+
+- **Vấn đề**: JSON body bị bỏ qua (object rỗng), dữ liệu sai vẫn vào action, trả 200 — không có lỗi nào báo hiệu.
+- **Best Practice**: mọi API controller đều có `[ApiController]` (hoặc đặt một lần cho cả assembly: `[assembly: ApiController]`).
+
+### L. Trả sai status code (buổi 21)
+
+- **Vấn đề**: trả `200` cho mọi trường hợp, kể cả không tìm thấy (body `null`) hay vừa tạo mới → client phải đoán.
+- **Best Practice**: GET không thấy → `404`; tạo mới → `201` + `Location`; cập nhật / xóa không cần body → `204`.
+
 ---
 
 ## 5. Câu hỏi tự vấn kiểm tra (Self-Check Q&A)
@@ -388,11 +550,28 @@ Trước khi sửa: cả ba đều là `5`. Sau khi sửa thành `7`: `Options =
   - `IOptionsSnapshot<T>`: Scoped, đọc lại ở mỗi request; không inject được vào service Singleton.
   - `IOptionsMonitor<T>`: Singleton, `CurrentValue` luôn là giá trị mới nhất, có `OnChange` để phản ứng khi config đổi.
 
+**Câu hỏi 6 (buổi 21): Vì sao không lưu danh sách todo trong một field của controller?**
+
+- **Trả lời**:
+  - Controller được tạo mới cho mỗi request rồi bỏ đi, field mất theo. Dữ liệu dùng chung phải nằm trong service Singleton (hoặc database) và được inject vào.
+  - Vì Singleton bị nhiều request dùng cùng lúc, cấu trúc lưu trữ phải thread-safe.
+
+**Câu hỏi 7 (buổi 21): `[ApiController]` mang lại những gì?**
+
+- **Trả lời**:
+  - Tự lấy tham số kiểu class từ JSON body, tự trả 400 khi dữ liệu không hợp lệ (action không chạy), bắt buộc attribute routing, và trả lỗi 4xx dạng ProblemDetails.
+
+**Câu hỏi 8 (buổi 21): POST tạo mới nên trả gì? Vì sao không chỉ trả `Ok(item)`?**
+
+- **Trả lời**:
+  - `201 Created` qua `CreatedAtAction(...)`: kèm header `Location` trỏ tới URL của resource mới (vd. `/api/Todos/1`) và body là item vừa tạo.
+  - Status code là "hợp đồng" với client: 201 nói rõ "đã tạo mới và đây là địa chỉ của nó", 200 chỉ nói "thành công".
+
 ---
 
 ## 6. Các buổi tiếp theo
 
 - [x] **Buổi 19:** Project Web API, `Program.cs`, middleware pipeline
 - [x] **Buổi 20:** Configuration — `appsettings.json`, `IOptions`, biến môi trường, User Secrets *(mục 2.F–G, 3.C–D)*
-- [ ] **Buổi 21:** Controller và Routing — CRUD endpoint với dữ liệu in-memory, test bằng Postman
+- [x] **Buổi 21:** Controller và Routing — CRUD endpoint với dữ liệu in-memory, test bằng Postman *(mục 2.H–K, 3.E)*
 - [ ] **Buổi 22:** Middleware tự viết, Filters and Attributes, so sánh Controller với Minimal API
