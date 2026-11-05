@@ -1,5 +1,6 @@
-using System.ComponentModel.DataAnnotations;
+using AspNetCoreBasics.Services;
 using Microsoft.Extensions.Options;
+using System.ComponentModel.DataAnnotations;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,6 +12,10 @@ builder.Services.AddOptions<GreetingOptions>()
     .Bind(builder.Configuration.GetSection(GreetingOptions.SectionName))
     .ValidateDataAnnotations()   // dùng [Required], [Range(1, 100)]... đặt trên property
     .ValidateOnStart();          // kiểm tra lúc khởi động, không đợi lần dùng đầu tiên
+
+builder.Services.AddSingleton<TodoStore>();
+
+builder.Services.AddControllers();   // đăng ký service của MVC (model binding, validation, JSON...)
 
 var app = builder.Build();
 
@@ -43,7 +48,7 @@ var summaries = new[]
 
 app.MapGet("/weatherforecast", () =>
 {
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
+    var forecast = Enumerable.Range(1, 5).Select(index =>
         new WeatherForecast
         (
             DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
@@ -70,6 +75,8 @@ app.MapGet("/options", (
         Snapshot = snapshot.Value.MaxItems,
         Monitor = monitor.CurrentValue.MaxItems
     });
+
+app.MapControllers();                // quét các controller, đăng ký mỗi action thành một endpoint
 
 app.Run();
 
