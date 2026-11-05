@@ -40,6 +40,7 @@ SECTIONS = {
     "05-database": "05. Database Fundamentals",
     "06-efcore-basics": "06. EF Core Basics",
     "07-efcore-advanced": "07. EF Core Advanced",
+    "08-aspnetcore-basics": "08. ASP.NET Core Basics",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -51,6 +52,7 @@ TARGETS = {
     "05-database": (45, 55),
     "06-efcore-basics": (25, 35),
     "07-efcore-advanced": (25, 35),
+    "08-aspnetcore-basics": (35, 45),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -79,6 +81,10 @@ EXPECTED_TOPICS = {
     ],
     "07-efcore-advanced": [
         "change-tracker", "no-tracking", "eager-loading", "explicit-lazy-loading", "n-plus-one", "split-query", "projection",
+    ],
+    "08-aspnetcore-basics": [
+        "program-pipeline", "middleware-order", "configuration", "options-pattern", "controllers", "routing-binding",
+        "action-results", "custom-middleware", "filters", "minimal-api",
     ],
 }
 

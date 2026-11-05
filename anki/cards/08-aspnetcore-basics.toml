@@ -1,0 +1,541 @@
+# 08. ASP.NET Core Basics — roadmap.sh/aspnet-core: ASP.NET Core Basics
+# (Program.cs & pipeline, Configuration & Options, Controller & Routing, Middleware, Filters, Minimal API)
+# Phiên bản tham chiếu: .NET 10
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Hai giai đoạn của `Program.cs`"
+explain = """
+`var app = builder.Build();` chia file làm hai giai đoạn:
+1. **builder:** đăng ký service vào DI container (`builder.Services.Add...`), đọc config, cấu hình logging — "app cần những gì"
+2. **`Build()`:** tạo DI container từ các service đã đăng ký rồi **khóa** danh sách lại
+3. **app:** thêm middleware (`Use...`), khai báo endpoint (`Map...`) — "mỗi request đi qua đâu"
+4. **`app.Run()`:** khởi động Kestrel và chặn tại đó cho tới khi app tắt
+
+`CreateBuilder(args)` âm thầm chuẩn bị sẵn: Configuration, Environment (`ASPNETCORE_ENVIRONMENT`, mặc định `Production`), Logging, Kestrel.
+"""
+level = "core"
+topics = ["program-pipeline"]
+
+[[theory]]
+term = "Middleware pipeline"
+explain = """
+Chuỗi middleware xử lý request theo **đúng thứ tự `Use...`**, response đi ra theo **chiều ngược lại**.
+- Mỗi middleware làm việc trước → `await next()` chuyển cho middleware kế tiếp → làm việc sau khi response quay về
+- Không gọi `next()` → **short-circuit**: các middleware sau và endpoint không chạy
+- `WebApplication` tự thêm `UseRouting` ở **đầu** (chọn endpoint khớp URL) và `UseEndpoints` ở **cuối** (chạy endpoint) → endpoint luôn chạy ở cuối pipeline
+"""
+level = "core"
+topics = ["middleware-order"]
+
+[[theory]]
+term = "Configuration trong ASP.NET Core"
+explain = """
+Mọi nguồn được làm phẳng thành cặp **key → value (chuỗi)**, cấp lồng nhau nối bằng `:` (vd. `Greeting:Message`).
+
+Nguồn mặc định, **nguồn sau ghi đè nguồn trước theo từng key**:
+1. `appsettings.json`
+2. `appsettings.{Environment}.json`
+3. User Secrets (chỉ Development)
+4. Biến môi trường (`Greeting__Message` — `__` thay cho `:`)
+5. Tham số dòng lệnh (`args`)
+
+File JSON nạp với `reloadOnChange: true` → sửa file khi app đang chạy, `IConfiguration` nhận giá trị mới.
+"""
+level = "core"
+topics = ["configuration"]
+
+[[theory]]
+term = "Options pattern"
+explain = """
+Gom một section config thành class có kiểu, inject vào nơi cần dùng thay vì rải chuỗi key khắp code:
+
+```
+builder.Services.AddOptions<GreetingOptions>()
+    .Bind(builder.Configuration.GetSection("Greeting"))
+    .ValidateDataAnnotations()   // [Required], [Range]... trên property
+    .ValidateOnStart();          // sai config → app dừng ngay lúc khởi động
+```
+
+Đọc qua `IOptions<T>`, `IOptionsSnapshot<T>` hoặc `IOptionsMonitor<T>`.
+"""
+level = "core"
+topics = ["options-pattern"]
+
+[[theory]]
+term = "`[ApiController]`"
+explain = """
+Attribute bật các hành vi dành cho Web API:
+- Tham số kiểu class tự lấy từ **JSON body**
+- Dữ liệu không hợp lệ (`[Required]` thiếu...) → tự trả **400** kèm danh sách lỗi, action không chạy (nhờ `ModelStateInvalidFilter`)
+- Bắt buộc **attribute routing**
+- Lỗi 4xx (`NotFound()`...) trả body dạng **ProblemDetails**
+"""
+level = "core"
+topics = ["controllers"]
+
+[[theory]]
+term = "Model binding"
+explain = """
+Lấy dữ liệu request gán vào tham số của action. Với `[ApiController]`, nguồn được suy ra:
+- **Route** (`[FromRoute]`): tên tham số có trong route template, vd. `{id:int}`
+- **Query string** (`[FromQuery]`): kiểu đơn giản không có trong route
+- **Body** (`[FromBody]`): kiểu phức tạp (class) — mỗi action chỉ một tham số body
+- **Header** (`[FromHeader]`): không bao giờ tự suy, phải ghi rõ
+
+Kết quả bind và validate nằm trong `ModelState`.
+"""
+level = "core"
+topics = ["routing-binding"]
+
+[[theory]]
+term = "Middleware dạng class (convention-based)"
+explain = """
+- Constructor nhận `RequestDelegate next` (+ service **Singleton** như `ILogger<T>`)
+- Method `InvokeAsync(HttpContext context, ...)`: service **Scoped** nhận qua tham số ở đây, DI truyền vào mỗi request
+- Đăng ký: `app.UseMiddleware<T>()`, thường bọc trong extension method `app.UseX()` (static class)
+
+Middleware chỉ được **tạo một lần** khi dựng pipeline rồi dùng cho mọi request.
+"""
+level = "core"
+topics = ["custom-middleware"]
+
+[[theory]]
+term = "Filter pipeline của MVC"
+explain = """
+Filter chỉ chạy cho request vào **controller**, sau khi đã chọn được action:
+1. **Authorization filter:** kiểm tra quyền
+2. **Resource filter:** trước model binding (vd. cache)
+3. *(model binding + validation)*
+4. **Action filter:** trước / sau action, thấy tham số đã bind và `ModelState`
+5. **Exception filter:** exception ném ra từ action / filter
+6. **Result filter:** trước / sau khi ghi kết quả
+
+Gắn ở action, controller (attribute) hoặc global (`AddControllers(o => o.Filters.Add<T>())`).
+"""
+level = "core"
+topics = ["filters"]
+
+[[theory]]
+term = "Minimal API"
+explain = """
+Khai báo endpoint bằng lambda trong `app.MapGet / MapPost...`, không cần controller:
+- Tham số tự suy: class → body, service đã đăng ký → DI, còn lại → route / query
+- `MapGroup("/prefix")` gom các endpoint chung tiền tố
+- Trả kết quả bằng `TypedResults.Ok()`, `TypedResults.Created()`...; nhiều loại kết quả thì khai báo `Results<Ok<T>, NotFound>`
+- "Filter" là endpoint filter: `.AddEndpointFilter(...)`
+- Nhẹ, khởi động nhanh, hỗ trợ Native AOT
+"""
+level = "core"
+topics = ["minimal-api"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Vì sao thứ tự `app.Use...` quan trọng, còn thứ tự `app.Map...` và `builder.Services.Add...` thì gần như không?"
+a = """
+- `Use...` thêm middleware vào **dây chuyền** — request chạy qua theo đúng thứ tự viết
+- `Map...` chỉ đăng ký endpoint vào **danh sách**, chọn theo route khớp URL; endpoint luôn chạy ở cuối pipeline (`UseEndpoints` tự thêm ở cuối)
+- `Add...` đăng ký service vào **danh sách** để DI tra cứu (ngoại lệ: đăng ký trùng kiểu thì cái sau cùng thắng)
+"""
+level = "core"
+topics = ["middleware-order"]
+
+[[qa]]
+q = "`IOptions<T>`, `IOptionsSnapshot<T>`, `IOptionsMonitor<T>` khác nhau thế nào?"
+a = """
+- `IOptions<T>`: Singleton, đọc một lần, **không** nhận thay đổi khi file config đổi — phổ biến nhất
+- `IOptionsSnapshot<T>`: Scoped, đọc lại ở **mỗi request**; không inject được vào service Singleton
+- `IOptionsMonitor<T>`: Singleton, `CurrentValue` luôn mới, có `OnChange(...)` — dùng trong Singleton / background service
+"""
+level = "core"
+topics = ["options-pattern"]
+
+[[qa]]
+q = "Vì sao nên dùng Options pattern kèm `ValidateOnStart()` thay vì đọc thẳng `config[\"Greeting:Message\"]`?"
+a = """
+- Đọc thẳng: key gõ sai / thiếu trả `null` hoặc `0`, **không exception** — lỗi chỉ lộ ra khi logic chạy sai
+- Options pattern: một class có kiểu, key chỉ khai báo một chỗ
+- `ValidateDataAnnotations()` + `ValidateOnStart()`: config thiếu / sai → app **dừng ngay lúc khởi động** thay vì chạy với giá trị rỗng
+"""
+level = "core"
+topics = ["options-pattern", "configuration"]
+
+[[qa]]
+q = "Vì sao không lưu dữ liệu in-memory trong field của controller? Lưu ở đâu thì đúng?"
+a = """
+- Controller được **tạo mới cho mỗi request** rồi bỏ đi → field mất theo, POST xong GET lại thấy rỗng
+- Đúng: lưu trong service đăng ký **Singleton** (hoặc database), nhận qua **constructor** để DI truyền vào — không tự `new`
+- Singleton bị nhiều request dùng song song → cấu trúc lưu trữ phải thread-safe (`ConcurrentDictionary`, `Interlocked.Increment`)
+"""
+level = "core"
+topics = ["controllers"]
+
+[[qa]]
+q = "POST tạo mới nên trả gì? Vì sao không chỉ trả `Ok(item)`?"
+a = """
+- `201 Created` qua `CreatedAtAction(nameof(GetById), new { id = item.Id }, item)`: header `Location` trỏ tới URL resource mới, body là item vừa tạo
+- Status code là "hợp đồng" với client: 201 nói rõ "đã tạo mới và đây là địa chỉ của nó"; 200 chỉ nói "thành công", client phải tự đoán URL
+"""
+level = "core"
+topics = ["action-results"]
+
+[[qa]]
+q = "`ActionResult<T>` và `IActionResult` khác nhau thế nào khi khai báo kiểu trả về của action?"
+a = """
+- `ActionResult<T>`: trả được cả `T` (tự thành 200) lẫn `NotFound()`, `BadRequest()`... — OpenAPI biết kiểu dữ liệu trả về. Nên dùng
+- `IActionResult`: trả được mọi kết quả nhưng **mất thông tin kiểu**, phải tự `Ok(data)`
+"""
+level = "basic"
+topics = ["action-results"]
+
+[[qa]]
+q = "Middleware dạng class nhận service ở constructor và ở `InvokeAsync` khác nhau thế nào? Service Scoped (vd. `DbContext`) nên nhận ở đâu, vì sao?"
+a = """
+- Middleware chỉ **tạo một lần** → constructor chạy một lần, service nhận ở đây sống cùng app → chỉ hợp với **Singleton**
+- `InvokeAsync` chạy mỗi request, DI truyền tham số theo **scope của request** → service **Scoped** nhận ở đây
+- Nhận Scoped qua constructor: Development báo `Cannot resolve scoped service ... from root provider`; Production **không báo lỗi**, một instance bị mọi request dùng chung (captive dependency)
+"""
+level = "core"
+topics = ["custom-middleware"]
+
+[[qa]]
+q = "Khi nào viết middleware, khi nào viết filter?"
+a = """
+- **Middleware:** chạy cho **mọi** request (controller, Minimal API, file tĩnh, 404), chỉ thấy `HttpContext` → việc HTTP chung: log request, bắt exception toàn cục, CORS, authentication
+- **Filter:** chỉ chạy cho controller nhưng thấy action nào, tham số đã bind, `ModelState`, kết quả → việc gắn với action: log tham số, kiểm tra quyền theo action, đổi kết quả
+
+Mẹo: không quan tâm request vào action nào → middleware; cần biết action / tham số / kết quả → filter.
+"""
+level = "core"
+topics = ["filters", "custom-middleware"]
+
+[[qa]]
+q = "Minimal API khác Controller ở những điểm nào? Khi nào chọn cái nào?"
+a = """
+- **Controller:** class + attribute routing, `[ApiController]` tự validate, đủ loại filter MVC, không hỗ trợ Native AOT
+- **Minimal API:** lambda trong `Map...`, nhóm bằng `MapGroup`, endpoint filter, **không tự validate**, nhẹ, hỗ trợ Native AOT
+
+Chọn: API nhỏ / microservice cần gọn, khởi động nhanh → Minimal API; API lớn, nhiều endpoint, team quen MVC, cần nhiều loại filter → Controller. Dùng chung được trong một app.
+"""
+level = "core"
+topics = ["minimal-api"]
+
+[[qa]]
+q = "Vì sao không để connection string có mật khẩu, API key trong `appsettings.json`? Thay bằng gì?"
+a = """
+- File nằm trong repo → lên Git là lộ, xóa ở commit sau vẫn còn trong lịch sử
+- Dev: **User Secrets** (lưu ngoài repo, chỉ đọc khi Development)
+- Môi trường thật: biến môi trường hoặc kho secret (Azure Key Vault...)
+"""
+level = "basic"
+topics = ["configuration"]
+
+[[qa]]
+q = "Trong Minimal API, khai báo kiểu trả về `Results<Ok<TodoItem>, NotFound>` được lợi gì so với trả `IResult`?"
+a = """
+- Compiler kiểm tra lambda chỉ trả đúng các loại kết quả đã khai báo
+- OpenAPI đọc được kiểu → tài liệu liệt kê đủ các status (200 kèm schema `TodoItem`, 404)
+- `IResult` trả được mọi thứ nhưng mất thông tin đó
+"""
+level = "basic"
+topics = ["minimal-api"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Gọi `builder.Services.AddSingleton<TodoStore>()` **sau** dòng `var app = builder.Build();` thì sao?"
+options = [
+    "Ném `InvalidOperationException` — service collection đã bị khóa sau `Build()`",
+    "Chạy bình thường, service được thêm vào container",
+    "Bị bỏ qua âm thầm, inject `TodoStore` trả `null`",
+    "Compiler báo lỗi",
+]
+answer = "A"
+explain = "`Build()` tạo DI container rồi đặt danh sách service thành read-only. Mọi `Add...` phải đứng trước `Build()`."
+level = "core"
+topics = ["program-pipeline"]
+pitfall = true
+
+[[quiz]]
+q = "Có `app.MapOpenApi()` nhưng quên `builder.Services.AddOpenApi()`. Chuyện gì xảy ra?"
+options = [
+    "App ném exception ngay lúc khởi động",
+    "Compiler báo lỗi thiếu service",
+    "App vẫn chạy, nhưng `/openapi/v1.json` trả `404`",
+    "`/openapi/v1.json` trả tài liệu rỗng với status 200",
+]
+answer = "C"
+explain = "Thiếu nửa `Add` thì tùy tính năng: `MapOpenApi()` không báo lỗi gì (lỗi im lặng, dễ bỏ sót), trong khi `MapControllers()` thiếu `AddControllers()` thì ném exception ngay lúc khởi động."
+level = "basic"
+topics = ["program-pipeline"]
+pitfall = true
+
+[[quiz]]
+q = "Code viết **sau** `app.Run();` chạy khi nào?"
+options = [
+    "Ngay sau khi Kestrel khởi động xong",
+    "Khi app tắt (shutdown)",
+    "Sau mỗi request",
+    "Không bao giờ — compiler báo unreachable code",
+]
+answer = "B"
+explain = "`app.Run()` chặn luồng chính cho tới khi app dừng; code phía sau chỉ chạy lúc shutdown."
+level = "basic"
+topics = ["program-pipeline"]
+
+[[quiz]]
+q = "Middleware đầu tiên viết bằng `app.Use(...)` quên gọi `await next()` và không ghi gì vào response. Client nhận được gì?"
+options = [
+    "404 Not Found",
+    "500 Internal Server Error",
+    "Request bị treo tới khi timeout",
+    "200 với body rỗng",
+]
+answer = "D"
+explain = "Không gọi `next()` là short-circuit: middleware sau và endpoint không chạy. Response chưa được ghi gì nên trả mặc định: status 200, body rỗng."
+level = "basic"
+topics = ["middleware-order"]
+
+[[quiz]]
+q = "`app.UseAuthorization()` đặt **trước** `app.UseAuthentication()`. Hậu quả?"
+options = [
+    "Không ảnh hưởng — framework tự sắp lại thứ tự",
+    "Request có token hợp lệ vẫn bị từ chối, vì lúc kiểm tra quyền app chưa biết user là ai",
+    "App ném exception lúc khởi động",
+    "Mọi request đều được cho qua, kể cả không có token",
+]
+answer = "B"
+explain = "Middleware chạy đúng thứ tự viết. Authentication phải xác định user trước thì Authorization mới có thông tin để kiểm tra quyền."
+level = "core"
+topics = ["middleware-order"]
+pitfall = true
+
+[[quiz]]
+q = "`appsettings.json` có `Greeting:Message = \"A\"` và `Greeting:MaxItems = 5`. Chạy với `--Greeting:Message=B`. App nhận gì?"
+options = [
+    "`Message = B`, `MaxItems = 5`",
+    "`Message = B`, `MaxItems = 0` — command line thay cả section",
+    "`Message = A`, `MaxItems = 5` — file JSON ưu tiên hơn",
+    "App báo lỗi trùng key",
+]
+answer = "A"
+explain = "Tham số dòng lệnh là nguồn nạp sau cùng nên thắng. Việc ghi đè tính theo từng key, không thay cả section → `MaxItems` vẫn lấy từ `appsettings.json`."
+level = "core"
+topics = ["configuration"]
+
+[[quiz]]
+q = "Đặt `Greeting:Message` bằng biến môi trường, tên biến nên viết thế nào?"
+options = [
+    "`Greeting:Message`",
+    "`Greeting.Message`",
+    "`Greeting__Message`",
+    "`GREETING_MESSAGE`",
+]
+answer = "C"
+explain = "Nhiều hệ điều hành không cho dấu `:` trong tên biến. ASP.NET Core tự đổi `__` (hai dấu gạch dưới) thành `:`. Key không phân biệt hoa thường."
+level = "basic"
+topics = ["configuration"]
+
+[[quiz]]
+q = "`config.GetValue<int>(\"Greeting:MaxItem\")` (thiếu chữ `s`, key không tồn tại) trả về gì?"
+options = [
+    "Ném `KeyNotFoundException`",
+    "Ném `InvalidOperationException`",
+    "`null`",
+    "`0`, không báo lỗi gì",
+]
+answer = "D"
+explain = "`GetValue<T>` trả `default(T)` khi key không có. Lỗi gõ sai key không lộ ra cho tới khi logic chạy sai — lý do nên dùng Options pattern kèm `ValidateOnStart()`."
+level = "core"
+topics = ["configuration"]
+pitfall = true
+
+[[quiz]]
+q = "Options class có `[Required] public int MaxItems { get; set; }`, dùng `ValidateDataAnnotations().ValidateOnStart()`. Config **thiếu** key `MaxItems` thì sao?"
+options = [
+    "App khởi động bình thường với `MaxItems = 0`",
+    "App dừng lúc khởi động vì thiếu giá trị bắt buộc",
+    "App ném exception ở lần đầu inject options",
+    "Compiler cảnh báo `[Required]` trên `int`",
+]
+answer = "A"
+explain = "`int` không bao giờ `null` → thiếu key thì giữ `0` và `[Required]` coi là hợp lệ. Muốn bắt thiếu key: dùng `[Range(1, ...)]` hoặc khai báo `int?`. (`[Required]` trên `string` thì chặn được `null` / `\"\"`.)"
+level = "basic"
+topics = ["options-pattern"]
+pitfall = true
+
+[[quiz]]
+q = "User Secrets được nạp vào Configuration khi nào?"
+options = [
+    "Ở mọi môi trường",
+    "Chỉ khi Environment là `Development`",
+    "Chỉ khi chạy bằng Visual Studio",
+    "Chỉ khi gọi `builder.Configuration.AddUserSecrets()` thủ công",
+]
+answer = "B"
+explain = "`CreateBuilder` tự thêm User Secrets khi Environment là `Development`. Secret lưu ngoài repo (`%APPDATA%\\Microsoft\\UserSecrets\\...`), bật bằng `dotnet user-secrets init`."
+level = "basic"
+topics = ["configuration"]
+
+[[quiz]]
+q = "Xóa `[ApiController]` khỏi controller rồi POST JSON `{ \"title\": \"abc\" }` vào action `Add(TodoItem todo)`. Kết quả?"
+options = [
+    "Như cũ — item có `title = abc`",
+    "400 Bad Request",
+    "Action vẫn chạy, item có `title` rỗng, trả 200/201",
+    "415 Unsupported Media Type",
+]
+answer = "C"
+explain = "Không có `[ApiController]`, tham số class không tự lấy từ JSON body (lấy từ query / form) → object rỗng. `ModelState.IsValid` là `false` nhưng action vẫn chạy vì không còn tự trả 400."
+level = "core"
+topics = ["controllers"]
+pitfall = true
+
+[[quiz]]
+q = "Action `[HttpGet(\"{id:int}\")]`, gọi `GET /api/todos/abc`. Nhận gì? Nếu bỏ `:int` thì sao?"
+options = [
+    "Cả hai đều 400",
+    "Có `:int`: 400; không có: 404",
+    "Cả hai đều 404",
+    "Có `:int`: 404; không có: 400 `\"The value 'abc' is not valid.\"`",
+]
+answer = "D"
+explain = "Có constraint: route không khớp → không action nào được gọi → 404. Không constraint: route khớp nhưng chuyển `\"abc\"` sang `int` thất bại → `[ApiController]` trả 400."
+level = "core"
+topics = ["routing-binding"]
+
+[[quiz]]
+q = "Action `[HttpGet(\"search\")] Search(string q)` trong `[ApiController]`. `q` được lấy từ đâu?"
+options = [
+    "Query string — `GET api/todos/search?q=abc`",
+    "JSON body",
+    "Route",
+    "Header",
+]
+answer = "A"
+explain = "Kiểu đơn giản không có trong route template → suy ra `[FromQuery]`. Header không bao giờ tự suy."
+level = "basic"
+topics = ["routing-binding"]
+
+[[quiz]]
+q = "Một action có thể có bao nhiêu tham số `[FromBody]`?"
+options = [
+    "Không giới hạn",
+    "Một",
+    "Hai — một cho object, một cho list",
+    "Không có — body chỉ đọc qua `Request.Body`",
+]
+answer = "B"
+explain = "Mỗi request chỉ có một body (stream đọc một lần) → chỉ một tham số bind từ body. Cần nhiều giá trị thì gom vào một class."
+level = "basic"
+topics = ["routing-binding"]
+
+[[quiz]]
+q = "PUT cập nhật thành công, không cần trả dữ liệu. Nên trả gì?"
+options = [
+    "`Ok()` — 200",
+    "`Accepted()` — 202",
+    "`CreatedAtAction(...)` — 201",
+    "`NoContent()` — 204",
+]
+answer = "D"
+explain = "204 nói rõ \"thành công, không có body\". 202 dành cho yêu cầu được nhận nhưng xử lý sau; 201 chỉ cho tạo mới."
+level = "basic"
+topics = ["action-results"]
+
+[[quiz]]
+q = "Middleware log `context.Response.StatusCode` **trước** dòng `await _next(context)`. Log ra gì?"
+options = [
+    "Status thật của response",
+    "`0`",
+    "Luôn `200`",
+    "Ném exception vì response chưa có",
+]
+answer = "C"
+explain = "Lúc đó endpoint chưa chạy, `StatusCode` còn giá trị mặc định 200. Thông tin của response (status, thời gian xử lý) phải đọc **sau** `await _next(context)`."
+level = "core"
+topics = ["custom-middleware"]
+pitfall = true
+
+[[quiz]]
+q = "Middleware bọc `await _next(context)` trong `try/finally`, log status trong `finally`. Endpoint ném exception chưa ai bắt. Middleware log status gì, client nhận gì?"
+options = [
+    "Log `200`, client nhận `500`",
+    "Log `500`, client nhận `500`",
+    "Log `200`, client nhận `200`",
+    "Không log gì vì exception bỏ qua `finally`",
+]
+answer = "A"
+explain = "Exception thoát khỏi middleware **trước khi** ai gán status, tầng ngoài mới đổi thành 500. Cách đúng: `catch (Exception ex)` → `LogError(ex, \"... -> 500 ...\")` rồi `throw;`."
+level = "core"
+topics = ["custom-middleware"]
+pitfall = true
+
+[[quiz]]
+q = "Middleware implement `IMiddleware` khác convention-based ở điểm nào khi đăng ký?"
+options = [
+    "Không cần `app.UseMiddleware<T>()`",
+    "Phải đăng ký class vào DI (`AddScoped<T>()`...), nếu không sẽ lỗi khi xử lý request",
+    "Phải đặt ở cuối pipeline",
+    "Không khác gì",
+]
+answer = "B"
+explain = "`IMiddleware` được tạo qua DI theo lifetime đã đăng ký (cho phép Scoped / Transient), nên bắt buộc đăng ký trong `builder.Services` rồi mới `UseMiddleware<T>()`."
+level = "basic"
+topics = ["custom-middleware"]
+
+[[quiz]]
+q = "Controller có `[ApiController]` và một action filter tự viết. POST body thiếu field `[Required]`. Filter của bạn có chạy `OnActionExecuting` không?"
+options = [
+    "Có, chạy trước khi trả 400",
+    "Có, nhưng `ActionArguments` rỗng",
+    "Có, và action vẫn chạy",
+    "Không — `ModelStateInvalidFilter` của `[ApiController]` chạy trước và trả 400 ngay",
+]
+answer = "D"
+explain = "`[ApiController]` thêm `ModelStateInvalidFilter` — action filter chạy đầu tiên. Dữ liệu sai → short-circuit 400, các action filter sau và action không chạy. Middleware vẫn thấy request đó."
+level = "core"
+topics = ["filters"]
+pitfall = true
+
+[[quiz]]
+q = "Filter dạng attribute (`ActionFilterAttribute`) cần `ILogger<T>`. Cách nào **không** dùng được?"
+options = [
+    "`[ServiceFilter(typeof(MyFilter))]` với filter đăng ký trong DI",
+    "`[TypeFilter(typeof(MyFilter))]`",
+    "Constructor injection trực tiếp vào attribute `[MyFilter]`",
+    "Lấy từ `context.HttpContext.RequestServices`",
+]
+answer = "C"
+explain = "Attribute do C# tạo từ metadata, chỉ nhận tham số hằng → DI không inject qua constructor được. `ServiceFilter` / `TypeFilter` để DI tạo filter; hoặc lấy service từ `RequestServices` lúc chạy."
+level = "basic"
+topics = ["filters"]
+
+[[quiz]]
+q = ".NET 10, `TodoItem` có `[Required] Title`. POST `{}` vào endpoint Minimal API `MapPost(\"/\", (TodoItem todo) => ...)`, **chưa** gọi `builder.Services.AddValidation()`. Kết quả?"
+options = [
+    "400 kèm lỗi validate như Controller",
+    "201 — item được tạo với `Title` rỗng",
+    "500 vì `Title` null",
+    "415 Unsupported Media Type",
+]
+answer = "B"
+explain = "Minimal API không tự chạy DataAnnotations. .NET 10 bật bằng `builder.Services.AddValidation()` → khi đó trả 400. Bản cũ hơn phải tự validate (endpoint filter, FluentValidation...)."
+level = "core"
+topics = ["minimal-api"]
+pitfall = true
+
+[[quiz]]
+q = "Loại filter nào chạy **trước** model binding?"
+options = [
+    "Resource filter",
+    "Action filter",
+    "Result filter",
+    "Exception filter",
+]
+answer = "A"
+explain = "Thứ tự: Authorization → Resource → (model binding + validation) → Action → Exception → Result. Resource filter hợp cho cache: trả kết quả sớm, khỏi bind dữ liệu."
+level = "basic"
+topics = ["filters"]
