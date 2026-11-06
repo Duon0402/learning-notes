@@ -20,4 +20,7 @@
   <Folder Name="/src/08_AspNetCore_Basics/">
     <Project Path="src/08_AspNetCore_Basics/AspNetCoreBasics.csproj" />
   </Folder>
+  <Folder Name="/src/09_Orm_WebApi/">
+    <Project Path="src/09_Orm_WebApi/OrmWebApi.csproj" />
+  </Folder>
 </Solution>

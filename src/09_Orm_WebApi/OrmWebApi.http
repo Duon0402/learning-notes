@@ -1,0 +1,21 @@
+@OrmWebApi_HostAddress = http://localhost:5077
+
+GET {{OrmWebApi_HostAddress}}/api/todos
+Accept: application/json
+
+###
+
+# Buổi 24 — xóa sạch rồi sinh 50 category × 40 todo
+POST {{OrmWebApi_HostAddress}}/api/dev/seed?categories=50&todosPerCategory=40
+
+###
+
+# Buổi 24 — endpoint thống kê (ban đầu bị N+1)
+GET {{OrmWebApi_HostAddress}}/api/categories/summary
+
+###
+
+# Buổi 24 — đo thời gian trung bình từng cách query
+GET {{OrmWebApi_HostAddress}}/api/bench?iterations=100
+
+###
