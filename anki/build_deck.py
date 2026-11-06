@@ -42,6 +42,7 @@ SECTIONS = {
     "07-efcore-advanced": "07. EF Core Advanced",
     "08-aspnetcore-basics": "08. ASP.NET Core Basics",
     "09-orm-webapi": "09. ORM & Web API",
+    "10-dependency-injection": "10. Dependency Injection",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -55,6 +56,7 @@ TARGETS = {
     "07-efcore-advanced": (25, 35),
     "08-aspnetcore-basics": (35, 45),
     "09-orm-webapi": (25, 35),
+    "10-dependency-injection": (30, 40),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -91,6 +93,10 @@ EXPECTED_TOPICS = {
     "09-orm-webapi": [
         "dbcontext-di", "crud-api", "update-strategies", "migrations-lifecycle", "dapper-basics", "ef-vs-dapper",
         "n-plus-one", "sql-injection", "benchmarking",
+    ],
+    "10-dependency-injection": [
+        "lifetimes", "captive-dependency", "scope-in-singleton", "service-layer", "service-results", "di-registration",
+        "repository-uow", "generic-repository", "save-changes-owner", "scrutor",
     ],
 }
 

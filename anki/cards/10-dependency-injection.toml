@@ -1,0 +1,471 @@
+# 10. Dependency Injection — roadmap.sh/aspnet-core: Dependency Injection
+# (lifetime, captive dependency, Service layer, Repository / Unit of Work với EF Core, Scrutor)
+# Phiên bản tham chiếu: .NET 10, Microsoft.Extensions.DependencyInjection, EF Core 10, Scrutor 7
+# Đã có ở mục 09, không hỏi lại: Singleton nhận DbContext → lỗi "Cannot consume scoped service"
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "3 lifetime: Transient, Scoped, Singleton"
+explain = """
+- **Transient**: mỗi lần resolve một instance mới (kể cả hai chỗ inject trong cùng request) → service nhẹ, không giữ state
+- **Scoped**: một instance cho mỗi scope; trong Web API mỗi request là một scope → `DbContext`, service dùng `DbContext`
+- **Singleton**: một instance cho cả app, tạo lần đầu resolve, dispose khi app tắt → cache, cấu hình; phải thread-safe
+
+Quy tắc: lifetime của service **≤** lifetime của mọi thứ nó phụ thuộc.
+"""
+level = "core"
+topics = ["lifetimes"]
+
+[[theory]]
+term = "Captive dependency"
+explain = """
+Service sống **lâu** giữ service sống **ngắn** qua constructor → service ngắn bị "giam", sống theo service dài.
+- Hay gặp: Singleton (hoặc `BackgroundService`) nhận Scoped như `DbContext` → mọi request dùng chung một `DbContext` (không thread-safe, dữ liệu cũ, phình bộ nhớ)
+- Development: `Cannot consume scoped service ... from singleton ...` lúc build container
+- Production: không kiểm tra → chạy "bình thường", bug lộ khi có tải
+- Singleton nhận Transient: **không môi trường nào báo**
+"""
+level = "core"
+topics = ["captive-dependency"]
+
+[[theory]]
+term = "`IServiceScopeFactory`"
+explain = """
+Cách đúng để Singleton / `BackgroundService` dùng service Scoped:
+- Inject `IServiceScopeFactory` (Singleton, an toàn) vào constructor
+- **Trong method**, mỗi lần làm việc tạo một scope, lấy service từ scope, dùng xong dispose
+
+```
+await using var scope = _scopeFactory.CreateAsyncScope();
+var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+```
+
+Riêng `DbContext` còn có `IDbContextFactory<T>` (`AddDbContextFactory`).
+"""
+level = "core"
+topics = ["scope-in-singleton"]
+
+[[theory]]
+term = "Service layer"
+explain = """
+Tầng chứa **nghiệp vụ**, nằm giữa controller và dữ liệu.
+- Controller: chỉ lo HTTP — nhận request, gọi service, đổi kết quả thành status code
+- Service: quy tắc nghiệp vụ (vd. "category còn todo thì không xóa"), **không biết HTTP** (không `IActionResult`, không status code)
+- Lợi ích: dùng lại được từ background job, consumer, Minimal API; unit test không cần dựng HTTP; controller mỏng, dễ đọc
+"""
+level = "core"
+topics = ["service-layer"]
+
+[[theory]]
+term = "Repository và Unit of Work trong EF Core"
+explain = """
+- **Repository**: tập đối tượng kiểu "trong bộ nhớ" (thêm, xóa, lấy theo điều kiện), che chi tiết lưu trữ → EF Core: `DbSet<T>`
+- **Unit of Work**: ghi nhận thay đổi của một nghiệp vụ, lưu tất cả trong **một transaction** → EF Core: `DbContext` (Change Tracker) + `SaveChanges()`
+- `DbContext` Scoped → mọi repository / service trong một request dùng **cùng một** context → một `SaveChanges()` lưu thay đổi của tất cả
+"""
+level = "core"
+topics = ["repository-uow"]
+
+[[theory]]
+term = "Scrutor `services.Scan(...)`"
+explain = """
+Thư viện quét assembly lúc khởi động để tự đăng ký DI, thay cho từng dòng `AddScoped`:
+
+```
+services.Scan(scan => scan
+    .FromAssemblyOf<TodoService>()
+    .AddClasses(c => c.InNamespaces("TodoApi.Services", "TodoApi.Repositories"))
+    .AsImplementedInterfaces()
+    .WithScopedLifetime());
+```
+
+- 4 bước: nguồn → lọc class → đăng ký dưới service type nào → lifetime
+- Chỉ thêm `ServiceDescriptor` lúc khởi động; runtime vẫn là container mặc định, resolve không chậm hơn
+"""
+level = "core"
+topics = ["scrutor"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Vì sao captive dependency báo lỗi ở Development mà Production thì không? Làm sao để Production cũng báo?"
+a = """
+- Development mặc định bật `ValidateScopes` và `ValidateOnBuild`: container kiểm tra mọi đăng ký lúc `builder.Build()` → Singleton nhận Scoped thì app không khởi động
+- Production tắt hai kiểm tra này (tiết kiệm thời gian khởi động) → app chạy, Scoped bị giam trong Singleton
+- Bật ở mọi môi trường:
+
+```
+builder.Host.UseDefaultServiceProvider(o =>
+{
+    o.ValidateScopes = true;
+    o.ValidateOnBuild = true;
+});
+```
+"""
+level = "core"
+topics = ["captive-dependency"]
+
+[[qa]]
+q = "`BackgroundService` cần dùng `DbContext` trong vòng lặp thì viết thế nào? Vì sao không inject thẳng?"
+a = """
+- Hosted service đăng ký là **Singleton** → inject `DbContext` (Scoped) là captive dependency (Development: `Cannot consume scoped service ... from singleton 'IHostedService'`)
+- Inject `IServiceScopeFactory`; **mỗi vòng lặp** tạo một scope (`await using var scope = _scopeFactory.CreateAsyncScope()`), lấy `DbContext` từ scope, làm xong thì scope dispose
+- Tạo scope **trong method**, không trong constructor; không giữ scope qua `Task.Delay`
+"""
+level = "core"
+topics = ["scope-in-singleton"]
+
+[[qa]]
+q = "Service báo \"không tìm thấy\" hay \"vi phạm quy tắc nghiệp vụ\" cho controller thế nào mà không dính tới HTTP?"
+a = """
+- `null` / `bool`: đủ khi chỉ có 2 kết quả (`TodoItem?` → `null` = 404; `bool` = có xóa được không)
+- **enum**: khi có hơn 2 kết quả (`DeleteCategoryResult { Deleted, NotFound, HasTodos }` → 204 / 404 / 409)
+- Exception nghiệp vụ (`NotFoundException`) + middleware / exception handler đổi sang status code
+- Result pattern (`Result<T>` có `IsSuccess`, `Error`) khi project lớn muốn thống nhất
+
+Controller là nơi **duy nhất** đổi kết quả sang status code.
+"""
+level = "core"
+topics = ["service-results"]
+
+[[qa]]
+q = "Sau khi tách Controller → Service → Repository, mỗi tầng làm gì và không được biết gì?"
+a = """
+- **Controller**: HTTP — route, nhận request (validate kiểu dữ liệu do `[ApiController]` tự làm), gọi service, đổi kết quả thành status code. Không biết EF
+- **Service**: nghiệp vụ và validate theo nghiệp vụ, gọi `SaveChanges` qua Unit of Work. Không biết HTTP, không thấy `DbContext` / LINQ của EF
+- **Repository**: lấy / ghi dữ liệu bằng EF (`AsNoTracking`, projection...), method đặt tên theo ý định, **chỉ đánh dấu thay đổi**. Không biết HTTP, không chứa quy tắc nghiệp vụ
+"""
+level = "core"
+topics = ["service-layer"]
+
+[[qa]]
+q = "Có nên bọc generic repository (`IRepository<T>` với `GetAll`, `GetById`, `Add`, `Update`, `Delete`, `Save`) quanh EF Core không?"
+a = """
+Thường **không**:
+- Lặp lại thứ `DbSet<T>` đã có (`FindAsync`, `ToListAsync`, `Add`, `Remove`) → thêm một tầng mà không bớt code
+- Mất tính năng EF: `Include`, projection, `AsNoTracking`, `ExecuteDeleteAsync` — hoặc interface phình dần tham số
+- Trả `IEnumerable` → lọc trong bộ nhớ, kéo cả bảng; trả `IQueryable` → abstraction thủng
+- `Save()` trong repository phá Unit of Work
+
+CRUD nhỏ – vừa: service dùng thẳng `DbContext`. Generic repo chỉ khi team / framework đã thống nhất (vd. ABP).
+"""
+level = "core"
+topics = ["generic-repository"]
+
+[[qa]]
+q = "Khi nào một tầng repository bọc EF Core thực sự có ích? Repository đó nên trông thế nào?"
+a = """
+Có ích khi:
+- Query phức tạp / lặp lại ở nhiều service → đặt tên, gom một chỗ
+- Trộn nguồn dữ liệu (EF Core ghi, Dapper cho query nặng) → service không cần biết
+- DDD: repository theo aggregate root
+- Muốn service không phụ thuộc EF
+
+Hình dạng: **riêng theo nghiệp vụ** (không generic), method theo **ý định** (`HasTodosAsync`, `GetSummaryAsync`), bên trong dùng đủ API của EF, trả kết quả đã lọc (`List<T>`, số), **không có `Save()`**.
+"""
+level = "core"
+topics = ["repository-uow"]
+
+[[qa]]
+q = "Có repository rồi thì ai gọi `SaveChanges()`? Vì sao không chia \"một bảng thì repository lưu, nhiều bảng thì service lưu\"?"
+a = """
+- **Service** gọi (trực tiếp hoặc qua `IUnitOfWork.SaveChangesAsync()`), một lần ở cuối nghiệp vụ → mọi thay đổi của các repository vào **một transaction**
+- Repository không biết mình nằm trong nghiệp vụ nào: hôm nay một bảng, mai thêm bước ghi log / audit là thành hai transaction mà không ai để ý → lỗi giữa chừng để lại dữ liệu nửa vời
+- Một quy tắc duy nhất thì không phải nhớ ngoại lệ
+"""
+level = "core"
+topics = ["save-changes-owner"]
+
+[[qa]]
+q = "Dùng Scrutor thay cho `AddScoped` từng dòng: được gì, mất gì?"
+a = """
+**Được:**
+- Thêm service / repository mới không phải sửa file đăng ký → không quên đăng ký
+- File đăng ký ngắn, quy ước thống nhất
+
+**Mất:**
+- Không còn nhìn thấy danh sách đăng ký — phải hiểu quy ước (namespace, hậu tố tên)
+- Quét không lọc → đăng ký thừa
+- Vừa đăng ký tay vừa quét → trùng (mặc định Append)
+- `AsImplementedInterfaces` với class nhiều interface → nhiều instance
+"""
+level = "core"
+topics = ["scrutor"]
+
+[[qa]]
+q = "Đăng ký DI cho cả project thế nào cho gọn mà `Program.cs` không phình ra?"
+a = """
+- Gom vào extension method trên `IServiceCollection`, gọi một dòng trong `Program.cs`:
+
+```
+public static IServiceCollection AddApplicationServices(this IServiceCollection services)
+{
+    services.AddScoped<ITodoService, TodoService>();
+    return services;
+}
+// Program.cs
+builder.Services.AddApplicationServices();
+```
+
+- Trả về `services` để gọi nối tiếp; mỗi tầng / module một extension (`AddInfrastructure`, `AddApplication`...)
+"""
+level = "basic"
+topics = ["di-registration"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Singleton `ReportCache` nhận một service **Transient** qua constructor. Chạy ở Development (có `ValidateScopes`, `ValidateOnBuild`) thì sao?"
+options = [
+    "App không khởi động: `Cannot consume transient service ... from singleton ...`",
+    "Không lỗi ở môi trường nào; Transient chỉ được tạo một lần và sống mãi trong Singleton",
+    "Không lỗi; mỗi lần gọi method của Singleton, container tự tạo Transient mới",
+    "Lỗi 500 ở request đầu tiên dùng `ReportCache`",
+]
+answer = "B"
+explain = "Kiểm tra scope chỉ bắt Singleton/Scoped giữ **Scoped**. Transient trong Singleton không bị báo, nhưng thực chất thành Singleton — nguy hiểm nếu nó giữ state hoặc không thread-safe. Container không bao giờ tạo lại dependency đã inject vào constructor."
+level = "core"
+topics = ["captive-dependency"]
+pitfall = true
+
+[[quiz]]
+q = "Code seed lúc khởi động viết `app.Services.GetRequiredService<AppDbContext>()` (không tạo scope). Chạy ở Development thì sao?"
+options = [
+    "Chạy bình thường, `DbContext` được dispose khi seed xong",
+    "Compiler báo lỗi vì `AppDbContext` là Scoped",
+    "Lỗi `Cannot resolve scoped service ... from root provider`",
+    "Trả về `null` vì ngoài request không có scope",
+]
+answer = "C"
+explain = "`app.Services` là root provider. Development bật `ValidateScopes` → không cho lấy Scoped từ root. Production thì chạy được nhưng `DbContext` sống ở root như Singleton tới khi app tắt. Đúng: `using var scope = app.Services.CreateScope();` rồi lấy từ `scope.ServiceProvider`."
+level = "basic"
+topics = ["lifetimes"]
+
+[[quiz]]
+q = "Resolve 1000 lần một service **Transient** implement `IDisposable` từ `app.Services` (root). Các instance được dispose khi nào?"
+options = [
+    "Ngay khi biến ra khỏi phạm vi",
+    "Khi GC thu gom",
+    "Cuối mỗi request",
+    "Khi app tắt — container giữ tham chiếu tới cả 1000 instance đến lúc đó",
+]
+answer = "D"
+explain = "Container giữ mọi `IDisposable` nó tạo để dispose cùng scope chứa nó. Scope ở đây là root → chỉ dispose khi app tắt, GC cũng không thu được vì còn tham chiếu → rò bộ nhớ (đã thử: created 1000, disposed 0). Resolve trong scope thì dispose khi scope kết thúc."
+level = "basic"
+topics = ["lifetimes"]
+
+[[quiz]]
+q = "Trong một request, `TodosController` và `TodoService` cùng inject `IOperation`. Đăng ký **Transient** và **Scoped** thì hai chỗ nhận instance thế nào?"
+options = [
+    "Transient: cùng một instance; Scoped: hai instance",
+    "Transient: hai instance khác nhau; Scoped: cùng một instance",
+    "Cả hai lifetime đều cùng một instance trong một request",
+    "Cả hai lifetime đều hai instance; chỉ Singleton mới dùng chung",
+]
+answer = "B"
+explain = "Transient: mỗi lần resolve một instance mới, kể cả trong cùng request. Scoped: một instance cho cả scope (request), mọi chỗ inject dùng chung. Sang request khác thì Scoped cũng là instance mới."
+level = "basic"
+topics = ["lifetimes"]
+
+[[quiz]]
+q = "Để \"sửa\" captive dependency, Singleton `StatsCache` inject `IServiceScopeFactory` và trong **constructor** gọi `CreateScope().ServiceProvider.GetRequiredService<IScopedOperation>()`, lưu vào field. Kết quả?"
+options = [
+    "Vẫn captive: constructor Singleton chạy một lần → một instance Scoped dùng mãi, và `ValidateOnBuild` không còn bắt được",
+    "Đã sửa đúng: mỗi request có `IScopedOperation` mới",
+    "App không khởi động vì không được gọi `CreateScope` trong constructor",
+    "Đã sửa đúng, chỉ thiếu `using` để dispose scope",
+]
+answer = "A"
+explain = "Constructor của Singleton chỉ chạy một lần, nên instance lấy ra cũng chỉ một. Constructor giờ chỉ nhận `IServiceScopeFactory` (Singleton) → kiểm tra lúc build không thấy vấn đề → lỗi bị giấu. Đúng: field giữ factory, tạo scope **trong method** mỗi lần làm việc."
+level = "core"
+topics = ["scope-in-singleton"]
+pitfall = true
+
+[[quiz]]
+q = "`TodosController` nhận `ITodoService`, nhưng quên đăng ký `ITodoService`. Chạy ở Development thì sao?"
+options = [
+    "App không khởi động vì `ValidateOnBuild` phát hiện thiếu đăng ký",
+    "Compiler báo lỗi",
+    "App khởi động bình thường; gọi `/api/todos` mới lỗi 500 `Unable to resolve service for type 'ITodoService'`",
+    "Controller nhận `null`, gọi method thì `NullReferenceException`",
+]
+answer = "C"
+explain = "Controller không đăng ký trong DI container (được tạo bởi `ControllerActivator`) nên `ValidateOnBuild` không kiểm tra constructor của nó. Thiếu đăng ký chỉ lộ khi gọi đúng endpoint. Nếu một **service đã đăng ký** thiếu dependency thì `ValidateOnBuild` mới bắt lúc khởi động."
+level = "core"
+topics = ["di-registration"]
+pitfall = true
+
+[[quiz]]
+q = "`TodoService` cần `CategoryService` qua constructor và `CategoryService` cũng cần `TodoService`. Điều gì xảy ra?"
+options = [
+    "Container tạo một trong hai với tham số `null` trước",
+    "Container báo `A circular dependency was detected`",
+    "Chạy được nếu cả hai là Scoped",
+    "Stack overflow lúc runtime, không có thông báo rõ",
+]
+answer = "B"
+explain = "Container không thể tạo A khi chưa có B và ngược lại → báo lỗi phụ thuộc vòng tròn (Development: lúc khởi động). Thường là dấu hiệu chia trách nhiệm chưa rõ — tách phần dùng chung ra service thứ ba."
+level = "basic"
+topics = ["di-registration"]
+
+[[quiz]]
+q = "Vì sao service không nên trả `IActionResult` (vd. `return new NotFoundResult()`)?"
+options = [
+    "Service bị gắn với HTTP: không dùng lại được từ background job / consumer, unit test phải dựng HTTP",
+    "`IActionResult` không serialize được ra JSON",
+    "DI không inject được service trả `IActionResult`",
+    "Chậm hơn vì phải tạo object kết quả",
+]
+answer = "A"
+explain = "Service chứa nghiệp vụ nên phải độc lập với cách gọi. Trả kiểu nghiệp vụ (`TodoItem?`, `bool`, enum, `Result<T>`) và để controller — nơi duy nhất biết HTTP — đổi sang status code."
+level = "basic"
+topics = ["service-layer"]
+
+[[quiz]]
+q = "`CategoryService.DeleteAsync` trả `enum DeleteCategoryResult { Deleted, NotFound, HasTodos }` thay vì `bool`. Lý do chính?"
+options = [
+    "Enum nhanh hơn `bool`",
+    "Có 3 kết quả cần phân biệt (204 / 404 / 409), `bool` chỉ chứa được 2",
+    "Controller không đọc được `bool` từ service async",
+    "Để tránh dùng exception",
+]
+answer = "B"
+explain = "Xóa category có thể thành công, không tồn tại, hoặc bị chặn vì còn todo. Controller cần phân biệt cả ba để trả đúng status code; `bool` gộp hai trường hợp lỗi làm một."
+level = "basic"
+topics = ["service-results"]
+
+[[quiz]]
+q = "Thêm todo hợp lệ A và todo B vi phạm `NOT NULL`, rồi gọi `SaveChanges()` **một lần**. Kết quả trong database?"
+options = [
+    "A được lưu, B lỗi",
+    "Cả hai được lưu, B có `Title` rỗng",
+    "Không dòng nào được lưu — cả lô rollback",
+    "Tùy thứ tự `Add`: thêm A trước thì A được lưu",
+]
+answer = "C"
+explain = "`SaveChanges()` gửi mọi thay đổi trong **một transaction**: một câu lỗi thì rollback tất cả. Đây chính là Unit of Work có sẵn của `DbContext`."
+level = "core"
+topics = ["repository-uow"]
+
+[[quiz]]
+q = "Nghiệp vụ gọi `categoryRepo.Add(c); categoryRepo.Save();` thành công, rồi `todoRepo.Add(t); todoRepo.Save();` bị lỗi. Kết quả?"
+options = [
+    "Cả hai rollback vì cùng một `DbContext`",
+    "Không gì được lưu vì lỗi xảy ra trước khi request kết thúc",
+    "EF Core tự gộp hai lần `Save()` thành một transaction",
+    "Category đã lưu, todo không — dữ liệu nửa vời",
+]
+answer = "D"
+explain = "Mỗi lần `SaveChanges()` là một transaction riêng; lần đầu đã commit thì không rollback được nữa. Repository tự `Save()` phá Unit of Work → service phải gọi lưu **một lần** ở cuối nghiệp vụ."
+level = "core"
+topics = ["save-changes-owner"]
+pitfall = true
+
+[[quiz]]
+q = "Repository có `IEnumerable<TodoItem> GetAll() => _db.Todos;`. Service viết `GetAll().Where(t => t.IsDone).Count()`. SQL gửi xuống là gì?"
+options = [
+    "`SELECT ... FROM \"Todos\"` không có `WHERE` — kéo cả bảng rồi lọc, đếm trong bộ nhớ",
+    "`SELECT COUNT(*) FROM \"Todos\" WHERE \"IsDone\"`",
+    "`SELECT ... FROM \"Todos\" WHERE \"IsDone\"`, đếm trong bộ nhớ",
+    "Lỗi runtime vì `IEnumerable` không dịch được sang SQL",
+]
+answer = "A"
+explain = "Kiểu trả về `IEnumerable` khiến `Where` / `Count` gọi bản LINQ-to-Objects: EF chỉ dịch phần trước đó (`_db.Todos`) → kéo cả bảng (đã thử). Lọc phải nằm **trong** method repository, hoặc giữ `IQueryable`."
+level = "core"
+topics = ["generic-repository"]
+pitfall = true
+
+[[quiz]]
+q = "Repository trả `IQueryable<T>` \"cho linh hoạt\". Vấn đề chính là gì?"
+options = [
+    "SQL sai: điều kiện lọc chạy trong bộ nhớ",
+    "Abstraction thủng: service viết LINQ / `Include` của EF, vẫn phụ thuộc EF và query rải khắp service",
+    "`IQueryable` không dùng được với async",
+    "Không có vấn đề — đây là cách khuyến nghị",
+]
+answer = "B"
+explain = "SQL đúng (EF vẫn dịch được), nhưng service lại viết query EF → repository không còn che được gì, đổi nguồn dữ liệu là vỡ. Đã cho service dùng `IQueryable` thì dùng thẳng `DbContext` cho thật thà."
+level = "basic"
+topics = ["generic-repository"]
+
+[[quiz]]
+q = "Trong một request, `TodoRepository` và `CategoryRepository` (đều Scoped) nhận `AppDbContext` qua constructor. Chúng dùng context thế nào?"
+options = [
+    "Mỗi repository một context riêng, cần `TransactionScope` để lưu chung",
+    "Một context cho mỗi lần gọi method",
+    "Cùng một instance — một `SaveChanges()` lưu thay đổi của cả hai",
+    "Cùng một instance cho cả app",
+]
+answer = "C"
+explain = "`AddDbContext` đăng ký Scoped → mọi chỗ trong một request nhận cùng một context (đã thử: `ReferenceEquals` = true; request khác thì context khác). Nhờ vậy Unit of Work hoạt động qua nhiều repository."
+level = "core"
+topics = ["repository-uow"]
+
+[[quiz]]
+q = "Scrutor quét `.FromAssemblyOf<TodoService>().AddClasses().AsImplementedInterfaces()` **không lọc**. Ngoài các service / repository, chuyện gì xảy ra?"
+options = [
+    "Không gì — Scrutor tự bỏ qua class của EF Core",
+    "Mọi controller bị đăng ký Scoped",
+    "Scrutor ném lỗi vì có class không có interface",
+    "`AppDbContext` bị đăng ký dưới `IDisposable`, `IAsyncDisposable`... cùng mọi class có interface trong assembly",
+]
+answer = "D"
+explain = "`AsImplementedInterfaces` đăng ký class dưới **mọi** interface nó implement → `AppDbContext` thành 7 đăng ký thừa (đã thử). Controller không bị vì `ControllerBase` không implement interface. Luôn lọc theo namespace, hậu tố tên hoặc interface đánh dấu."
+level = "basic"
+topics = ["scrutor"]
+pitfall = true
+
+[[quiz]]
+q = "Đã có `AddScoped<ITodoService, TodoService>()`, sau đó gọi `Scan(...)` quét lại `TodoService`. Có bao nhiêu đăng ký `ITodoService`?"
+options = [
+    "2 — mặc định `RegistrationStrategy.Append`; resolve lấy cái cuối",
+    "1 — Scrutor tự bỏ qua service đã đăng ký",
+    "1 — đăng ký của Scrutor thay thế đăng ký tay",
+    "Lỗi lúc khởi động vì đăng ký trùng",
+]
+answer = "A"
+explain = "Scrutor mặc định Append → hai `ServiceDescriptor`; `GetService` lấy cái cuối, `IEnumerable<ITodoService>` nhận cả hai. Muốn bỏ qua cái đã có: `.UsingRegistrationStrategy(RegistrationStrategy.Skip)` (đã thử: còn 1)."
+level = "basic"
+topics = ["scrutor"]
+
+[[quiz]]
+q = "Class `ClockAndId : IClock, IIdGen` đăng ký bằng Scrutor `AsImplementedInterfaces().WithScopedLifetime()`. Trong **một scope**, resolve `IClock` và `IIdGen` thì?"
+options = [
+    "Cùng một instance vì cùng class và cùng scope",
+    "Hai instance khác nhau — mỗi interface một đăng ký riêng; muốn chung dùng `AsSelfWithInterfaces()`",
+    "Lỗi vì một class không được đăng ký dưới hai interface",
+    "Cùng instance chỉ khi đăng ký Singleton",
+]
+answer = "B"
+explain = "Lifetime tính theo **đăng ký**, không theo class: `AddScoped<IClock, ClockAndId>()` và `AddScoped<IIdGen, ClockAndId>()` là hai đăng ký → hai instance (đã thử: `ReferenceEquals` = false). `AsSelfWithInterfaces()` đăng ký class một lần, các interface trỏ về nó → true."
+level = "core"
+topics = ["scrutor"]
+pitfall = true
+
+[[quiz]]
+q = "`todoRepo.DeleteByIdAsync(id)` bên trong dùng `ExecuteDeleteAsync()`, và service **không** gọi `SaveChangesAsync()`. Todo còn trong database không?"
+options = [
+    "Còn — chưa `SaveChanges` thì chưa có gì xuống database",
+    "Còn cho tới khi request kết thúc",
+    "Không còn — `ExecuteDeleteAsync` chạy `DELETE` ngay, nằm ngoài Unit of Work",
+    "Tùy: còn nếu context đang tracking todo đó",
+]
+answer = "C"
+explain = "`ExecuteDeleteAsync` / `ExecuteUpdateAsync` dịch thẳng thành SQL và chạy ngay, bỏ qua Change Tracker → không rollback cùng các thay đổi khác nếu nghiệp vụ lỗi ở bước sau. Hợp cho thao tác đơn lẻ; nhiều bước thì dùng `Remove` + `SaveChanges` hoặc transaction."
+level = "core"
+topics = ["save-changes-owner"]
+pitfall = true
+
+[[quiz]]
+q = "So với `AddScoped` từng dòng, Scrutor ảnh hưởng thế nào tới tốc độ resolve service lúc runtime?"
+options = [
+    "Chậm hơn vì mỗi lần resolve phải quét assembly bằng reflection",
+    "Nhanh hơn vì Scrutor có container riêng tối ưu hơn",
+    "Chậm hơn ở request đầu tiên của mỗi service",
+    "Như nhau — Scrutor chỉ thêm `ServiceDescriptor` lúc khởi động, runtime vẫn là container mặc định",
+]
+answer = "D"
+explain = "Quét assembly chỉ chạy một lần khi gọi `Scan` lúc khởi động; kết quả là các đăng ký y hệt viết tay. Scrutor không thay container."
+level = "basic"
+topics = ["scrutor"]
