@@ -41,6 +41,7 @@ SECTIONS = {
     "06-efcore-basics": "06. EF Core Basics",
     "07-efcore-advanced": "07. EF Core Advanced",
     "08-aspnetcore-basics": "08. ASP.NET Core Basics",
+    "09-orm-webapi": "09. ORM & Web API",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -53,6 +54,7 @@ TARGETS = {
     "06-efcore-basics": (25, 35),
     "07-efcore-advanced": (25, 35),
     "08-aspnetcore-basics": (35, 45),
+    "09-orm-webapi": (25, 35),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -85,6 +87,10 @@ EXPECTED_TOPICS = {
     "08-aspnetcore-basics": [
         "program-pipeline", "middleware-order", "configuration", "options-pattern", "controllers", "routing-binding",
         "action-results", "custom-middleware", "filters", "minimal-api",
+    ],
+    "09-orm-webapi": [
+        "dbcontext-di", "crud-api", "update-strategies", "migrations-lifecycle", "dapper-basics", "ef-vs-dapper",
+        "n-plus-one", "sql-injection", "benchmarking",
     ],
 }
 

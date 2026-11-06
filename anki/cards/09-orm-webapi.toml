@@ -1,0 +1,395 @@
+# 09. ORM & Web API — roadmap.sh/aspnet-core: Object Relational Mapping
+# (Web API trên EF Core, cập nhật / xóa, vòng đời migration, Dapper, N+1, đo hiệu năng)
+# Phiên bản tham chiếu: .NET 10, EF Core 10, Dapper 2.1, SQLite
+# Đã có ở mục 06–07, không hỏi lại: vì sao DbContext Scoped, định nghĩa N+1, revert + remove migration
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "`DbContext` trong Web API"
+explain = """
+- Đăng ký: `builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(builder.Configuration.GetConnectionString("TodoDb")))` → lifetime **Scoped**
+- `AppDbContext` nhận `DbContextOptions<AppDbContext>` qua constructor (không cần `OnConfiguring`)
+- Connection string ở section `ConnectionStrings` → ghi đè được bằng mọi nguồn config (vd. biến môi trường `ConnectionStrings__TodoDb`)
+- Controller / service nhận context qua constructor; hết request DI dispose
+- `dotnet ef` build project rồi chạy phần builder của `Program.cs` để lấy context đã đăng ký → cần package `Microsoft.EntityFrameworkCore.Design`
+"""
+level = "core"
+topics = ["dbcontext-di"]
+
+[[theory]]
+term = "`ExecuteUpdateAsync` / `ExecuteDeleteAsync`"
+explain = """
+Bulk operation (EF Core 7+): dịch thẳng thành một câu `UPDATE` / `DELETE` và **chạy ngay**.
+- Không nạp entity, bỏ qua Change Tracker, không cần `SaveChanges()`
+- Trả về **số dòng bị ảnh hưởng** → `0` thì trả 404
+
+```
+var deleted = await _db.Todos.Where(t => t.Id == id).ExecuteDeleteAsync();
+await _db.Todos.Where(t => t.IsDone)
+    .ExecuteUpdateAsync(s => s.SetProperty(t => t.Title, t => t.Title + " ✓"));
+```
+
+Entity đang được track trong context **không** được cập nhật theo.
+"""
+level = "core"
+topics = ["update-strategies"]
+
+[[theory]]
+term = "Các lệnh vòng đời migration"
+explain = """
+- `dotnet ef migrations add <Tên>`: so model với snapshot → sinh file `Up` / `Down`, chưa đụng database
+- `dotnet ef migrations list`: liệt kê, cái chưa áp dụng có `(Pending)`
+- `dotnet ef database update`: chạy `Up` của mọi migration còn Pending
+- `dotnet ef database update <Tên>`: **rollback** — chạy `Down` của các migration sau `<Tên>`; `update 0` lùi hết
+- `dotnet ef migrations remove`: xóa file migration cuối + khôi phục snapshot (từ chối nếu đã áp dụng)
+- `dotnet ef migrations script`: sinh SQL để review / deploy
+- `dotnet ef migrations has-pending-model-changes` (EF 8+): model đổi mà quên tạo migration chưa
+"""
+level = "core"
+topics = ["migrations-lifecycle"]
+
+[[theory]]
+term = "Dapper"
+explain = """
+Micro-ORM: tập extension method trên `IDbConnection`. Bạn tự viết SQL, Dapper chạy và **map từng dòng thành object theo tên cột** (không phân biệt hoa thường).
+- `QueryAsync<T>`: nhiều dòng · `QuerySingleOrDefaultAsync<T>` / `QueryFirstOrDefaultAsync<T>`: một dòng
+- `ExecuteAsync`: `INSERT` / `UPDATE` / `DELETE`, trả số dòng · `ExecuteScalarAsync<T>`: một giá trị
+- Tham số: `@Ten` trong SQL ↔ property của object truyền vào, vd. `new { Id = id }`
+- Connection đóng thì Dapper tự mở / đóng; `await using` để trả về pool
+- Không Change Tracker, không migration, không LINQ — overhead gần như ADO.NET thuần
+"""
+level = "core"
+topics = ["dapper-basics"]
+
+[[theory]]
+term = "Đo hiệu năng query cho đúng"
+explain = """
+- Chạy bản **Release**, **tắt log SQL** (ghi log ra console tốn thời gian hơn cả query)
+- **Chạy nháp** trước (JIT, mở connection pool, EF biên dịch query) rồi mới đo
+- Đo **nhiều lần** lấy trung bình; chạy cả lượt đo vài lần vì số dao động (GC, máy)
+- Mỗi lần đo dùng scope / `DbContext` mới như một request thật
+- So sánh **tỉ lệ**, không so số tuyệt đối giữa các máy
+- Đo nghiêm túc: **BenchmarkDotNet**
+"""
+level = "core"
+topics = ["benchmarking"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Chuyển API từ store in-memory Singleton (`ConcurrentDictionary`) sang EF Core, những gì thay đổi về lưu trữ, lifetime và sinh Id?"
+a = """
+- **Dữ liệu:** từ RAM của process (restart là mất) sang database — còn sau khi restart
+- **Lifetime:** store phải Singleton vì chính nó giữ dữ liệu; `DbContext` là Scoped vì dữ liệu nằm ở database, context chỉ là unit of work của một request
+- **Thread-safety:** store dùng chung nên tự lo (`ConcurrentDictionary`, `Interlocked`); mỗi request một context nên không cần
+- **Sinh Id:** từ `Interlocked.Increment` sang database (`AUTOINCREMENT` / `IDENTITY`), có giá trị sau `SaveChangesAsync()`
+"""
+level = "core"
+topics = ["dbcontext-di"]
+
+[[qa]]
+q = "Cập nhật một dòng bằng \"tìm rồi gán property\", bằng `Update(entity)` và bằng `ExecuteUpdateAsync` khác nhau thế nào?"
+a = """
+- **Tìm rồi gán** (`FindAsync` → gán → `SaveChangesAsync`): 2 lệnh SQL; không thấy → 404; `UPDATE` chỉ cột đã đổi; chỉ sửa property cho phép
+- **`Update(entity)`** với object tự tạo / client gửi: 1 lệnh, `UPDATE` **mọi cột**; id không tồn tại → `DbUpdateConcurrencyException` (500)
+- **`ExecuteUpdateAsync`:** 1 lệnh chạy ngay, bỏ qua Change Tracker và `SaveChanges`, trả số dòng ảnh hưởng — hợp cập nhật hàng loạt
+"""
+level = "core"
+topics = ["update-strategies"]
+
+[[qa]]
+q = "Action POST nhận thẳng entity `TodoItem` rồi `Add()`. Client gửi kèm `\"id\"` thì có vấn đề gì? Chặn thế nào?"
+a = """
+- EF thấy khóa khác 0 nên `INSERT` **đúng Id client chọn**; trùng Id đã có → `DbUpdateException` (UNIQUE constraint) → 500
+- Đây là **overposting**: client gửi được cả trường không được phép sửa
+- Chặn tạm: `todo.Id = 0` trước `Add()` để database tự sinh
+- Chuẩn: nhận **DTO** chỉ có các trường cho phép (vd. `CreateTodoRequest { Title }`) rồi map sang entity
+"""
+level = "core"
+topics = ["crud-api"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào chọn Dapper, khi nào chọn EF Core?"
+a = """
+- **EF Core:** CRUD và nghiệp vụ nhiều bảng — LINQ kiểm tra lúc compile, Change Tracker, migration, quan hệ, ít code
+- **Dapper:** query đọc phức tạp (nhiều `JOIN`, `GROUP BY`, báo cáo), chỗ cần tốc độ tối đa — tự kiểm soát SQL, nhưng sai tên cột chỉ lộ ra lúc chạy, không tracking / migration
+- **Dùng chung được** trong một project: EF Core cho ghi + CRUD, Dapper cho vài query đọc nặng (cùng connection: `_db.Database.GetDbConnection()`)
+"""
+level = "core"
+topics = ["ef-vs-dapper"]
+
+[[qa]]
+q = "Một endpoint đọc dữ liệu bằng EF Core bị chậm. Có nên chuyển ngay sang Dapper không? Nên làm gì trước?"
+a = """
+Không — đo trước, sửa cách query trước. Số đo (2000 dòng, SQLite):
+- N+1 → 1 query: nhanh hơn **~12 lần**
+- Tracking → `AsNoTracking`: nhanh hơn **~2 lần**
+- `AsNoTracking` → Dapper: nhanh hơn chỉ **~15%**
+
+Thứ tự: bật log SQL xem có N+1 / query thừa → projection chỉ lấy cột cần → `AsNoTracking` cho query chỉ đọc → index → chỉ khi vẫn chưa đủ mới viết query đó bằng Dapper.
+"""
+level = "core"
+topics = ["ef-vs-dapper", "benchmarking"]
+
+[[qa]]
+q = "Viết SQL bằng Dapper thì tránh SQL injection thế nào? Validate input có đủ không?"
+a = """
+- Dùng **query có tham số**: `WHERE Title = @Title` + `new { Title = title }` — giá trị gửi riêng, database coi là **dữ liệu**, không bao giờ là lệnh SQL
+- **Không** nối chuỗi: `$"... WHERE Title = '{title}'"` → gửi `x' OR '1'='1` là lấy được mọi dòng
+- Validate input **không đủ**: dữ liệu hợp lệ vẫn có ký tự `'` (vd. `O'Brien`), và chỉ cần quên một chỗ là thủng — validate chỉ là lớp bảo vệ thêm
+- EF Core: LINQ và `FromSql($"...")` tự tham số hóa; `FromSqlRaw` với chuỗi tự nối thì vẫn dính
+"""
+level = "core"
+topics = ["sql-injection"]
+
+[[qa]]
+q = "Sửa N+1 bằng projection `Select(...)` hay bằng `Include(...)` — chọn khi nào?"
+a = """
+- **Projection** `Select(c => new Dto { Total = c.Todos.Count })`: cần **vài cột / số tổng hợp** → EF dịch thành một câu SQL (subquery / `JOIN`), chỉ lấy đúng dữ liệu cần, không track
+- **`Include(c => c.Todos)`**: cần **entity đầy đủ kèm dữ liệu con** (vd. để sửa rồi `SaveChanges`) → `JOIN`, kéo về mọi cột của bảng con
+- Đếm / thống kê mà dùng `Include` rồi đếm trong C# là kéo về hàng nghìn dòng thừa
+"""
+level = "core"
+topics = ["n-plus-one"]
+
+[[qa]]
+q = "Endpoint DELETE: vì sao `ExecuteDeleteAsync` tốt hơn \"tìm entity rồi `Remove()` + `SaveChangesAsync()`\"?"
+a = """
+- 1 lệnh SQL thay vì 2 (`SELECT` + `DELETE`)
+- Không có khe hở giữa "kiểm tra" và "xóa": request khác xóa mất item ở giữa thì cách cũ ném `DbUpdateConcurrencyException` (500)
+- Vẫn biết không tồn tại: số dòng bị xóa = `0` → 404
+"""
+level = "basic"
+topics = ["update-strategies"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Đăng ký `AddSingleton<TodoRepository>()`, constructor của `TodoRepository` nhận `AppDbContext` (đăng ký bằng `AddDbContext`). Chạy app ở Development thì sao?"
+options = [
+    "App không khởi động: `Cannot consume scoped service 'AppDbContext' from singleton 'TodoRepository'`",
+    "Chạy bình thường, mỗi request một `AppDbContext` mới",
+    "Chạy bình thường, nhưng lỗi ở request đầu tiên",
+    "Compiler báo lỗi lifetime",
+]
+answer = "A"
+explain = "Development bật kiểm tra scope khi build container → ném lỗi ngay. Production không kiểm tra → một `DbContext` bị mọi request dùng chung (captive dependency). Service dùng `DbContext` phải là Scoped."
+level = "core"
+topics = ["dbcontext-di"]
+pitfall = true
+
+[[quiz]]
+q = "Web API đăng ký `AddDbContext` trong `Program.cs`, không có `IDesignTimeDbContextFactory`. `dotnet ef migrations add` lấy cấu hình `DbContext` từ đâu?"
+options = [
+    "Từ `OnConfiguring` — bắt buộc phải có",
+    "Build project rồi chạy phần builder của `Program.cs`, lấy `DbContext` đã đăng ký trong DI",
+    "Đọc thẳng `appsettings.json`, không chạy code",
+    "Không lấy được — Web API bắt buộc phải có design-time factory",
+]
+answer = "B"
+explain = "Tool dựng host từ `Program.cs` để lấy service đã đăng ký. Cần package `Microsoft.EntityFrameworkCore.Design`; factory chỉ cần khi không dựng được host (vd. `DbContext` ở class library riêng)."
+level = "basic"
+topics = ["dbcontext-di"]
+
+[[quiz]]
+q = "PUT viết `input.Id = id; _db.Todos.Update(input); await _db.SaveChangesAsync();` (không tìm trước). Gọi với id `99999` không tồn tại. Kết quả?"
+options = [
+    "204 — `UPDATE` không khớp dòng nào nhưng không lỗi",
+    "404 — EF tự kiểm tra tồn tại",
+    "500 — `DbUpdateConcurrencyException`: expected to affect 1 row(s), but actually affected 0",
+    "EF tự `INSERT` dòng mới với Id 99999",
+]
+answer = "C"
+explain = "`Update()` đánh dấu entity `Modified` mà không kiểm tra database. `SaveChanges` mong `UPDATE` ảnh hưởng đúng 1 dòng, được 0 → coi như xung đột. Cách đúng: tìm trước → 404, hoặc `ExecuteUpdateAsync` rồi kiểm tra số dòng."
+level = "core"
+topics = ["update-strategies"]
+pitfall = true
+
+[[quiz]]
+q = "`await _db.Todos.Where(t => t.Id == id).ExecuteDeleteAsync()` — điều nào đúng?"
+options = [
+    "Phải gọi `SaveChangesAsync()` sau đó thì mới xóa",
+    "Nạp entity vào Change Tracker rồi đánh dấu `Deleted`",
+    "Trả `bool` cho biết có xóa được không",
+    "Chạy ngay một câu `DELETE`, trả số dòng bị xóa",
+]
+answer = "D"
+explain = "Bulk operation (EF 7+) chạy thẳng SQL, bỏ qua Change Tracker và `SaveChanges`, trả `int` số dòng ảnh hưởng → `0` thì 404."
+level = "basic"
+topics = ["update-strategies"]
+
+[[quiz]]
+q = "Đã áp dụng `InitialCreate` và `AddPriority`. Chạy `dotnet ef database update InitialCreate` rồi `dotnet ef migrations list`. Kết quả?"
+options = [
+    "`InitialCreate`, `AddPriority (Pending)` — file vẫn còn, chỉ database lùi lại",
+    "Chỉ còn `InitialCreate` — file `AddPriority` bị xóa",
+    "`InitialCreate (Pending)`, `AddPriority (Pending)`",
+    "Báo lỗi vì phải `migrations remove` trước",
+]
+answer = "A"
+explain = "`database update <Tên>` chỉ chạy `Down` và xóa dòng khỏi `__EFMigrationsHistory`. Muốn bỏ file migration thì `migrations remove` sau đó."
+level = "basic"
+topics = ["migrations-lifecycle"]
+
+[[quiz]]
+q = "Thêm property `Priority`, tạo `AddPriority`, rollback rồi `dotnet ef migrations remove` thành công. Property `Priority` trong class entity thì sao?"
+options = [
+    "Bị xóa cùng migration",
+    "Vẫn còn — `remove` chỉ xóa file migration và khôi phục snapshot; quên xóa thì lần `migrations add` sau sinh lại cột",
+    "Bị comment lại",
+    "EF báo lỗi vì model và snapshot lệch nhau",
+]
+answer = "B"
+explain = "Tool không sửa code model. Sau khi `remove` phải tự xóa property; kiểm tra bằng `dotnet ef migrations has-pending-model-changes`."
+level = "core"
+topics = ["migrations-lifecycle"]
+pitfall = true
+
+[[quiz]]
+q = "SQLite: rollback một migration đã thêm cột `Priority` (có dữ liệu). EF làm gì?"
+options = [
+    "`ALTER TABLE ... DROP COLUMN`, dữ liệu các cột khác giữ nguyên, `Priority` được lưu tạm để khôi phục",
+    "Báo lỗi — SQLite không cho xóa cột",
+    "Dựng lại bảng: tạo `ef_temp_Todos`, chép các cột còn lại, xóa bảng cũ, đổi tên — dữ liệu cột `Priority` mất",
+    "Chỉ xóa dòng trong `__EFMigrationsHistory`, cột vẫn còn",
+]
+answer = "C"
+explain = "SQLite hỗ trợ `ALTER TABLE` hạn chế nên EF dựng lại bảng (table rebuild). Rollback là mất dữ liệu cột bị drop → đọc `Down` và backup trước khi rollback."
+level = "core"
+topics = ["migrations-lifecycle"]
+pitfall = true
+
+[[quiz]]
+q = "EF Core 9+ tạo thêm bảng `__EFMigrationsLock` trong database. Bảng này để làm gì?"
+options = [
+    "Lưu danh sách migration đã áp dụng",
+    "Khóa các bảng không cho app ghi khi đang chạy",
+    "Lưu snapshot của model",
+    "Khóa độc quyền để hai tiến trình không chạy migration cùng lúc",
+]
+answer = "D"
+explain = "Khi `database update` / `Migrate()` chạy, EF giữ khóa ở bảng này (log: `Acquiring an exclusive lock for migration application`). Danh sách migration đã áp dụng nằm ở `__EFMigrationsHistory`."
+level = "basic"
+topics = ["migrations-lifecycle"]
+
+[[quiz]]
+q = "Lệnh nào phát hiện \"đã sửa entity nhưng quên tạo migration\" — hợp để chạy trong CI?"
+options = [
+    "`dotnet ef migrations has-pending-model-changes`",
+    "`dotnet ef migrations list`",
+    "`dotnet ef database update --dry-run`",
+    "`dotnet ef dbcontext info`",
+]
+answer = "A"
+explain = "EF 8+: so model hiện tại với snapshot, khớp thì báo \"No changes have been made to the model since the last migration\", lệch thì exit code khác 0. `migrations list` chỉ cho biết migration nào chưa áp dụng vào database."
+level = "basic"
+topics = ["migrations-lifecycle"]
+
+[[quiz]]
+q = "Dapper: `SELECT c.Id, c.Name, COUNT(t.Id) FROM ...` map vào class có property `Total`. Kết quả?"
+options = [
+    "Exception: không tìm thấy cột `Total`",
+    "Không lỗi — cột không khớp tên property nào bị bỏ qua, `Total` luôn bằng `0`",
+    "Dapper tự map cột thứ 3 vào property thứ 3",
+    "`Total` là `null`",
+]
+answer = "B"
+explain = "Dapper map theo **tên** cột và im lặng bỏ qua cái không khớp. Cột tính toán phải đặt alias `AS Total`. Lỗi kiểu này chỉ lộ ra khi dữ liệu sai."
+level = "core"
+topics = ["dapper-basics"]
+pitfall = true
+
+[[quiz]]
+q = "Dapper + SQLite: map `COUNT(...)` vào `record CategorySummary(int Id, string Name, int Total, int Done)`. Kết quả?"
+options = [
+    "Map bình thường",
+    "`Total`, `Done` bằng 0",
+    "`InvalidOperationException`: cần constructor khớp `(System.Int64 Id, ..., System.Int64 Total, System.Int64 Done)`",
+    "Compiler báo lỗi",
+]
+answer = "C"
+explain = "SQLite trả mọi số nguyên là `Int64`; map qua constructor thì Dapper đòi đúng kiểu. Dùng class có property `{ get; set; }` (Dapper tự chuyển `Int64` → `int`) hoặc tham số `long`."
+level = "basic"
+topics = ["dapper-basics"]
+pitfall = true
+
+[[quiz]]
+q = "`QuerySingleOrDefaultAsync<T>` gặp câu SQL trả về **2 dòng**. Chuyện gì xảy ra?"
+options = [
+    "Trả dòng đầu tiên",
+    "Trả `null`",
+    "Trả dòng cuối cùng",
+    "Ném `InvalidOperationException`",
+]
+answer = "D"
+explain = "`Single` = đúng 0 hoặc 1 dòng, nhiều hơn là lỗi (giống LINQ). Chỉ cần dòng đầu thì dùng `QueryFirstOrDefaultAsync<T>`."
+level = "basic"
+topics = ["dapper-basics"]
+
+[[quiz]]
+q = "`_db.Categories.Include(c => c.Todos).Select(c => new CategorySummary { Total = c.Todos.Count })` — `Include` có tác dụng gì?"
+options = [
+    "Không — kết quả là DTO nên EF bỏ qua `Include`, chỉ lấy đúng những gì dùng trong `Select`",
+    "Nạp toàn bộ Todos rồi đếm trong bộ nhớ",
+    "Bắt buộc phải có, thiếu thì `c.Todos.Count` luôn bằng 0",
+    "Sinh thêm một query riêng cho Todos",
+]
+answer = "A"
+explain = "`Include` chỉ có tác dụng khi kết quả cuối là entity. Với projection, EF dịch `c.Todos.Count` thành subquery `COUNT(*)` trong cùng câu SQL."
+level = "core"
+topics = ["n-plus-one"]
+
+[[quiz]]
+q = "SQL thống kê `Categories c LEFT JOIN Todos t ON t.CategoryId = c.Id GROUP BY c.Id`. Với category **không có todo nào**, `COUNT(*)` và `COUNT(t.Id)` ra bao nhiêu?"
+options = [
+    "Cả hai đều 0",
+    "`COUNT(*)` = 1, `COUNT(t.Id)` = 0",
+    "`COUNT(*)` = 0, `COUNT(t.Id)` = 1",
+    "Category đó không xuất hiện trong kết quả",
+]
+answer = "B"
+explain = "`LEFT JOIN` vẫn trả một dòng cho category, các cột của `t` là `NULL`. `COUNT(*)` đếm dòng → 1; `COUNT(t.Id)` bỏ qua `NULL` → 0."
+level = "basic"
+topics = ["dapper-basics"]
+
+[[quiz]]
+q = "Chạy bench so sánh EF Core và Dapper khi log SQL (`Microsoft.EntityFrameworkCore.Database.Command`) đang ở mức `Information`. Số đo bị ảnh hưởng thế nào?"
+options = [
+    "Không ảnh hưởng — log chạy nền",
+    "Cả EF và Dapper đều chậm như nhau",
+    "Các kịch bản EF chậm đi khoảng gấp đôi, Dapper không đổi → so sánh lệch",
+    "Chỉ Dapper chậm đi",
+]
+answer = "C"
+explain = "Ghi log ra console tốn thời gian hơn cả query; Dapper không đi qua logging của EF. Tắt log (đổi trong `appsettings.Development.json` không cần restart), chạy Release, chạy nháp trước khi đo."
+level = "core"
+topics = ["benchmarking"]
+pitfall = true
+
+[[quiz]]
+q = "Query LINQ `_db.Categories.Select(...)` **không có** `OrderBy`. Thứ tự kết quả?"
+options = [
+    "Luôn theo khóa chính tăng dần",
+    "Luôn theo thứ tự thêm vào",
+    "EF tự thêm `ORDER BY` theo khóa chính",
+    "Không được đảm bảo — database trả theo thứ tự nào cũng được",
+]
+answer = "D"
+explain = "Không có `ORDER BY` thì SQL không cam kết thứ tự; SQLite \"tình cờ\" trả theo Id nhưng đổi database / index / kế hoạch thực thi là khác. Cần thứ tự thì luôn `OrderBy`."
+level = "basic"
+topics = ["crud-api"]
+
+[[quiz]]
+q = "Projection `_db.Categories.Select(c => new CategorySummary { ... })` có cần thêm `AsNoTracking()` không?"
+options = [
+    "Có — thiếu thì 50 `CategorySummary` bị track",
+    "Không — Change Tracker chỉ track entity, DTO không bao giờ bị track",
+    "Có — thiếu thì EF sinh thêm query",
+    "Không — nhưng chỉ vì `Select` tự thêm `AsNoTracking`",
+]
+answer = "B"
+explain = "`CategorySummary` không phải entity trong model nên không có gì để track. `AsNoTracking` chỉ có ý nghĩa khi query trả về entity."
+level = "basic"
+topics = ["n-plus-one"]

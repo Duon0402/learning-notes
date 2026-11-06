@@ -1,6 +1,6 @@
 # Anki — Technical
 
-Bộ thẻ ôn tập mục 01 → 08 (theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)), chủ yếu để nhắc lại kiến thức phục vụ phỏng vấn.
+Bộ thẻ ôn tập mục 01 → 09 (theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)), chủ yếu để nhắc lại kiến thức phục vụ phỏng vấn.
 Kỹ năng viết / đọc code thì luyện bằng thực hành, không làm thẻ.
 
 ## Build và import
@@ -26,7 +26,8 @@ Technical
 ├─ 05. Database Fundamentals
 ├─ 06. EF Core Basics
 ├─ 07. EF Core Advanced
-└─ 08. ASP.NET Core Basics
+├─ 08. ASP.NET Core Basics
+└─ 09. ORM & Web API
 ```
 
 ## Viết thẻ
