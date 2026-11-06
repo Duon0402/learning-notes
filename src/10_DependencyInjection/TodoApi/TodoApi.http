@@ -1,0 +1,31 @@
+@TodoApi_HostAddress = http://localhost:5088
+
+GET {{TodoApi_HostAddress}}/api/todos
+
+###
+
+GET {{TodoApi_HostAddress}}/api/categories
+
+###
+
+GET {{TodoApi_HostAddress}}/api/categories/summary
+
+###
+
+# Tạo category mới (chưa có todo → xóa được)
+POST {{TodoApi_HostAddress}}/api/categories
+Content-Type: application/json
+
+{ "name": "Học DI" }
+
+###
+
+# Xóa category: không tồn tại → 404, còn todo → 409, rỗng → 204 (đổi id cho phù hợp)
+DELETE {{TodoApi_HostAddress}}/api/categories/1
+
+###
+
+# Sinh lại dữ liệu mẫu (xóa sạch rồi tạo 50 category × 40 todo)
+POST {{TodoApi_HostAddress}}/api/dev/seed?categories=50&todosPerCategory=40
+
+###
