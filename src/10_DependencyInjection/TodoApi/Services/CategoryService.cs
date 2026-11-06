@@ -1,60 +1,53 @@
-using Microsoft.EntityFrameworkCore;
-using TodoApi.Data;
 using TodoApi.Models;
+using TodoApi.Repositories;
 
 namespace TodoApi.Services
 {
     public class CategoryService : ICategoryService
     {
-        private readonly AppDbContext _db;
+        private readonly ICategoryRepository _categories;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public CategoryService(AppDbContext db)
+        public CategoryService(ICategoryRepository categories, IUnitOfWork unitOfWork)
         {
-            _db = db;
+            _categories = categories;
+            _unitOfWork = unitOfWork;
         }
 
-        public async Task<List<Category>> GetAllAsync()
+        public Task<List<Category>> GetAllAsync()
         {
-            return await _db.Categories.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
+            return _categories.GetAllAsync();
         }
 
-        // Projection → một query (mục 09)
-        public async Task<List<CategorySummary>> GetSummaryAsync()
+        public Task<List<CategorySummary>> GetSummaryAsync()
         {
-            return await _db.Categories.OrderBy(c => c.Id).Select(c => new CategorySummary
-            {
-                Id = c.Id,
-                Name = c.Name,
-                Total = c.Todos.Count,
-                Done = c.Todos.Count(t => t.IsDone)
-            }).ToListAsync();
+            return _categories.GetSummaryAsync();
         }
 
         public async Task<Category> CreateAsync(Category category)
         {
             category.Id = 0;
-            _db.Categories.Add(category);
-            await _db.SaveChangesAsync();
+            _categories.Add(category);
+            await _unitOfWork.SaveChangesAsync();
             return category;
         }
 
         public async Task<DeleteCategoryResult> DeleteAsync(int id)
         {
-            var category = await _db.Categories.FindAsync(id);
+            var category = await _categories.FindAsync(id);
             if (category == null)
             {
                 return DeleteCategoryResult.NotFound;
             }
 
             // Quy tắc nghiệp vụ: category còn todo thì không được xóa
-            var hasTodos = await _db.Todos.AnyAsync(t => t.CategoryId == id);
-            if (hasTodos)
+            if (await _categories.HasTodosAsync(id))
             {
                 return DeleteCategoryResult.HasTodos;
             }
 
-            _db.Categories.Remove(category);
-            await _db.SaveChangesAsync();
+            _categories.Remove(category);
+            await _unitOfWork.SaveChangesAsync();
             return DeleteCategoryResult.Deleted;
         }
     }

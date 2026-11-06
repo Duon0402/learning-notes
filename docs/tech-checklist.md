@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 27 | 108 |
-| 🔴 Bắt buộc | 19 | 65 |
+| Tất cả | 28 | 108 |
+| 🔴 Bắt buộc | 20 | 65 |
 | ⭐ Trọng tâm | 0 | 35 |
 
-**Đang học:** #28 — Refactor project theo Service và Repository, dùng Scrutor auto-registration
+**Đang học:** #29 — IMemoryCache: cache 1 endpoint đọc nhiều
 
 ## Learn the Basics of C#
 
@@ -90,12 +90,12 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Controller chỉ còn gọi Service, không còn logic nghiệp vụ
 - [x] **#27** Repository pattern và Unit of Work - có nên dùng cùng EF Core không · 🔴 Bắt buộc · 90′ → [10_DependencyInjection](../src/10_DependencyInjection/)
   - Kết quả: Note nêu quan điểm của mình kèm lý do
-- [ ] **#28** Refactor project theo Service và Repository, dùng Scrutor auto-registration · 🔴 Bắt buộc · 150′ ⏳ **đang học**
+- [x] **#28** Refactor project theo Service và Repository, dùng Scrutor auto-registration · 🔴 Bắt buộc · 150′ → [10_DependencyInjection](../src/10_DependencyInjection/)
   - Kết quả: Project có cấu trúc tầng rõ ràng, phần đăng ký DI gọn
 
 ## Caching
 
-- [ ] **#29** IMemoryCache: cache 1 endpoint đọc nhiều · 🟡 Nên học · 60′
+- [ ] **#29** IMemoryCache: cache 1 endpoint đọc nhiều · 🟡 Nên học · 60′ ⏳ **đang học**
   - Kết quả: Endpoint có cache, đo được thời gian trước và sau
 - [ ] **#30** ⭐ Distributed Cache: khái niệm và khi nào cần trong hệ nhiều instance · 🔴 Bắt buộc · 60′
   - Kết quả: Note giải thích khác biệt với Memory Cache
