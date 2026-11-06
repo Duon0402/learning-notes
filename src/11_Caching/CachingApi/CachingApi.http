@@ -1,0 +1,41 @@
+@host = http://localhost:5111
+
+# Bước 0 — sinh dữ liệu đủ lớn để thấy chênh lệch: 200 category × 500 todo = 100.000 todo
+POST {{host}}/api/dev/seed?categories=200&todosPerCategory=500
+
+###
+
+# Bước 2 / 5 — gọi nhiều lần, xem header X-Elapsed-Ms của từng lần (lần đầu luôn chậm hơn: JIT, mở kết nối)
+GET {{host}}/api/categories/summary
+
+###
+
+# Bước 5 — thêm todo vào category đầu tiên (đổi categoryId theo dữ liệu), rồi gọi lại summary:
+# total / done của category đó phải tăng ngay, không chờ cache hết hạn
+POST {{host}}/api/todos
+Content-Type: application/json
+
+{ "title": "Học IMemoryCache", "isDone": true, "categoryId": 1 }
+
+###
+
+GET {{host}}/api/todos
+
+###
+
+GET {{host}}/api/categories
+
+###
+
+# Tạo category mới (chưa có todo → xóa được)
+POST {{host}}/api/categories
+Content-Type: application/json
+
+{ "name": "Học Caching" }
+
+###
+
+# Xóa category: không tồn tại → 404, còn todo → 409, rỗng → 204 (đổi id cho phù hợp)
+DELETE {{host}}/api/categories/1
+
+###

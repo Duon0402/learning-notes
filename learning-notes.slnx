@@ -27,4 +27,7 @@
     <Project Path="src/10_DependencyInjection/LifetimeLab/DependencyInjectionLab.csproj" />
     <Project Path="src/10_DependencyInjection/TodoApi/TodoApi.csproj" />
   </Folder>
+  <Folder Name="/src/11_Caching/">
+    <Project Path="src/11_Caching/CachingApi/CachingApi.csproj" />
+  </Folder>
 </Solution>

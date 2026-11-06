@@ -1,0 +1,42 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using CachingApi.Data;
+using CachingApi.Models;
+
+namespace CachingApi.Controllers
+{
+    // Chỉ dùng khi học: xóa sạch dữ liệu rồi sinh dữ liệu mẫu để đo hiệu năng
+    [ApiController]
+    [Route("api/[controller]")]
+    public class DevController : ControllerBase
+    {
+        private readonly AppDbContext _db;
+
+        public DevController(AppDbContext db)
+        {
+            _db = db;
+        }
+
+        // POST api/dev/seed?categories=50&todosPerCategory=40
+        [HttpPost("seed")]
+        public async Task<IActionResult> Seed(int categories = 50, int todosPerCategory = 40)
+        {
+            await _db.Todos.ExecuteDeleteAsync();
+            await _db.Categories.ExecuteDeleteAsync();
+
+            for (var i = 1; i <= categories; i++)
+            {
+                _db.Categories.Add(new Category
+                {
+                    Name = $"Category {i}",
+                    Todos = Enumerable.Range(1, todosPerCategory)
+                        .Select(j => new TodoItem { Title = $"Todo {i}-{j}", IsDone = j % 3 == 0 })
+                        .ToList()
+                });
+            }
+            await _db.SaveChangesAsync();
+
+            return Ok(new { categories, todos = categories * todosPerCategory });
+        }
+    }
+}
