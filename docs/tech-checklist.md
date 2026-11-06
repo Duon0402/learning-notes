@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 24 | 108 |
-| 🔴 Bắt buộc | 16 | 65 |
+| Tất cả | 25 | 108 |
+| 🔴 Bắt buộc | 17 | 65 |
 | ⭐ Trọng tâm | 0 | 35 |
 
-**Đang học:** #25 — Scoped, Transient, Singleton và lỗi captive dependency
+**Đang học:** #26 — Tách Service layer, đăng ký DI cho toàn bộ project
 
 ## Learn the Basics of C#
 
@@ -84,9 +84,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Dependency Injection
 
-- [ ] **#25** Scoped, Transient, Singleton và lỗi captive dependency · 🔴 Bắt buộc · 60′ ⏳ **đang học**
+- [x] **#25** Scoped, Transient, Singleton và lỗi captive dependency · 🔴 Bắt buộc · 60′ → [10_DependencyInjection](../src/10_DependencyInjection/)
   - Kết quả: Note kèm ví dụ code gây lỗi và cách sửa
-- [ ] **#26** Tách Service layer, đăng ký DI cho toàn bộ project · 🔴 Bắt buộc · 60′
+- [ ] **#26** Tách Service layer, đăng ký DI cho toàn bộ project · 🔴 Bắt buộc · 60′ ⏳ **đang học**
   - Kết quả: Controller chỉ còn gọi Service, không còn logic nghiệp vụ
 - [ ] **#27** Repository pattern và Unit of Work - có nên dùng cùng EF Core không · 🔴 Bắt buộc · 90′
   - Kết quả: Note nêu quan điểm của mình kèm lý do
