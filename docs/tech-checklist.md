@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 22 | 108 |
-| 🔴 Bắt buộc | 15 | 65 |
+| Tất cả | 24 | 108 |
+| 🔴 Bắt buộc | 16 | 65 |
 | ⭐ Trọng tâm | 0 | 35 |
 
-**Đang học:** #23 — Nối API ở phần ASP.NET Core Basics với EF Core, bỏ in-memory. Thực hành thêm và rollback migration
+**Đang học:** #25 — Scoped, Transient, Singleton và lỗi captive dependency
 
 ## Learn the Basics of C#
 
@@ -77,14 +77,14 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Object Relational Mapping (EF Core)
 
-- [ ] **#23** Nối API ở phần ASP.NET Core Basics với EF Core, bỏ in-memory. Thực hành thêm và rollback migration · 🔴 Bắt buộc · 150′ ⏳ **đang học**
+- [x] **#23** Nối API ở phần ASP.NET Core Basics với EF Core, bỏ in-memory. Thực hành thêm và rollback migration · 🔴 Bắt buộc · 150′ → [09_Orm_WebApi](../src/09_Orm_WebApi/)
   - Kết quả: API CRUD chạy trên database thật, test đủ 4 endpoint
-- [ ] **#24** Dapper: viết lại vài query, đo hiệu năng so với EF Core, tối ưu 1 endpoint bị N+1 · 🟡 Nên học · 150′
+- [x] **#24** Dapper: viết lại vài query, đo hiệu năng so với EF Core, tối ưu 1 endpoint bị N+1 · 🟡 Nên học · 150′ → [09_Orm_WebApi](../src/09_Orm_WebApi/)
   - Kết quả: Bảng so sánh thời gian chạy giữa EF Core và Dapper
 
 ## Dependency Injection
 
-- [ ] **#25** Scoped, Transient, Singleton và lỗi captive dependency · 🔴 Bắt buộc · 60′
+- [ ] **#25** Scoped, Transient, Singleton và lỗi captive dependency · 🔴 Bắt buộc · 60′ ⏳ **đang học**
   - Kết quả: Note kèm ví dụ code gây lỗi và cách sửa
 - [ ] **#26** Tách Service layer, đăng ký DI cho toàn bộ project · 🔴 Bắt buộc · 60′
   - Kết quả: Controller chỉ còn gọi Service, không còn logic nghiệp vụ
