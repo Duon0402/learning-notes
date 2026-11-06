@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 26 | 108 |
-| 🔴 Bắt buộc | 18 | 65 |
+| Tất cả | 27 | 108 |
+| 🔴 Bắt buộc | 19 | 65 |
 | ⭐ Trọng tâm | 0 | 35 |
 
-**Đang học:** #27 — Repository pattern và Unit of Work - có nên dùng cùng EF Core không
+**Đang học:** #28 — Refactor project theo Service và Repository, dùng Scrutor auto-registration
 
 ## Learn the Basics of C#
 
@@ -88,9 +88,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Note kèm ví dụ code gây lỗi và cách sửa
 - [x] **#26** Tách Service layer, đăng ký DI cho toàn bộ project · 🔴 Bắt buộc · 60′ → [10_DependencyInjection](../src/10_DependencyInjection/)
   - Kết quả: Controller chỉ còn gọi Service, không còn logic nghiệp vụ
-- [ ] **#27** Repository pattern và Unit of Work - có nên dùng cùng EF Core không · 🔴 Bắt buộc · 90′ ⏳ **đang học**
+- [x] **#27** Repository pattern và Unit of Work - có nên dùng cùng EF Core không · 🔴 Bắt buộc · 90′ → [10_DependencyInjection](../src/10_DependencyInjection/)
   - Kết quả: Note nêu quan điểm của mình kèm lý do
-- [ ] **#28** Refactor project theo Service và Repository, dùng Scrutor auto-registration · 🔴 Bắt buộc · 150′
+- [ ] **#28** Refactor project theo Service và Repository, dùng Scrutor auto-registration · 🔴 Bắt buộc · 150′ ⏳ **đang học**
   - Kết quả: Project có cấu trúc tầng rõ ràng, phần đăng ký DI gọn
 
 ## Caching
