@@ -1,0 +1,11 @@
+@DependencyInjectionLab_HostAddress = http://localhost:5246
+
+# Gọi 2 lần, so các Guid giữa 2 lần
+GET {{DependencyInjectionLab_HostAddress}}/lifetimes
+
+###
+
+# Guid của IScopedOperation mà StatsCache (Singleton) đang giữ — gọi 2 lần
+GET {{DependencyInjectionLab_HostAddress}}/cache
+
+###
