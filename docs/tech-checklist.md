@@ -4,15 +4,15 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 **Trọng tâm:** ⭐ Microservices và các phần liên quan — kiến thức mới, phỏng vấn hỏi nhiều, học bằng cách làm trên project cá nhân (project Identity ở `D:\MyData\MyProjects\Identity` đóng vai trò Auth Server). Các phần khác là ôn tập nhưng vẫn học đủ quy trình.
 
-**Nếu chậm tiến độ:** bỏ qua 🟡 Nên học và ⚪ Tuỳ chọn; giữ 🔴 Bắt buộc và mọi buổi ⭐ — ưu tiên những gì JD tuyển dụng đang yêu cầu.
+**Nếu chậm tiến độ:** bỏ mọi buổi ⚪ Tuỳ chọn và các buổi 🟡 Nên học không có ⭐; giữ 🔴 Bắt buộc, 🟡 có ⭐ và mọi buổi PROJECT — ưu tiên những gì JD tuyển dụng đang yêu cầu.
 
 ## Tiến độ
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 28 | 108 |
-| 🔴 Bắt buộc | 20 | 65 |
-| ⭐ Trọng tâm | 0 | 35 |
+| Tất cả | 28 | 109 |
+| 🔴 Bắt buộc | 20 | 70 |
+| ⭐ Trọng tâm | 0 | 36 |
 
 **Đang học:** #29 — IMemoryCache: cache 1 endpoint đọc nhiều
 
@@ -105,6 +105,32 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 - [ ] **#31** ⭐ Docker cơ bản: image, container, volume, network · 🔴 Bắt buộc · 60′
   - Kết quả: Chạy được 1 container SQL Server hoặc PostgreSQL
 
+## Project cá nhân — khởi động sớm
+
+> Học ngay sau Docker (#31) dù số thứ tự lớn hơn (thứ tự: #79 → #45 → #48 → #49): từ #32 trở đi mọi buổi ôn (Redis, logging, API, validation, background job, testing...) **làm trên project cá nhân** thay vì `TodoApi` → vừa ôn vừa có tính năng ghi vào CV. Phần Microservices (#54+) tách chính project này thành nhiều service.
+>
+> **Đã chốt (06/11/2026):** đề tài **TicketHub — hệ thống bán vé sự kiện**, repo GitHub **riêng** (pin lên profile, ghi vào CV); `learning-notes` chỉ giữ ghi chép từng buổi + link sang repo. Bắt đầu là modular monolith, tách dần khi học Microservices. #45 viết use case, ERD chi tiết.
+>
+> | Phần | Làm gì | Buổi áp dụng |
+> |---|---|---|
+> | Identity (project sẵn có) | Đăng nhập, cấp JWT, scope cho từng service | #49, #60–61, #66 |
+> | Event / Catalog | Danh sách sự kiện, hạng vé; đọc nhiều → cache | #32–33 Redis, #38–40 REST / pagination / Swagger, #43–44 |
+> | Booking | Giữ ghế có hạn, chống bán trùng khi nhiều người đặt cùng lúc; nhả ghế quá hạn | #46–47 job nền, #50–53 test, #68 Outbox |
+> | Payment (giả lập) | Thanh toán thành công / lỗi → xác nhận hoặc nhả ghế | #69 Saga (compensating transaction) |
+> | Notification | Gửi email / thông báo realtime khi đặt vé xong | #42 SignalR, #62 tách service đầu tiên, #64–65 RabbitMQ |
+> | Gateway | Một cửa vào cho client, xác thực tập trung | #66 YARP |
+> | Toàn hệ thống | Log, tracing, container, CI/CD, deploy, tính năng AI | #35–37, #57–59, #70–71, #75–78, #84–88 |
+> | Kubernetes | Chạy cả hệ thống trên cluster local, scale nhiều replica → thấy vì sao cần Redis, idempotent consumer, job không chạy trùng | #73, #109 |
+
+- [ ] **#79** ⭐ Clean Architecture và Onion Architecture · 🔴 Bắt buộc · 90′
+  - Kết quả: Chọn kiến trúc cho TicketHub (modular monolith, mỗi module chia tầng) kèm sơ đồ; học trước #45 để dùng khi chốt cấu trúc solution
+- [ ] **#45** CHỐT Ý TƯỞNG PROJECT CÁ NHÂN (TicketHub): viết use case, user story, ERD, cấu trúc thư mục · 🔴 Bắt buộc · 150′
+  - Kết quả: Tài liệu 2 trang mô tả project kèm ERD, cấu trúc solution (modular monolith) và sơ đồ tách service dự kiến
+- [ ] **#48** PROJECT: dựng solution, DbContext, migration, các entity chính · 🔴 Bắt buộc · 90′
+  - Kết quả: Solution chạy được, database đã tạo xong
+- [ ] **#49** PROJECT: CRUD chính, xác thực bằng JWT từ project Identity (`[Authorize]` cơ bản) và phân quyền theo role · 🔴 Bắt buộc · 150′
+  - Kết quả: API có đăng nhập, phân quyền và CRUD đầy đủ
+
 ## Caching
 
 - [ ] **#32** ⭐ Cài Redis bằng Docker và kết nối IDistributedCache · 🔴 Bắt buộc · 90′
@@ -134,7 +160,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Endpoint hỗ trợ phân trang và lọc, test được
 - [ ] **#40** Swagger và OpenAPI: viết tài liệu đầy đủ cho project · 🟡 Nên học · 90′
   - Kết quả: Swagger UI mô tả rõ mọi endpoint kèm ví dụ
-- [ ] **#41** ⭐ HttpClientFactory và Polly (retry, circuit breaker). Đọc hiểu GraphQL và gRPC · 🟡 Nên học · 150′
+- [ ] **#41** ⭐ HttpClientFactory và resilience (retry, circuit breaker bằng Microsoft.Extensions.Http.Resilience — Polly v8). Đọc hiểu GraphQL và gRPC · 🟡 Nên học · 150′
   - Kết quả: Có endpoint gọi API ngoài với retry policy. Note so sánh REST, GraphQL, gRPC
 
 ## Real-Time Communication
@@ -145,17 +171,12 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 ## Object Mapping
 
 - [ ] **#43** AutoMapper: cấu hình mapping giữa DTO và Entity · 🟡 Nên học · 60′
-  - Kết quả: Mapping profile hoạt động, bỏ được mapping thủ công
+  - Kết quả: Mapping profile hoạt động, bỏ được mapping thủ công. Note: AutoMapper từ v15 dùng license thương mại (miễn phí cho tổ chức nhỏ) → so sánh với Mapster / mapping tay
 
 ## Good-to-Know Libraries
 
 - [ ] **#44** FluentValidation: validate request model · 🟡 Nên học · 90′
   - Kết quả: Request sai trả về lỗi rõ ràng kèm mã lỗi chuẩn
-
-## Project cá nhân
-
-- [ ] **#45** CHOT Y TUONG PROJECT CA NHAN: viết use case, user story, ERD, cấu trúc thư mục · 🟡 Nên học · 150′
-  - Kết quả: Tài liệu 2 trang mô tả project kèm ERD và cấu trúc solution
 
 ## Task Scheduling
 
@@ -163,13 +184,6 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: 1 job chạy nền dọn dữ liệu hết hạn
 - [ ] **#47** Hangfire: cài đặt, dashboard và recurring job · 🟡 Nên học · 60′
   - Kết quả: Dashboard chạy được, có 1 job định kỳ
-
-## Project cá nhân
-
-- [ ] **#48** PROJECT: dựng solution, DbContext, migration, các entity chính · 🟡 Nên học · 90′
-  - Kết quả: Solution chạy được, database đã tạo xong
-- [ ] **#49** PROJECT: CRUD chính, Authentication JWT và phân quyền theo role · 🟡 Nên học · 150′
-  - Kết quả: API có đăng nhập, phân quyền và CRUD đầy đủ
 
 ## Testing
 
@@ -204,7 +218,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [ ] **#60** ⭐ Ôn OAuth2 / OpenID Connect trên project Identity: Authorization Code + PKCE, Client Credentials, cấu trúc JWT, access / refresh token · 🔴 Bắt buộc · 90′
   - Kết quả: Note sơ đồ từng flow lấy từ chính project Identity, giải thích được từng claim trong access token
-- [ ] **#61** ⭐ API của project xác thực bằng Identity: AddJwtBearer, kiểm tra audience / scope, policy-based authorization · 🔴 Bắt buộc · 90′
+- [ ] **#61** ⭐ Nâng cấp xác thực của #49: AddJwtBearer chi tiết, kiểm tra audience / scope, policy-based authorization · 🔴 Bắt buộc · 90′
   - Kết quả: Endpoint trả 401 khi thiếu token, 403 khi thiếu scope, 200 với token hợp lệ
 
 ## Microservices — Giao tiếp giữa các service
@@ -213,7 +227,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: 2 service chạy bằng docker-compose, gọi nhau qua HTTP
 - [ ] **#63** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST · 🟡 Nên học · 90′
   - Kết quả: 1 lời gọi gRPC chạy được giữa 2 service + note khi nào chọn gRPC
-- [ ] **#64** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit: publish event, consume event · 🔴 Bắt buộc · 150′
+- [ ] **#64** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event · 🔴 Bắt buộc · 150′
   - Kết quả: Service A publish event, service B consume, chạy trong docker-compose
 - [ ] **#65** ⭐ Messaging tin cậy: retry, dead-letter queue, idempotent consumer, at-least-once delivery · 🔴 Bắt buộc · 90′
   - Kết quả: Consumer lỗi được retry rồi vào DLQ; nhận trùng message không tạo dữ liệu lặp
@@ -242,6 +256,8 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Cả hệ thống chạy bằng 1 AppHost, xem được log / trace trên dashboard
 - [ ] **#73** ⭐ Kubernetes cơ bản: Pod, Deployment, Service, ConfigMap / Secret; chạy 2 service trên cluster local · 🟡 Nên học · 150′
   - Kết quả: 2 service chạy trên K8s local (kind hoặc Docker Desktop), gọi được nhau qua Service
+- [ ] **#109** ⭐ PROJECT: đưa TicketHub lên Kubernetes local và scale (học ngay sau #73) · 🔴 Bắt buộc · 150′
+  - Kết quả: Mỗi service một Deployment, cấu hình qua ConfigMap / Secret, readiness / liveness probe dùng health check của #71; scale Booking lên 2 replica mà đặt vé vẫn đúng (cache dùng Redis, consumer idempotent, job nhả ghế không chạy trùng). RabbitMQ / Redis / DB trong cluster dùng manifest có sẵn
 
 ## Microservices — Chốt
 
@@ -261,8 +277,6 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Software Design and Architecture
 
-- [ ] **#79** ⭐ Clean Architecture và Onion Architecture · 🔴 Bắt buộc · 90′
-  - Kết quả: Vẽ sơ đồ kiến trúc project hiện tại và kiến trúc mục tiêu
 - [ ] **#80** ⭐ Refactor project theo tầng rõ ràng hơn. SOLID với ví dụ thật trong project · 🔴 Bắt buộc · 150′
   - Kết quả: Mỗi nguyên tắc SOLID có 1 ví dụ vi phạm và cách sửa lấy từ project
 
@@ -283,7 +297,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Cấu hình production tách biệt, không lộ secret
 - [ ] **#86** Deploy project lên Azure Free Tier hoặc Railway hoặc Render · 🟡 Nên học · 60′
   - Kết quả: Project chạy được trên internet, có link công khai
-- [ ] **#87** Viết README đầy đủ: mô tả, kiến trúc, cách chạy, ảnh chụp API docs · 🟡 Nên học · 90′
+- [ ] **#87** PROJECT: Viết README đầy đủ: mô tả, kiến trúc, cách chạy, ảnh chụp API docs · 🔴 Bắt buộc · 90′
   - Kết quả: README đủ để người lạ chạy được project trong 10 phút
 - [ ] **#88** Quay video demo 2-3 phút, dọn code, xoá code thừa, chạy analyzer · 🟡 Nên học · 150′
   - Kết quả: Video demo và code sạch, không còn cảnh báo nghiêm trọng
@@ -318,7 +332,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: 3 bài giải được
 - [ ] **#99** ⭐ System Design cơ bản: load balancer, caching layer, CDN, database indexing · ⚪ Tuỳ chọn · 90′
   - Kết quả: Note giải thích từng thành phần bằng lời của mình
-- [ ] **#100** ⭐ Thiết kế thử 1 hệ thống nhỏ (URL shortener hoặc đặt vé) và tự trình bày · ⚪ Tuỳ chọn · 150′
+- [ ] **#100** ⭐ Thiết kế thử 1 hệ thống nhỏ (URL shortener — đặt vé đã có ở TicketHub) và tự trình bày · ⚪ Tuỳ chọn · 150′
   - Kết quả: Bản vẽ kiến trúc kèm 5 phút tự thuyết trình có ghi âm
 
 ## CV, LinkedIn, GitHub profile
