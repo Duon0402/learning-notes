@@ -14,7 +14,8 @@ Ký hiệu: 🧑 = bạn làm · 🤖 = Claude làm.
 
 ### 1. Mở buổi — 🤖
 - Xác định buổi kế tiếp trong [tech-checklist.md](tech-checklist.md); chuyển dấu `⏳ đang học` và dòng **Đang học** ở phần Tiến độ sang buổi đó.
-- Buổi đầu của một mục mới: tạo thư mục `src/NN_TenMuc/` (xem phần C) — 🧑 gõ lệnh tạo project, 🤖 hướng dẫn.
+- Buổi đầu của một mục mới: tạo thư mục `src/NN_TenMuc/` (xem phần C).
+- 🤖 Tạo sẵn phần khung: project, package, model, class rỗng (constructor, namespace), file chép từ mục trước, collection Postman. Chỗ bạn cần viết đánh dấu `TODO (bước N)`; phần 3 của file nháp liệt kê rõ cái gì đã tạo sẵn.
 
 ### 2. Viết README nháp trước — 🤖
 **Trước khi** thực hành, viết nội dung buổi vào file nháp riêng `src/NN_TenMuc/drafts/buoi-N.md` — dễ theo dõi từng buổi, không làm README chính dài dần khi đang học. File nháp theo đúng 6 phần của README, mỗi phần ghi rõ sẽ gộp vào đâu (vd. `## 2. Bản chất (→ README mục 2.L–O)`). README chính chỉ ghi trạng thái và link tới file nháp.
@@ -38,7 +39,7 @@ Quy tắc khi viết:
 - Trả lời các câu **đoán** ở phần 3 **trước** khi chạy code — đoán sai cũng được, đó là lúc học được nhiều nhất.
 
 ### 4. Thực hành — 🧑
-- Tự gõ code theo các bước ở phần 3. Claude không viết code thay; bí thì hỏi để được gợi ý.
+- Tự gõ phần cốt lõi của buổi (các `TODO`) theo các bước ở phần 3. Claude không viết phần này thay; bí thì hỏi để được gợi ý.
 - Chạy, so kết quả với câu đoán, rồi mới mở `<details>`.
 
 ### 5. Review — 🤖
