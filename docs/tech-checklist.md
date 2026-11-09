@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 29 | 109 |
-| 🔴 Bắt buộc | 20 | 70 |
-| ⭐ Trọng tâm | 0 | 36 |
+| Tất cả | 30 | 109 |
+| 🔴 Bắt buộc | 21 | 70 |
+| ⭐ Trọng tâm | 1 | 36 |
 
-**Đang học:** #30 — Distributed Cache: khái niệm và khi nào cần trong hệ nhiều instance
+**Đang học:** #31 — Docker cơ bản: image, container, volume, network
 
 ## Learn the Basics of C#
 
@@ -97,7 +97,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#29** IMemoryCache: cache 1 endpoint đọc nhiều · 🟡 Nên học · 60′ ✅ **xong** → [src/11_Caching](../src/11_Caching/)
   - Kết quả: Endpoint có cache, đo được thời gian trước và sau
-- [ ] **#30** ⭐ Distributed Cache: khái niệm và khi nào cần trong hệ nhiều instance · 🔴 Bắt buộc · 60′
+- [x] **#30** ⭐ Distributed Cache: khái niệm và khi nào cần trong hệ nhiều instance · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/11_Caching](../src/11_Caching/)
   - Kết quả: Note giải thích khác biệt với Memory Cache
 
 ## Containerization (cần trước khi dùng Redis)

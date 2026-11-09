@@ -1,0 +1,350 @@
+{
+  "info": {
+    "name": "DistributedCacheDemo (mục 11) - buổi 30",
+    "description": "Buổi 30: IDistributedCache (AddDistributedMemoryCache). Instance A: profile http (http://localhost:5112). Instance B: terminal thứ hai `dotnet run --project src/11_Caching/DistributedCacheDemo --no-build --launch-profile http --urls http://localhost:5113`. Chạy cả collection bằng Collection Runner — request phụ thuộc nhau theo thứ tự. Xem X-Elapsed-Ms trong Console.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Chuẩn bị dữ liệu",
+      "item": [
+        {
+          "name": "Seed 200 category × 500 todo -> 200",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{a}}/api/dev/seed?categories=200&todosPerCategory=500",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "seed"
+              ],
+              "query": [
+                {
+                  "key": "categories",
+                  "value": "200"
+                },
+                {
+                  "key": "todosPerCategory",
+                  "value": "500"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bước 5 - một instance (5112)",
+      "item": [
+        {
+          "name": "1. GET summary (miss: query DB) -> lưu category đầu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{a}}/api/categories/summary",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const first = pm.response.json()[0];",
+                  "pm.collectionVariables.set(\"catId\", first.id);",
+                  "pm.collectionVariables.set(\"totalA\", first.total);",
+                  "console.log(pm.info.requestName, \"X-Elapsed-Ms =\", pm.response.headers.get(\"X-Elapsed-Ms\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. GET summary lần nữa (hit) -> total không đổi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{a}}/api/categories/summary",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json()[0];",
+                  "pm.test(\"Total giống lần 1\", () => pm.expect(first.total).to.eql(Number(pm.collectionVariables.get(\"totalA\"))));",
+                  "console.log(pm.info.requestName, \"X-Elapsed-Ms =\", pm.response.headers.get(\"X-Elapsed-Ms\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. POST todo qua 5112 -> 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{a}}/api/todos",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "todos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Ghi qua instance A\",\n  \"isDone\": true,\n  \"categoryId\": {{catId}}\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. GET summary -> total tăng ngay (RemoveAsync chạy)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{a}}/api/categories/summary",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json()[0];",
+                  "const expected = Number(pm.collectionVariables.get(\"totalA\")) + 1;",
+                  "pm.test(\"Total = trước + 1\", () => pm.expect(first.total).to.eql(expected));",
+                  "pm.collectionVariables.set(\"totalA\", first.total);",
+                  "console.log(pm.info.requestName, \"X-Elapsed-Ms =\", pm.response.headers.get(\"X-Elapsed-Ms\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bước 6 - hai instance (chạy thêm 5113 trước)",
+      "item": [
+        {
+          "name": "5. GET summary ở 5113 -> 5113 cache bản của nó",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{b}}/api/categories/summary",
+              "host": [
+                "{{b}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"5113 đang chạy, status 200\", () => pm.response.to.have.status(200));",
+                  "const first = pm.response.json()[0];",
+                  "pm.collectionVariables.set(\"totalB\", first.total);",
+                  "pm.test(\"Lúc này hai instance khớp nhau\", () => pm.expect(first.total).to.eql(Number(pm.collectionVariables.get(\"totalA\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. POST todo qua 5113 -> 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{b}}/api/todos",
+              "host": [
+                "{{b}}"
+              ],
+              "path": [
+                "api",
+                "todos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Ghi qua instance B\",\n  \"isDone\": true,\n  \"categoryId\": {{catId}}\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. GET summary ở 5113 -> total tăng (B tự xóa cache của nó)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{b}}/api/categories/summary",
+              "host": [
+                "{{b}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json()[0];",
+                  "pm.test(\"5113: total = trước + 1\", () => pm.expect(first.total).to.eql(Number(pm.collectionVariables.get(\"totalB\")) + 1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. GET summary ở 5112 -> VẪN CŨ (RemoveAsync ở B không chạm RAM của A)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{a}}/api/categories/summary",
+              "host": [
+                "{{a}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json()[0];",
+                  "console.log(\"5112 total =\", first.total, \"| 5113 total =\", Number(pm.collectionVariables.get(\"totalB\")) + 1);",
+                  "pm.test(\"5112 vẫn trả số cũ (cache lệch giữa 2 instance)\", () => pm.expect(first.total).to.eql(Number(pm.collectionVariables.get(\"totalA\"))));",
+                  "// Đợi ~60 giây (absolute expiration) rồi gửi lại riêng request này → 5112 mới thấy số mới, test này sẽ fail đúng như mong đợi"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "a",
+      "value": "http://localhost:5112"
+    },
+    {
+      "key": "b",
+      "value": "http://localhost:5113"
+    },
+    {
+      "key": "catId",
+      "value": ""
+    },
+    {
+      "key": "totalA",
+      "value": ""
+    },
+    {
+      "key": "totalB",
+      "value": ""
+    }
+  ]
+}

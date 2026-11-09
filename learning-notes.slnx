@@ -29,5 +29,6 @@
   </Folder>
   <Folder Name="/src/11_Caching/">
     <Project Path="src/11_Caching/CachingApi/CachingApi.csproj" />
+    <Project Path="src/11_Caching/DistributedCacheDemo/DistributedCacheDemo.csproj" />
   </Folder>
 </Solution>

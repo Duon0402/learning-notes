@@ -1,0 +1,39 @@
+@a = http://localhost:5112
+@b = http://localhost:5113
+# Id category KHÔNG quay lại 1 sau mỗi lần seed (SQLite AUTOINCREMENT) → lấy id category đầu từ GET summary rồi sửa ở đây
+@categoryId = 1
+
+# Bước 0 — sinh dữ liệu: 200 category × 500 todo = 100.000 todo
+POST {{a}}/api/dev/seed?categories=200&todosPerCategory=500
+
+###
+
+# Bước 2 / 5 — gọi nhiều lần, xem header X-Elapsed-Ms (bỏ lần đầu: JIT, mở kết nối)
+GET {{a}}/api/categories/summary
+
+###
+
+# Bước 5 — kiểm tra invalidation trên một instance: thêm todo rồi gọi lại summary ở trên,
+# total / done của category 1 phải tăng ngay
+POST {{a}}/api/todos
+Content-Type: application/json
+
+{ "title": "Học Distributed Cache", "isDone": true, "categoryId": {{categoryId}} }
+
+###
+
+# Bước 6 — hai instance (5112 và 5113) dùng chung database.
+# 1. GET summary ở 5112 và ở 5113 (cả hai cache lại)
+GET {{b}}/api/categories/summary
+
+###
+
+# 2. Thêm todo qua 5113
+POST {{b}}/api/todos
+Content-Type: application/json
+
+{ "title": "Ghi qua instance B", "isDone": true, "categoryId": {{categoryId}} }
+
+###
+
+# 3. Gọi lại GET {{a}} (request bước 2) và GET {{b}} (request ở trên) → so total của category 1
