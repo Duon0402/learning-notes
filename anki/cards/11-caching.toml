@@ -1,0 +1,319 @@
+# 11. Caching — roadmap.sh/aspnet-core: Caching
+# (IMemoryCache, expiration, invalidation, IDistributedCache, nhiều instance)
+# Phiên bản tham chiếu: .NET 10, Microsoft.Extensions.Caching.Memory, IDistributedCache (AddDistributedMemoryCache)
+# Redis (#32–33) bổ sung sau khi học trên TicketHub
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Cache-aside: khi nào nên cache"
+explain = """
+Giữ **bản sao kết quả** ở chỗ đọc nhanh hơn nguồn gốc: đọc cache → có thì trả → không có thì query nguồn, lưu vào cache rồi trả.
+
+Đáng cache khi đủ cả ba:
+- **Đọc nhiều, ghi ít**
+- **Tốn công tạo** (query nặng, gọi API ngoài, tính toán)
+- **Chấp nhận dữ liệu cũ** trong một khoảng ngắn — không cache số dư, tồn kho lúc đặt hàng
+
+Đo thật: summary 100.000 todo ~17 ms → cache hit ~0,4 ms. Lần gọi đầu **không** nhanh hơn (cache rỗng).
+"""
+level = "core"
+topics = ["cache-basics"]
+
+[[theory]]
+term = "`IMemoryCache`"
+explain = """
+- `builder.Services.AddMemoryCache()` → **Singleton**; `AddControllers()` không tự đăng ký
+- Lưu **tham chiếu object** trong RAM của chính process → nhanh nhất, không serialize
+- Restart app là mất; mỗi instance một cache riêng
+- API: `GetOrCreateAsync(key, async entry => ...)` (có sẵn get → miss → tạo → lưu), `TryGetValue` + `Set`, `Remove`
+- Mặc định **không giới hạn** kích thước
+"""
+level = "core"
+topics = ["memory-cache"]
+
+[[theory]]
+term = "Absolute và sliding expiration"
+explain = """
+- **Absolute** (`AbsoluteExpirationRelativeToNow`): hết hạn sau một khoảng cố định **tính từ lúc lưu**, dù có ai đọc hay không → dữ liệu cũ tối đa đúng khoảng đó
+- **Sliding** (`SlidingExpiration`): hết hạn nếu **không ai đọc** trong một khoảng; mỗi lần đọc gia hạn lại
+- Chỉ sliding: entry đọc liên tục **không bao giờ** hết hạn → quên invalidation thì dữ liệu cũ sống mãi
+- Dùng sliding thì luôn kèm absolute làm trần
+"""
+level = "core"
+topics = ["expiration"]
+
+[[theory]]
+term = "Cache invalidation"
+explain = """
+Xóa (hoặc cập nhật) bản trong cache khi dữ liệu nguồn đổi → người dùng thấy ngay, không chờ hết hạn.
+
+Cách tìm chỗ phải xóa — đi từ **dữ liệu**, không từ service:
+1. Cache này phụ thuộc **những bảng nào**? (summary category đếm todo → `Categories` + `Todos`)
+2. Tìm **mọi chỗ ghi** vào các bảng đó — kể cả seed, import, job nền
+3. `Remove(key)` **sau khi lưu thành công**; key đặt một chỗ (`CacheKeys`)
+
+Expiration vẫn cần làm lưới an toàn cho chỗ bị quên.
+"""
+level = "core"
+topics = ["invalidation"]
+
+[[theory]]
+term = "`IDistributedCache`"
+explain = """
+Interface chung cho cache nằm **ngoài process** (Redis, SQL Server…) — đổi kho chỉ đổi một dòng đăng ký, code service giữ nguyên.
+- Chỉ làm việc với `byte[]`: `GetAsync` (trả **`null`** khi miss), `SetAsync(key, bytes, DistributedCacheEntryOptions)`, `RemoveAsync`, `RefreshAsync`
+- Phải tự **serialize / deserialize** (vd. `JsonSerializer.SerializeToUtf8Bytes`); có extension `GetStringAsync` / `SetStringAsync`, **không** có `GetAsync<T>`
+- Không có `GetOrCreateAsync` → tự viết get → `null` thì query → set
+- `AddDistributedMemoryCache()` = bản RAM của từng process, **không chia sẻ** → chỉ dev / test
+"""
+level = "core"
+topics = ["distributed-cache"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Hệ thống có 3 instance sau load balancer, mỗi instance cache summary bằng `IMemoryCache`. Một instance thêm todo thì chuyện gì xảy ra? Sửa thế nào?"
+a = """
+- Instance ghi tự `Remove` cache của nó → thấy số mới; 2 instance kia vẫn giữ bản cũ tới khi hết hạn → cùng người dùng F5 có thể thấy hai con số khác nhau
+- Sửa chuẩn: distributed cache (Redis) — mọi instance dùng chung một kho, `RemoveAsync` ở đâu cũng có tác dụng
+- Nếu buộc giữ `IMemoryCache`: rút ngắn expiration — chỉ giảm thời gian lệch, không hết lệch
+"""
+level = "core"
+topics = ["multi-instance"]
+
+[[qa]]
+q = "Khi viết code, `IDistributedCache` khác `IMemoryCache` ở đâu? Vì sao nó chỉ nhận `byte[]`?"
+a = """
+- Không có `GetOrCreateAsync` → tự viết get → `null` thì query → set
+- Tự serialize / deserialize; không có `GetAsync<T>`
+- Options qua `DistributedCacheEntryOptions`; xóa bằng `RemoveAsync`
+- Mỗi lần đọc deserialize ra **object mới** → sửa object lấy ra không ảnh hưởng cache
+- `byte[]` vì kho nằm ngoài process (Redis, SQL Server) không hiểu object C#; interface dùng kiểu chung nhất để đổi kho không phải sửa code
+"""
+level = "core"
+topics = ["serialization"]
+
+[[qa]]
+q = "Khi nào vẫn nên dùng `IMemoryCache` thay vì Redis?"
+a = """
+- Một instance, chấp nhận mất cache khi restart
+- Nhiều instance nhưng dữ liệu **gần như không đổi** hoặc lệch vài giây không sao (cấu hình, danh mục tỉnh thành)
+- Lợi thế: nhanh nhất (không mạng, không serialize), không thêm hạ tầng, không lo Redis sập
+- Cần nhất quán ngay giữa nhiều instance hoặc sống qua deploy → Redis
+- Kết hợp RAM tầng 1 + Redis tầng 2 = `HybridCache` (.NET 9+)
+"""
+level = "core"
+topics = ["memory-vs-distributed"]
+
+[[qa]]
+q = "Cache stampede là gì? Chống thế nào?"
+a = """
+- Cache hết hạn (hoặc rỗng) đúng lúc đông request → mọi request cùng thấy miss, cùng chạy query nặng → database bị dồn tải đúng lúc cache lẽ ra phải đỡ
+- `IMemoryCache.GetOrCreateAsync` và `IDistributedCache` đều **không khóa** (đo: 10 request đồng thời → query chạy 10 lần)
+- Chống: `HybridCache` (chỉ một request chạy factory, các request khác chờ kết quả) hoặc tự khóa bằng `SemaphoreSlim` theo key
+"""
+level = "core"
+topics = ["stampede"]
+
+[[qa]]
+q = "Vì sao sửa object lấy ra từ `IMemoryCache` nguy hiểm? Phòng thế nào?"
+a = """
+- `IMemoryCache` lưu **tham chiếu** → code nào sửa / xóa phần tử của list lấy ra là sửa luôn bản trong cache; mọi request sau nhận dữ liệu sai, không có lỗi nào báo
+- Phòng: coi dữ liệu cache là chỉ đọc
+  - Trả `IReadOnlyList<T>` (`AsReadOnly()`) → chặn `Add` / `RemoveAt`
+  - Property `init` thay vì `set` (hoặc record positional) → chặn sửa property lúc compile
+  - Hoặc copy trước khi sửa
+- `AsReadOnly()` một mình **không đủ**: phần tử vẫn sửa được nếu property có `set`
+"""
+level = "core"
+topics = ["cache-mutation"]
+pitfall = true
+
+[[qa]]
+q = "API seed xóa hết category rồi tạo lại, sau đó POST todo theo Id lấy từ summary bị 500 `FOREIGN KEY constraint failed`. Vì sao?"
+a = """
+- Seed ghi vào `Categories` / `Todos` nhưng **không xóa cache summary**
+- SQLite `AUTOINCREMENT` không quay Id về 1 → category mới có Id khác
+- Summary trong cache còn Id category **đã bị xóa** → POST todo theo Id đó vi phạm khóa ngoại
+- Bài học: seed, import, job sửa dữ liệu cũng là "chỗ ghi" phải invalidate; đừng ghi cứng Id trong test
+"""
+level = "basic"
+topics = ["invalidation"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Service nhận `IMemoryCache` qua constructor nhưng `Program.cs` chưa gọi `AddMemoryCache()` (chỉ có `AddControllers()`). Chạy ở Development thì sao?"
+options = [
+    "Chạy bình thường, `AddControllers()` đã đăng ký sẵn `IMemoryCache`",
+    "Chạy được, nhưng mỗi request nhận một `IMemoryCache` mới nên không bao giờ hit",
+    "App không khởi động: `Unable to resolve service for type 'IMemoryCache'`",
+    "Lỗi 500 ở request đầu tiên gọi service đó",
+]
+answer = "C"
+explain = "`AddControllers()` không đăng ký `IMemoryCache`. Development bật `ValidateOnBuild` → container kiểm tra mọi service lúc `builder.Build()` và báo thiếu ngay. Sửa: `builder.Services.AddMemoryCache();`."
+level = "basic"
+topics = ["memory-cache"]
+
+[[quiz]]
+q = "Vừa thêm `GetOrCreateAsync` cho endpoint summary (trước đó ~17 ms). Restart app rồi gọi **lần đầu tiên**. Lần này mất khoảng bao lâu?"
+options = [
+    "Vẫn ~17 ms trở lên — cache rỗng nên phải query rồi mới lưu",
+    "~0,4 ms — cache được nạp sẵn khi app khởi động",
+    "~8 ms — nhanh gấp đôi nhờ cache",
+    "0 ms — trả ngay mà không chạy service",
+]
+answer = "A"
+explain = "Cache-aside chỉ nạp khi có request đầu tiên (miss → query → lưu). Lần đầu còn thêm chi phí JIT, mở kết nối. Chỉ từ lần thứ hai mới hit (~0,4 ms đo ở Release)."
+level = "basic"
+topics = ["cache-basics"]
+
+[[quiz]]
+q = "Đã `Remove(CacheKeys.CategorySummary)` ở `CategoryService` nhưng quên ở `TodoService`. Cache absolute 60 giây. Thêm một todo đã xong rồi gọi summary ngay thì sao?"
+options = [
+    "`total` tăng ngay vì EF Core báo cho cache",
+    "`total` / `done` vẫn số cũ tới khi entry hết hạn (tối đa 60 giây) hoặc có thao tác category xóa key",
+    "Lỗi 500 vì cache và database lệch nhau",
+    "`total` tăng nhưng `done` giữ nguyên",
+]
+answer = "B"
+explain = "Cache không biết database đổi. Summary phụ thuộc cả bảng `Todos` → mọi chỗ ghi todo cũng phải xóa key. Absolute expiration là lưới an toàn giới hạn độ cũ."
+level = "core"
+topics = ["invalidation"]
+pitfall = true
+
+[[quiz]]
+q = "Một chỗ lấy `List<CategorySummary>` từ `IMemoryCache`, đổi `Name` phần tử đầu thành \"HACKED\" và `RemoveAt(1)`. Request sau gọi summary thấy gì?"
+options = [
+    "Dữ liệu gốc — cache tự copy khi trả ra",
+    "Lỗi `InvalidOperationException` vì list trong cache là read-only",
+    "Dữ liệu gốc — cache bị xóa vì object đã đổi",
+    "`Name = \"HACKED\"` và chỉ còn 199 category",
+]
+answer = "D"
+explain = "`IMemoryCache` lưu tham chiếu: list lấy ra **chính là** list trong cache. Phòng: trả `IReadOnlyList<T>` và dùng property `init`, hoặc copy trước khi sửa."
+level = "core"
+topics = ["cache-mutation"]
+pitfall = true
+
+[[quiz]]
+q = "Cache đang rỗng, 10 request đồng thời gọi endpoint dùng `IMemoryCache.GetOrCreateAsync` (factory query mất 500 ms). Factory chạy mấy lần?"
+options = [
+    "10 lần",
+    "1 lần — các request khác chờ kết quả",
+    "2 lần — request đầu và request cuối",
+    "0 lần — request bị từ chối khi cache đang tạo",
+]
+answer = "A"
+explain = "`GetOrCreateAsync` của `IMemoryCache` không khóa: mọi request thấy miss đều tự chạy factory (cache stampede). Muốn chỉ chạy 1 lần: `HybridCache` hoặc `SemaphoreSlim` theo key."
+level = "core"
+topics = ["stampede"]
+
+[[quiz]]
+q = "Entry chỉ đặt `SlidingExpiration = 2 giây`. Cứ mỗi giây gọi summary một lần, trong 6 giây. Factory chạy mấy lần?"
+options = [
+    "3 lần — cứ 2 giây hết hạn một lần",
+    "1 lần — mỗi lần đọc gia hạn thêm 2 giây nên entry không hết hạn",
+    "6 lần — sliding không giữ dữ liệu giữa các request",
+    "2 lần — lần đầu và khi hết 2 giây đầu tiên",
+]
+answer = "B"
+explain = "Sliding chỉ hết hạn khi **không ai đọc** trong 2 giây. Đọc liên tục thì entry sống mãi → quên invalidation là dữ liệu cũ sống mãi. Luôn kèm `AbsoluteExpirationRelativeToNow` làm trần."
+level = "core"
+topics = ["expiration"]
+pitfall = true
+
+[[quiz]]
+q = "`AddMemoryCache(o => o.SizeLimit = 100)`, entry tạo bằng `GetOrCreateAsync` không gọi `SetSize`. Chuyện gì xảy ra?"
+options = [
+    "Cache chỉ giữ 100 entry đầu, entry sau bị bỏ qua",
+    "Cache tự tính size theo số byte của object",
+    "Lỗi 500: `Cache entry must specify a value for Size when SizeLimit is set`",
+    "`SizeLimit` bị bỏ qua vì entry không có size",
+]
+answer = "C"
+explain = "Đặt `SizeLimit` thì **mọi** entry phải `SetSize(...)` (đơn vị do mình quy ước, cache không tự đo object). Thiếu → `InvalidOperationException` lúc lưu."
+level = "basic"
+topics = ["size-limit"]
+pitfall = true
+
+[[quiz]]
+q = "Chạy 2 instance (5112, 5113) cùng database, đều dùng `AddDistributedMemoryCache()`, cache absolute 60 giây. Cả hai đã cache summary (`total` = 500). Thêm todo qua 5113 (có `RemoveAsync`) rồi gọi summary ở cả hai. Kết quả?"
+options = [
+    "Cả hai trả 501 — `IDistributedCache` chia sẻ giữa các instance",
+    "Cả hai trả 500 — `RemoveAsync` chỉ đánh dấu, đợi hết hạn mới xóa",
+    "5113 lỗi 500 vì cache của 5112 đang giữ key",
+    "5113 trả 501, 5112 vẫn trả 500 tới khi entry của nó hết hạn",
+]
+answer = "D"
+explain = "`AddDistributedMemoryCache` vẫn là RAM của **từng process**: `RemoveAsync` ở 5113 không chạm cache của 5112. Chữ \"Distributed\" là tên interface; có chia sẻ hay không là do kho phía sau (Redis mới chia sẻ)."
+level = "core"
+topics = ["multi-instance"]
+pitfall = true
+
+[[quiz]]
+q = "Viết `var list = await _cache.GetAsync<List<CategorySummary>>(key);` với `_cache` là `IDistributedCache`. Kết quả?"
+options = [
+    "Chạy được, trả `null` khi miss",
+    "Lỗi biên dịch CS0308: `GetAsync` không có bản generic",
+    "Chạy được nhưng ném `JsonException` khi hit",
+    "Lỗi biên dịch: thiếu `using System.Text.Json`",
+]
+answer = "B"
+explain = "`IDistributedCache` chỉ có `GetAsync(key)` trả `byte[]?` và extension `GetStringAsync`. Muốn generic thì tự viết extension method gói deserialize."
+level = "basic"
+topics = ["serialization"]
+
+[[quiz]]
+q = "Lấy list summary từ `IDistributedCache` (deserialize JSON), đổi `Name` phần tử đầu và `RemoveAt(1)`. Request sau thấy gì?"
+options = [
+    "Dữ liệu đúng, đủ 200 category — mỗi lần đọc deserialize ra list mới",
+    "`Name = \"HACKED\"`, còn 199 category — giống `IMemoryCache`",
+    "Lỗi vì `byte[]` trong cache không khớp list đã sửa",
+    "Cache tự bị xóa vì object đã đổi",
+]
+answer = "A"
+explain = "Cache giữ `byte[]`; list lấy ra là bản sao mới. Bẫy sửa object trong cache của `IMemoryCache` không xảy ra — đổi lại tốn công serialize mỗi lần đọc."
+level = "basic"
+topics = ["cache-mutation"]
+
+[[quiz]]
+q = "Code: `var bytes = await _cache.GetAsync(key); return JsonSerializer.Deserialize<List<CategorySummary>>(bytes!)!;` — chuyện gì xảy ra ở request đầu tiên sau khi app khởi động?"
+options = [
+    "Trả list rỗng",
+    "Trả `null`, controller trả 204",
+    "500: `JsonException: The input does not contain any JSON tokens`",
+    "`NullReferenceException` trong `IDistributedCache`",
+]
+answer = "C"
+explain = "Miss → `GetAsync` trả `null`; `null` đổi sang span rỗng → `JsonSerializer` ném `JsonException`. Luôn kiểm tra `bytes != null` trước khi deserialize, `null` thì query rồi `SetAsync`."
+level = "basic"
+topics = ["distributed-cache"]
+
+[[quiz]]
+q = "Cache hit bằng `IDistributedCache` bản `AddDistributedMemoryCache` (deserialize ~11 KB JSON) so với `IMemoryCache`, đo ở Release?"
+options = [
+    "Chậm hơn ~10 lần vì phải serialize",
+    "Chậm hơn ~1–5 ms vì đi qua mạng",
+    "Nhanh hơn vì `byte[]` gọn hơn object",
+    "Gần như ngang nhau (~0,4 ms); distributed cache chậm thật là do lượt mạng tới Redis",
+]
+answer = "D"
+explain = "Đo thật: cả hai ~0,3–0,6 ms. Deserialize 11 KB rất rẻ. Bản RAM không có lượt mạng; với Redis mới thêm độ trễ mạng."
+level = "basic"
+topics = ["memory-vs-distributed"]
+
+[[quiz]]
+q = "API chạy 3 instance trên Kubernetes, summary phải đúng ngay sau khi ghi ở bất kỳ instance nào. Đăng ký cache nào?"
+options = [
+    "`AddMemoryCache()` với absolute 60 giây",
+    "`AddStackExchangeRedisCache(...)` — code service vẫn dùng `IDistributedCache`",
+    "`AddDistributedMemoryCache()` — tên có chữ Distributed",
+    "Không cần đăng ký gì, Kubernetes tự đồng bộ RAM giữa các pod",
+]
+answer = "B"
+explain = "Cần một kho chung ngoài process → Redis. `AddDistributedMemoryCache` vẫn là RAM riêng từng process. Nhờ interface `IDistributedCache`, đổi sang Redis chỉ đổi dòng đăng ký."
+level = "core"
+topics = ["distributed-cache"]
