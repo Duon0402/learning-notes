@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using CachingApi.Data;
 using CachingApi.Models;
+using CachingApi.Services;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace CachingApi.Controllers
 {
@@ -11,10 +13,12 @@ namespace CachingApi.Controllers
     public class DevController : ControllerBase
     {
         private readonly AppDbContext _db;
+        private readonly IMemoryCache _cache;
 
-        public DevController(AppDbContext db)
+        public DevController(AppDbContext db, IMemoryCache cache)
         {
             _db = db;
+            _cache = cache;
         }
 
         // POST api/dev/seed?categories=50&todosPerCategory=40
@@ -35,6 +39,9 @@ namespace CachingApi.Controllers
                 });
             }
             await _db.SaveChangesAsync();
+            // Seed cũng ghi vào Categories / Todos → phải xóa cache summary như mọi chỗ ghi khác.
+            // Quên thì summary trong cache còn Id category cũ (Id không quay lại 1 sau khi xóa) → POST todo theo Id đó lỗi khóa ngoại
+            _cache.Remove(CacheKeys.CategorySummary);
 
             return Ok(new { categories, todos = categories * todosPerCategory });
         }

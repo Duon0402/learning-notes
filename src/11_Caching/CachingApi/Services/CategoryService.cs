@@ -32,15 +32,11 @@ namespace CachingApi.Services
                 async entry =>
                 {
                     entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
-                    // SlidingExpiration: mỗi lần đọc gia hạn 2s; Absolute 60s làm trần an toàn
-                    entry.SlidingExpiration = TimeSpan.FromSeconds(2);
 
-                    var result = await _categories.GetSummaryAsync();
-                    // Trả bản copy để cache lưu object bất biến, tránh caller sửa reference
-                    return result.ToList();
+                    return await _categories.GetSummaryAsync();
                 }) ?? [];
 
-            // Trả read-only wrapper, caller không thể sửa list gốc trong cache
+            // Cache giữ tham chiếu: AsReadOnly chặn Add / RemoveAt, CategorySummary dùng init chặn sửa property
             return list.AsReadOnly();
         }
 

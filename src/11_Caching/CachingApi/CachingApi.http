@@ -1,4 +1,6 @@
 @host = http://localhost:5111
+# Id category KHÔNG quay lại 1 sau mỗi lần seed (SQLite AUTOINCREMENT) → lấy id category đầu từ GET summary rồi sửa ở đây
+@categoryId = 1
 
 # Bước 0 — sinh dữ liệu đủ lớn để thấy chênh lệch: 200 category × 500 todo = 100.000 todo
 POST {{host}}/api/dev/seed?categories=200&todosPerCategory=500
@@ -15,7 +17,7 @@ GET {{host}}/api/categories/summary
 POST {{host}}/api/todos
 Content-Type: application/json
 
-{ "title": "Học IMemoryCache", "isDone": true, "categoryId": 1 }
+{ "title": "Học IMemoryCache", "isDone": true, "categoryId": {{categoryId}} }
 
 ###
 
