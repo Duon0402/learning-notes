@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Caching.Memory;
 using CachingApi.Models;
 using CachingApi.Repositories;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace CachingApi.Services
 {
@@ -35,7 +35,7 @@ namespace CachingApi.Services
             todo.Id = 0;
             _todos.Add(todo);
             await _unitOfWork.SaveChangesAsync();
-            // TODO (bước 4): xóa cache summary
+            _cache.Remove(CacheKeys.CategorySummary);
             return todo;
         }
 
@@ -50,7 +50,7 @@ namespace CachingApi.Services
             existing.Title = todo.Title;
             existing.IsDone = todo.IsDone;
             await _unitOfWork.SaveChangesAsync();
-            // TODO (bước 4): xóa cache summary
+            _cache.Remove(CacheKeys.CategorySummary);
             return true;
         }
 
@@ -58,7 +58,7 @@ namespace CachingApi.Services
         {
             // Một lệnh DELETE chạy ngay, không cần SaveChanges
             var deleted = await _todos.DeleteByIdAsync(id);
-            // TODO (bước 4): xóa cache summary (chỉ khi thực sự xóa được)
+            if (deleted) _cache.Remove(CacheKeys.CategorySummary);
             return deleted;
         }
     }

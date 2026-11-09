@@ -158,17 +158,17 @@ Kết quả đo khi soạn bài (Release, 100.000 todo, `X-Elapsed-Ms` các lầ
 **Câu hỏi 1: Khi nào nên cache một endpoint? `IMemoryCache` lưu dữ liệu ở đâu, lifetime gì?**
 
 - **Trả lời**:
-  - Khi đọc nhiều ghi ít, tạo kết quả tốn công, và chấp nhận dữ liệu cũ trong một khoảng ngắn. Không cache dữ liệu cần chính xác tuyệt đối (số dư, tồn kho lúc đặt hàng).
-  - `IMemoryCache` là Singleton, lưu tham chiếu object trong RAM của chính process — restart là mất, mỗi instance một cache riêng.
+  - Khi dữ liệu đọc nhiều, ít thay đổi, **tạo ra tốn công** (query / tính toán nặng) và chấp nhận được dữ liệu cũ trong một khoảng ngắn. Không cache dữ liệu cần chính xác tuyệt đối (số dư, tồn kho lúc đặt hàng).
+  - `IMemoryCache` lưu tham chiếu object trong **RAM của chính process**, đăng ký **Singleton** → restart là mất, mỗi instance một cache riêng.
 
 **Câu hỏi 2: Absolute và sliding expiration khác nhau thế nào? Vì sao không nên chỉ dùng sliding?**
 
 - **Trả lời**:
-  - Absolute: hết hạn sau một khoảng cố định kể từ lúc lưu. Sliding: hết hạn nếu không ai đọc trong một khoảng; mỗi lần đọc gia hạn.
+  - Absolute: hết hạn sau một khoảng cố định tính từ lúc lưu. Sliding: hết hạn nếu **không ai đọc** trong một khoảng; mỗi lần đọc gia hạn lại.
   - Chỉ sliding thì dữ liệu được đọc liên tục không bao giờ hết hạn → dữ liệu cũ sống mãi nếu quên invalidation. Kết hợp sliding + absolute làm trần.
 
 **Câu hỏi 3: Cache invalidation là gì? Với summary category, phải xóa cache ở những đâu?**
 
 - **Trả lời**:
-  - Xóa (hoặc cập nhật) bản trong cache khi dữ liệu nguồn đổi, để người dùng không phải chờ hết hạn mới thấy thay đổi.
-  - Summary đếm todo theo category → phụ thuộc cả `Categories` lẫn `Todos`: tạo / xóa category và tạo / sửa / xóa todo đều phải `Remove(CacheKeys.CategorySummary)` sau khi lưu thành công.
+  - Xóa bản trong cache khi dữ liệu nguồn thay đổi (thêm / sửa / xóa), để không phải chờ hết hạn mới thấy dữ liệu mới.
+  - Summary phụ thuộc cả `Categories` lẫn `Todos` → 5 chỗ: tạo / xóa category, tạo / sửa / xóa todo; `Remove` **sau khi lưu thành công**. Cách tìm: liệt kê bảng mà cache phụ thuộc → tìm mọi chỗ ghi vào các bảng đó.

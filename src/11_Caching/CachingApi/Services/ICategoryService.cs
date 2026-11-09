@@ -1,4 +1,5 @@
 using CachingApi.Models;
+using System.Collections.Generic;
 
 namespace CachingApi.Services
 {
@@ -12,9 +13,9 @@ namespace CachingApi.Services
 
     public interface ICategoryService
     {
-        Task<List<Category>> GetAllAsync();
+        Task<IReadOnlyList<Category>> GetAllAsync();
 
-        Task<List<CategorySummary>> GetSummaryAsync();
+        Task<IReadOnlyList<CategorySummary>> GetSummaryAsync();
 
         Task<Category> CreateAsync(Category category);
 

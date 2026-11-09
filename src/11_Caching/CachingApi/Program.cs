@@ -17,7 +17,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // Mọi service của project đăng ký trong Extensions/ServiceCollectionExtensions.cs
 builder.Services.AddApplicationServices();
 
-// TODO (bước 1): đăng ký IMemoryCache — CategoryService / TodoService đã nhận IMemoryCache qua constructor
+builder.Services.AddMemoryCache();
 
 builder.Services.AddControllers();
 

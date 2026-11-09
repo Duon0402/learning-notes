@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using CachingApi.Models;
 using CachingApi.Services;
+using System.Collections.Generic;
 
 namespace CachingApi.Controllers
 {
@@ -17,16 +18,18 @@ namespace CachingApi.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Category>>> GetAll()
+        public async Task<ActionResult<IReadOnlyList<Category>>> GetAll()
         {
-            return await _categoryService.GetAllAsync();
+            var result = await _categoryService.GetAllAsync();
+            return Ok(result);
         }
 
         // GET api/categories/summary — mỗi category có bao nhiêu todo, bao nhiêu đã xong
         [HttpGet("summary")]
-        public async Task<ActionResult<IEnumerable<CategorySummary>>> GetSummary()
+        public async Task<ActionResult<IReadOnlyList<CategorySummary>>> GetSummary()
         {
-            return await _categoryService.GetSummaryAsync();
+            var result = await _categoryService.GetSummaryAsync();
+            return Ok(result);
         }
 
         [HttpPost]

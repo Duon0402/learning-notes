@@ -1,6 +1,7 @@
-using Microsoft.Extensions.Caching.Memory;
 using CachingApi.Models;
 using CachingApi.Repositories;
+using Microsoft.Extensions.Caching.Memory;
+using System.Collections.Generic;
 
 namespace CachingApi.Services
 {
@@ -18,16 +19,29 @@ namespace CachingApi.Services
             _cache = cache;
         }
 
-        public Task<List<Category>> GetAllAsync()
+        public async Task<IReadOnlyList<Category>> GetAllAsync()
         {
-            return _categories.GetAllAsync();
+            var list = await _categories.GetAllAsync();
+            return list.AsReadOnly();
         }
 
-        public async Task<List<CategorySummary>> GetSummaryAsync()
+        public async Task<IReadOnlyList<CategorySummary>> GetSummaryAsync()
         {
-            // TODO (bước 3): lấy từ cache theo key CacheKeys.CategorySummary;
-            // chưa có thì query bằng _categories.GetSummaryAsync() rồi lưu vào cache, hết hạn sau 60 giây.
-            return await _categories.GetSummaryAsync();
+            var list = await _cache.GetOrCreateAsync(
+                CacheKeys.CategorySummary,
+                async entry =>
+                {
+                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
+                    // SlidingExpiration: mỗi lần đọc gia hạn 2s; Absolute 60s làm trần an toàn
+                    entry.SlidingExpiration = TimeSpan.FromSeconds(2);
+
+                    var result = await _categories.GetSummaryAsync();
+                    // Trả bản copy để cache lưu object bất biến, tránh caller sửa reference
+                    return result.ToList();
+                }) ?? [];
+
+            // Trả read-only wrapper, caller không thể sửa list gốc trong cache
+            return list.AsReadOnly();
         }
 
         public async Task<Category> CreateAsync(Category category)
@@ -35,7 +49,7 @@ namespace CachingApi.Services
             category.Id = 0;
             _categories.Add(category);
             await _unitOfWork.SaveChangesAsync();
-            // TODO (bước 4): dữ liệu đã đổi → xóa cache summary
+            _cache.Remove(CacheKeys.CategorySummary);
             return category;
         }
 
@@ -55,7 +69,7 @@ namespace CachingApi.Services
 
             _categories.Remove(category);
             await _unitOfWork.SaveChangesAsync();
-            // TODO (bước 4): dữ liệu đã đổi → xóa cache summary
+            _cache.Remove(CacheKeys.CategorySummary);
             return DeleteCategoryResult.Deleted;
         }
     }
