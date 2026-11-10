@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 33 | 109 |
-| 🔴 Bắt buộc | 24 | 70 |
+| Tất cả | 34 | 109 |
+| 🔴 Bắt buộc | 25 | 70 |
 | ⭐ Trọng tâm | 3 | 36 |
 
-**Đang học:** #48 — PROJECT: dựng solution, DbContext, migration, các entity chính
+**Đang học:** #49 — PROJECT: CRUD chính, xác thực bằng JWT từ Identity và phân quyền theo role
 
 ## Learn the Basics of C#
 
@@ -126,7 +126,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Chọn kiến trúc cho TicketHub (modular monolith, mỗi module chia tầng) kèm sơ đồ; học trước #45 để dùng khi chốt cấu trúc solution
 - [x] **#45** CHỐT Ý TƯỞNG PROJECT CÁ NHÂN (TicketHub): viết use case, user story, ERD, cấu trúc thư mục · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/14_TicketHub](../src/14_TicketHub/) · tài liệu: `TicketHub/docs/design.md`
   - Kết quả: Tài liệu 2 trang mô tả project kèm ERD, cấu trúc solution (modular monolith) và sơ đồ tách service dự kiến
-- [ ] **#48** PROJECT: dựng solution, DbContext, migration, các entity chính · 🔴 Bắt buộc · 90′
+- [x] **#48** PROJECT: dựng solution, DbContext, migration, các entity chính · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/14_TicketHub](../src/14_TicketHub/)
   - Kết quả: Solution chạy được, database đã tạo xong
 - [ ] **#49** PROJECT: CRUD chính, xác thực bằng JWT từ project Identity (`[Authorize]` cơ bản) và phân quyền theo role · 🔴 Bắt buộc · 150′
   - Kết quả: API có đăng nhập, phân quyền và CRUD đầy đủ

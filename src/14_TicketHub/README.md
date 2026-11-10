@@ -4,12 +4,12 @@
 >
 > Code và tài liệu thiết kế nằm ở **repo riêng** `D:\MyData\MyProjects\TicketHub` (sẽ có link GitHub khi tạo remote). Mục này chỉ giữ ghi chép từng buổi học.
 >
-> **Trạng thái:** đang học. Buổi 45 xong — nháp [drafts/buoi-45.md](drafts/buoi-45.md).
+> **Trạng thái:** đang học. Buổi 45 xong — nháp [drafts/buoi-45.md](drafts/buoi-45.md). Buổi 48 xong — nháp [drafts/buoi-48.md](drafts/buoi-48.md).
 
 ---
 
 ## 6. Các buổi trong mục
 
 - [x] **Buổi 45:** Chốt ý tưởng TicketHub — use case, user story, ERD, cấu trúc solution *(🔴 · xong — nháp: [drafts/buoi-45.md](drafts/buoi-45.md))*
-- [ ] **Buổi 48:** Dựng solution, DbContext, migration, các entity chính
+- [x] **Buổi 48:** Dựng solution, DbContext, migration, các entity chính *(🔴 · xong — nháp: [drafts/buoi-48.md](drafts/buoi-48.md))*
 - [ ] **Buổi 49:** CRUD chính, xác thực bằng JWT từ Identity và phân quyền theo role
