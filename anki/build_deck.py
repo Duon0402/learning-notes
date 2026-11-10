@@ -45,6 +45,7 @@ SECTIONS = {
     "10-dependency-injection": "10. Dependency Injection",
     "11-caching": "11. Caching",
     "12-docker": "12. Docker",
+    "13-clean-architecture": "13. Clean Architecture",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -61,6 +62,7 @@ TARGETS = {
     "10-dependency-injection": (30, 40),
     "11-caching": (20, 30),
     "12-docker": (15, 25),
+    "13-clean-architecture": (15, 25),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -108,6 +110,10 @@ EXPECTED_TOPICS = {
     ],
     "12-docker": [
         "why-docker", "image", "container-lifecycle", "env-config", "port-mapping", "volume", "network",
+    ],
+    "13-clean-architecture": [
+        "dependency-rule", "dependency-inversion", "layers-in-dotnet", "rich-domain", "modular-monolith",
+        "clean-vs-onion", "when-not-to-layer", "concurrency",
     ],
 }
 

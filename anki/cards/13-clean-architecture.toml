@@ -1,0 +1,268 @@
+# 13. Clean Architecture — roadmap.sh/aspnet-core: Architectural Patterns
+# (dependency rule, đảo chiều phụ thuộc, 4 tầng trong .NET, domain giàu, modular monolith)
+# Phiên bản tham chiếu: .NET 10, lab ArchLab (Domain / Application / Infrastructure / Api)
+# #80 (SOLID trên TicketHub) bổ sung sau
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Dependency rule"
+explain = """
+Phụ thuộc trong code chỉ hướng **vào trong**, về phía nghiệp vụ; tầng trong không biết tầng ngoài tồn tại.
+
+```
+Api / Infrastructure ──► Application ──► Domain
+```
+- Nghiệp vụ ở **giữa** và đặt chuẩn; kỹ thuật (database, email, HTTP) ở **ngoài** và làm theo chuẩn
+- Khác kiến trúc tầng kiểu cũ (Controller → Service → Repository → Database), nơi nghiệp vụ phụ thuộc xuống database
+- Domain chỉ đổi khi **nghiệp vụ** đổi, không đổi khi **công nghệ** đổi
+"""
+level = "core"
+topics = ["dependency-rule"]
+
+[[theory]]
+term = "Đảo chiều phụ thuộc (interface ở tầng dùng nó)"
+explain = """
+Tầng trong cần khả năng của tầng ngoài (lưu dữ liệu) mà không được phụ thuộc ra ngoài:
+- **Application định nghĩa** `IEventRepository` theo nhu cầu nghiệp vụ (`GetAsync`, `SaveAsync`)
+- **Infrastructure cài đặt** (`InMemoryEventRepository`, sau này EF Core) và reference **vào** Application
+- DI ở composition root (`Program.cs`) ghép interface với cài đặt
+
+Đổi cách lưu → chỉ sửa Infrastructure + một dòng DI. Gọi **vào trong** (Api → Application, Application → Domain) dùng class trực tiếp, không cần interface.
+"""
+level = "core"
+topics = ["dependency-inversion"]
+
+[[theory]]
+term = "Bốn tầng trong solution .NET"
+explain = """
+| Project | Chứa | Reference |
+|---|---|---|
+| `Domain` | Entity, quy tắc nghiệp vụ, `DomainException` | không gì |
+| `Application` | Use case (handler), interface cần từ ngoài, DTO | `Domain` |
+| `Infrastructure` | Cài đặt interface (EF Core, email…), `AddInfrastructure()` | `Application` |
+| `Api` | Endpoint, composition root | `Application`, `Infrastructure` |
+
+- Project reference là **hàng rào do compiler giữ**: tầng trong dùng class tầng ngoài → lỗi biên dịch
+- Reference **bắc cầu**: `Api` thấy `Domain` qua `Infrastructure` → `Application`
+- Reference vòng → build lỗi `MSB4006`
+"""
+level = "core"
+topics = ["layers-in-dotnet"]
+
+[[theory]]
+term = "Domain giàu và domain nghèo"
+explain = """
+- **Nghèo (anemic)**: entity chỉ `{ get; set; }`, quy tắc nằm ở service → chỗ nào cũng sửa được trạng thái, quy tắc bị bỏ qua hoặc viết lặp
+- **Giàu (rich)**: `private set` + method hành vi (`ReserveSeats`) → muốn đổi trạng thái **bắt buộc** qua method, quy tắc ở một chỗ; sửa từ ngoài là lỗi biên dịch `CS0200`
+- CRUD đơn giản dùng entity nghèo là đủ; quy tắc thật (không vượt sức chứa) đặt trong entity
+- Handler chỉ điều phối: lấy → gọi quy tắc → lưu
+"""
+level = "core"
+topics = ["rich-domain"]
+
+[[theory]]
+term = "Modular monolith"
+explain = """
+**Một app, deploy một lần, một database**, nhưng chia **module theo nghiệp vụ** với ranh giới cứng như microservice:
+- Mỗi module có `DbContext` + **schema riêng**, không join / đọc bảng module khác
+- Module khác chỉ reference **`Contracts`** (interface + DTO công khai)
+- Gọi nhau: đồng bộ qua interface trong `Contracts`; bất đồng bộ qua event trong process
+- Tách service sau này: interface → HTTP, event trong process → RabbitMQ
+
+TicketHub: Events, Booking đủ 4 tầng + Contracts; Payment, Notification 1 project.
+"""
+level = "core"
+topics = ["modular-monolith"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Clean, Onion và Hexagonal Architecture giống và khác nhau thế nào?"
+a = """
+- Giống: cùng dependency rule — nghiệp vụ ở giữa, kỹ thuật ở ngoài, phụ thuộc hướng vào trong
+- Hexagonal (Cockburn, 2005): lõi + **port** (interface) + **adapter** (cài đặt)
+- Onion (Palermo, 2008): các vòng Domain Model → Domain Services → Application Services → UI / Infrastructure
+- Clean (Uncle Bob, 2012): Entities → **Use Cases** → Interface Adapters → Frameworks; tách use case thành tầng riêng, đặt tên "Dependency Rule"
+- Trong .NET cả ba thường ra cùng kiểu solution Domain / Application / Infrastructure / Api
+"""
+level = "core"
+topics = ["clean-vs-onion"]
+
+[[qa]]
+q = "Khi nào **không** nên tách đủ 4 tầng Domain / Application / Infrastructure / Api?"
+a = """
+- CRUD đơn giản, ít quy tắc nghiệp vụ
+- Module ít quy tắc trong hệ lớn (TicketHub: Payment giả lập, Notification) → 1 project, tách sau khi cần
+- Prototype, app nhỏ, cần ra nhanh
+- Tách cứng mọi thứ → nhiều file rỗng, sửa một tính năng mở 6 file. Kiến trúc để dễ thay đổi, không phải để đủ tầng
+"""
+level = "core"
+topics = ["when-not-to-layer"]
+
+[[qa]]
+q = "Vì sao TicketHub làm modular monolith trước thay vì microservices ngay?"
+a = """
+- Microservices đắt: gọi qua mạng lỗi / chậm, transaction phân tán (Saga), deploy và theo dõi nhiều service
+- Lúc đầu chưa chắc ranh giới: chia sai trong monolith chỉ là refactor trong solution; chia sai giữa service phải sửa API và database hai bên
+- Ranh giới đã cứng (schema riêng, chỉ lộ `Contracts`) → tách sau chỉ thay gọi interface bằng HTTP, event trong process bằng RabbitMQ
+"""
+level = "core"
+topics = ["modular-monolith"]
+
+[[qa]]
+q = "Trong modular monolith, module Booking cần thông tin sự kiện của module Events. Lấy bằng cách nào?"
+a = """
+- **Không** join / đọc thẳng bảng `events` (dính nhau ở database, tách service phải viết lại)
+- Đồng bộ: gọi interface trong `TicketHub.Events.Contracts` (vd. `GetEventAsync(id)` trả DTO); Booking chỉ reference `Contracts`
+- Bất đồng bộ: nhận event của Events (vd. "đã đổi giá"), lưu bản sao dữ liệu Booking cần
+"""
+level = "core"
+topics = ["modular-monolith"]
+
+[[qa]]
+q = "Repository Singleton, mọi request dùng chung một object `Event` 100 ghế còn 70. Hai người cùng lúc giữ 70 ghế. Chuyện gì có thể xảy ra? Chống thế nào?"
+a = """
+- Race condition: cả hai cùng qua bước kiểm tra (70 ≤ 70) trước khi ai cộng → `SoldSeats` = 170, bán quá sức chứa; hoặc cùng đọc rồi cùng ghi → mất một lượt bán. Không treo vì không có khóa
+- `lock`: chỉ đúng với một instance
+- Database: optimistic concurrency (PostgreSQL `xmin`, EF ném `DbUpdateConcurrencyException`) hoặc `UPDATE ... SET sold = sold + n WHERE sold + n <= capacity` (0 dòng = hết chỗ)
+"""
+level = "basic"
+topics = ["concurrency"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Trong project `Application` (chỉ reference `Domain`) viết `new ArchLab.Infrastructure.Persistence.InMemoryEventRepository()`. Kết quả?"
+options = [
+    "Lỗi biên dịch `CS0234: The type or namespace name 'Infrastructure' does not exist in the namespace 'ArchLab'`",
+    "Build được nhưng chạy thì lỗi vì chưa đăng ký DI",
+    "Build được, chỉ vi phạm quy ước",
+    "Visual Studio tự thêm reference tới Infrastructure",
+]
+answer = "A"
+explain = "Application không reference Infrastructure → compiler không thấy class đó. Ranh giới tầng được compiler giữ, không chỉ là quy ước."
+level = "core"
+topics = ["layers-in-dotnet"]
+
+[[quiz]]
+q = "Đã có `Application` → `Domain`. Chạy `dotnet add ArchLab.Domain reference ArchLab.Application`. Kết quả?"
+options = [
+    "`dotnet add` từ chối vì tạo vòng",
+    "`dotnet add` báo đã thêm; build cả solution lỗi `MSB4006: There is a circular dependency`",
+    "Build được, .NET tự bỏ qua một chiều",
+    "Chỉ project `Domain` không build được, các project khác vẫn build",
+]
+answer = "B"
+explain = "Công cụ không kiểm tra vòng lúc thêm reference; chỉ lộ khi build, và làm hỏng cả solution. Phải tự giữ chiều phụ thuộc."
+level = "basic"
+topics = ["layers-in-dotnet"]
+pitfall = true
+
+[[quiz]]
+q = "`Event` có `public int SoldSeats { get; private set; }`. Trong `Program.cs` của Api viết `someEvent.SoldSeats += 500;`. Kết quả?"
+options = [
+    "Build được, quy tắc sức chứa bị bỏ qua",
+    "Lỗi lúc chạy `InvalidOperationException`",
+    "Lỗi biên dịch `CS0200: Property or indexer 'Event.SoldSeats' cannot be assigned to -- it is read only`",
+    "Build được vì Api là composition root",
+]
+answer = "C"
+explain = "Domain giàu: trạng thái `private set`, đổi qua method (`ReserveSeats`) → code bên ngoài không thể bỏ qua quy tắc."
+level = "core"
+topics = ["rich-domain"]
+
+[[quiz]]
+q = "Theo Clean Architecture, interface `IEventRepository` (dùng bởi `ReserveSeatsHandler`) nên đặt ở project nào?"
+options = [
+    "Infrastructure — cạnh class cài đặt",
+    "Domain — vì trả về entity `Event`",
+    "Api — nơi đăng ký DI",
+    "Application — tầng dùng nó định nghĩa theo nhu cầu nghiệp vụ, Infrastructure cài đặt",
+]
+answer = "D"
+explain = "Đặt ở Infrastructure thì Application phải reference ra ngoài để dùng interface → mất đảo chiều phụ thuộc. Interface thuộc về tầng **dùng** nó."
+level = "core"
+topics = ["dependency-inversion"]
+pitfall = true
+
+[[quiz]]
+q = "`Program.cs` có `AddScoped<ReserveSeatsHandler>()` nhưng chưa ai đăng ký `IEventRepository`. Chạy ở Development thì sao?"
+options = [
+    "App không khởi động: `Unable to resolve service for type 'IEventRepository' while attempting to activate 'ReserveSeatsHandler'`",
+    "App chạy, request đầu tiên trả 500",
+    "App chạy, `IEventRepository` nhận `null`",
+    "Lỗi biên dịch vì thiếu cài đặt interface",
+]
+answer = "A"
+explain = "Development bật `ValidateOnBuild` → container kiểm tra mọi dependency lúc `builder.Build()`. Interface có nhưng chưa ai cài đặt / đăng ký."
+level = "basic"
+topics = ["layers-in-dotnet"]
+
+[[quiz]]
+q = "Repository lưu trong `Dictionary` (dữ liệu mẫu tạo trong constructor) đăng ký **Scoped**. Giữ 30 ghế hai lần liên tiếp (100 ghế). Lần hai trả?"
+options = [
+    "40",
+    "70 — mỗi request một repository mới, dữ liệu mẫu tạo lại, số ghế đã bán mất",
+    "400 — hết ghế",
+    "500 — Scoped không dùng được trong Minimal API",
+]
+answer = "B"
+explain = "Dữ liệu nằm trong instance → phải Singleton mới giữ qua các request. Lifetime là chuyện của Infrastructure; Application không đổi."
+level = "basic"
+topics = ["layers-in-dotnet"]
+pitfall = true
+
+[[quiz]]
+q = "`Api` chỉ reference `Application` và `Infrastructure` (không reference `Domain`), nhưng có `catch (DomainException ex)`. Build được không?"
+options = [
+    "Không — phải reference `Domain` trực tiếp",
+    "Không — Api không được biết Domain",
+    "Được — project reference bắc cầu: Api → Infrastructure → Application → Domain",
+    "Được nhưng chỉ khi `DomainException` là `public sealed`",
+]
+answer = "C"
+explain = "ProjectReference mặc định bắc cầu nên Api thấy kiểu trong Domain. Đây là chuyện lúc biên dịch (thấy kiểu), không phải exception truyền lên lúc chạy."
+level = "basic"
+topics = ["layers-in-dotnet"]
+
+[[quiz]]
+q = "Repository `Dictionary` (Singleton): `GetAsync` trả object trong dictionary, `SaveAsync` gán lại `_store[id] = e`. Xóa dòng gán trong `SaveAsync`, giữ 30 ghế hai lần (100 ghế). Lần hai trả?"
+options = [
+    "70 — chưa lưu nên lần hai đọc lại 100",
+    "100 — không lưu gì",
+    "Lỗi `KeyNotFoundException`",
+    "40 — `ReserveSeats` đã sửa thẳng object trong dictionary (tham chiếu)",
+]
+answer = "D"
+explain = "Dictionary giữ tham chiếu: sửa object lấy ra là sửa luôn bản lưu. Với EF Core thì khác — quên `SaveChangesAsync` là mất dữ liệu. Handler luôn gọi `SaveAsync`, không giả định cách lưu."
+level = "basic"
+topics = ["dependency-inversion"]
+pitfall = true
+
+[[quiz]]
+q = "Muốn cấu hình bảng / cột cho entity `Event` (tên bảng, độ dài `Name`) khi dùng EF Core. Theo dependency rule, đặt ở đâu?"
+options = [
+    "Fluent API (`IEntityTypeConfiguration<Event>`) trong Infrastructure",
+    "Attribute `[Table]`, `[MaxLength]` trên entity trong Domain",
+    "Trong `Program.cs` của Api",
+    "Trong handler ở Application, trước khi gọi `SaveAsync`",
+]
+answer = "A"
+explain = "Domain không có package hạ tầng; dùng attribute EF kéo Domain dính database. Cấu hình ánh xạ là chi tiết kỹ thuật → Infrastructure."
+level = "core"
+topics = ["dependency-rule"]
+
+[[quiz]]
+q = "Project `classlib` Infrastructure viết `public static IServiceCollection AddInfrastructure(this IServiceCollection services)`. Build báo `CS0234: ... 'Extensions' does not exist in the namespace 'Microsoft'`. Sửa thế nào?"
+options = [
+    "Đổi project sang `Microsoft.NET.Sdk.Web`",
+    "Thêm package `Microsoft.Extensions.DependencyInjection.Abstractions`",
+    "Chuyển `AddInfrastructure` sang Application",
+    "Thêm `using Microsoft.AspNetCore.Builder;`",
+]
+answer = "B"
+explain = "`classlib` không tự có thư viện của ASP.NET Core. Thêm đúng package nhỏ cần dùng; không biến Infrastructure thành project web."
+level = "basic"
+topics = ["layers-in-dotnet"]
