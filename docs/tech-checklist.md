@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 35 | 109 |
-| 🔴 Bắt buộc | 26 | 70 |
-| ⭐ Trọng tâm | 3 | 36 |
+| Tất cả | 36 | 109 |
+| 🔴 Bắt buộc | 27 | 70 |
+| ⭐ Trọng tâm | 4 | 36 |
 
-**Đang học:** #32 — ⭐ Cài Redis bằng Docker và kết nối IDistributedCache (trên TicketHub)
+**Đang học:** #33 — ⭐ Áp dụng Redis cho endpoint danh sách và xử lý cache invalidation khi update (trên TicketHub)
 
 ## Learn the Basics of C#
 
@@ -133,7 +133,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Caching
 
-- [ ] **#32** ⭐ Cài Redis bằng Docker và kết nối IDistributedCache · 🔴 Bắt buộc · 90′
+- [x] **#32** ⭐ Cài Redis bằng Docker và kết nối IDistributedCache · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/11_Caching](../src/11_Caching/)
   - Kết quả: Redis chạy được, API đọc ghi cache thành công
 - [ ] **#33** ⭐ Áp dụng Redis cho endpoint danh sách và xử lý cache invalidation khi update · 🔴 Bắt buộc · 150′
   - Kết quả: Cache-aside pattern hoạt động đúng, không trả dữ liệu cũ
