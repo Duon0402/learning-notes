@@ -66,12 +66,14 @@ Kiểu cũ:      Service ───────────────► SqlRep
 
 | Trong code | Trong xưởng xe đạp |
 |---|---|
-| **Domain** (`Event`, `ReserveSeats`) | Thiết kế và luật của chiếc xe (khung chịu tối đa 120 kg…) — không phụ thuộc gì bên ngoài |
-| **Application** (`ReserveSeatsHandler`) | Quy trình lắp ráp: lấy linh kiện, lắp theo thiết kế, kiểm luật |
+| **Domain** (`Event`, `ReserveSeats`) | **Chiếc xe** cùng các **luật gắn với chính nó** (khung chịu tối đa 120 kg…) — ở trung tâm, không phụ thuộc gì bên ngoài |
+| **Application** (`ReserveSeatsHandler`) | **Quy trình** lắp ráp (thứ tự bước: lấy khung → lắp → kiểm → xuất xưởng) — không chứa luật của xe |
 | **Interface** (`IEventRepository`) | **Chuẩn linh kiện do xưởng lắp công bố** |
-| **Infrastructure** (`InMemoryEventRepository`) | Nhà cung cấp: ai làm đúng chuẩn thì dùng được, đổi lúc nào cũng được |
+| **Infrastructure** (`InMemoryEventRepository`) | Nhà cung cấp nguyên liệu, nhà kho: ai làm đúng chuẩn thì dùng được, đổi lúc nào cũng được |
 | **Api** | Cửa hàng: nhận đơn, chuyển vào xưởng, trả xe |
 
+- Phân biệt **luật** và **quy trình**: "đổi xưởng / nhà cung cấp thì điều này còn đúng không?" — còn đúng (xe chở tối đa 120 kg) là luật → Domain; là cách làm một việc cụ thể (lắp khung trước, yên sau) là quy trình → Application.
+- Domain không chỉ khai báo luật mà **tự thực thi**: vi phạm thì từ chối (`ReserveSeats` ném `DomainException`). Người không cần biết nhà cung cấp là **Application**; Infrastructure **chính là** nhà cung cấp / kho nên biết rõ nhất chi tiết kỹ thuật. Càng vào trong càng ít chi tiết kỹ thuật nhưng nắm luật nghiệp vụ; càng ra ngoài càng nhiều chi tiết kỹ thuật nhưng không nắm luật.
 - Không có "tầng dưới": nghiệp vụ ở **giữa** và **đặt chuẩn**; kỹ thuật ở **ngoài** và **làm theo chuẩn** — đó là chỗ khác kiến trúc tầng kiểu cũ (xưởng yên làm kiểu gì, xưởng lắp phải chạy theo).
 - Interface chỉ cần ở chỗ **tầng trong cần tầng ngoài**. Gọi **vào trong** (Api → Application, Application → Domain) dùng class trực tiếp — Domain chỉ đổi khi **nghiệp vụ** đổi, không đổi khi **công nghệ** đổi.
 - "Bản vẽ" gồm cả kiểu dữ liệu đi qua ranh giới (`Event`, không phải entity EF) và cam kết hành vi (không có thì trả `null`) — cài đặt nào cũng phải giữ.
