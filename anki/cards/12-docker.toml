@@ -1,0 +1,264 @@
+# 12. Docker — roadmap.sh/aspnet-core: Containerization
+# (image, container, port mapping, volume, network — dùng image có sẵn, chưa Dockerfile / compose)
+# Phiên bản tham chiếu: Docker Desktop 29.7.2 (WSL 2), postgres:18-alpine (PostgreSQL 18.6), Npgsql 10.0.3
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Docker giải quyết gì — container khác máy ảo"
+explain = """
+Docker đóng gói phần mềm + mọi thứ nó cần thành **image** → máy nào có Docker cũng chạy y hệt bằng một lệnh, không cài vào hệ điều hành, xóa không để rác. Mỗi project chạy đúng phiên bản database của nó.
+
+- **Máy ảo**: giả lập phần cứng, mỗi VM một hệ điều hành đầy đủ → GB, khởi động theo phút
+- **Container**: process được cô lập (file, mạng, process riêng) nhưng **dùng chung kernel** máy → MB, khởi động theo giây
+- Windows: Docker Desktop chạy một máy Linux nhỏ trong **WSL 2** để có kernel Linux → phải mở Docker Desktop trước
+"""
+level = "core"
+topics = ["why-docker"]
+
+[[theory]]
+term = "Image: registry, tag, layer"
+explain = """
+Image = **khuôn chỉ đọc** (hệ điều hành rút gọn + phần mềm + cấu hình mặc định). Không chạy, không bị sửa.
+- `postgres:18-alpine`: repository `postgres` trên registry (mặc định Docker Hub) + **tag** `18-alpine` (phiên bản 18, nền Alpine)
+- Không ghi tag = `latest` → mỗi lần pull có thể lên major mới → luôn ghi tag cụ thể
+- Gồm nhiều **layer** xếp chồng, image dùng chung layer thì chỉ tải / lưu một lần (`docker image history`)
+- Mang sẵn cấu hình: lệnh chạy, cổng (`EXPOSE`), thư mục dữ liệu (`VOLUME`), biến môi trường (`docker image inspect`)
+"""
+level = "core"
+topics = ["image"]
+
+[[theory]]
+term = "Container và vòng đời"
+explain = """
+Container = image + **lớp ghi riêng** + process đang chạy. Một image tạo được nhiều container (như class → object).
+
+```
+run ──► Up ──stop──► Exited ──start──► Up
+                        └──rm──► mất container + lớp ghi
+```
+- `stop`: chỉ dừng process, lớp ghi và volume còn nguyên
+- `rm`: xóa container và lớp ghi; volume **không** bị xóa (trừ `rm -v` với volume vô danh)
+- Process chính kết thúc → container `Exited` ngay → xem `docker logs`
+- Lệnh hằng ngày: `run -d --name -e -p -v`, `ps -a`, `logs`, `exec -it`, `stop` / `start`, `rm -f`
+"""
+level = "core"
+topics = ["container-lifecycle"]
+
+[[theory]]
+term = "Volume: vô danh, named, bind mount"
+explain = """
+Dữ liệu cần sống lâu hơn container phải nằm ở volume (thư mục Docker quản lý, mount vào container).
+- **Vô danh**: tự sinh khi image khai báo `VOLUME` mà không `-v`; tên là hash → container mới không dùng lại (dữ liệu coi như mất), `rm` không `-v` để lại volume mồ côi
+- **Named** `-v ten:/duong-dan`: container mới gắn lại đúng tên → dữ liệu còn. Dùng cho database
+- **Bind mount** `-v D:\\thu-muc:/duong-dan`: gắn thư mục máy host — hợp với file cấu hình
+- Dọn: `docker volume prune` chỉ xóa volume **vô danh** không ai dùng
+"""
+level = "core"
+topics = ["volume"]
+
+[[theory]]
+term = "Port mapping và network giữa container"
+explain = """
+| Ai gọi | Host | Port |
+|---|---|---|
+| App trên **máy host** | `localhost` | Cổng host — vế **trái** của `-p H:C` |
+| Container khác cùng **network tự tạo** | **Tên container** | Cổng trong container — vế **phải**, không cần `-p` |
+
+- `-p` là cửa cho máy host; `EXPOSE` trong image chỉ là ghi chú, không tự mở cổng
+- Network mặc định `bridge` **không** có DNS theo tên; `docker network create` → có DNS nội bộ
+- Trong container, `localhost` là **chính nó**, không phải máy host
+"""
+level = "core"
+topics = ["network"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Image và container khác nhau thế nào? Một image chạy được mấy container?"
+a = """
+- Image: khuôn chỉ đọc, không chạy, không bị sửa
+- Container: image + lớp ghi riêng + process đang chạy
+- Một image → **nhiều** container độc lập, mỗi cái có lớp ghi, tên, cổng host riêng (vd. hai container `postgres:18-alpine` map ra 5432 và 5433)
+"""
+level = "core"
+topics = ["image"]
+
+[[qa]]
+q = "Vì sao database chạy trong container cần named volume? `docker stop` và `docker rm` khác nhau thế nào với dữ liệu?"
+a = """
+- Lớp ghi mất khi `rm`; volume vô danh thì container mới không tìm lại → named volume nằm ngoài vòng đời container, `run` lại với `-v <cùng tên>` là thấy dữ liệu cũ
+- Container là đồ dùng một lần (xóa, tạo lại khi đổi cấu hình / lên phiên bản), dữ liệu sống ở volume
+- `stop`: dừng process, mọi thứ còn nguyên; `rm`: xóa container + lớp ghi, volume còn (named gắn lại được, vô danh thành mồ côi)
+"""
+level = "core"
+topics = ["volume"]
+
+[[qa]]
+q = "Postgres trong container `db`, map `-p 5433:5432`, thuộc network `app-net`. App trên máy host và container API trong `app-net` kết nối bằng host / port nào?"
+a = """
+- App trên host: `Host=localhost;Port=5433` — qua cửa `-p` (vế trái); host không hiểu tên `db`
+- Container API: `Host=db;Port=5432` — DNS nội bộ của network tự tạo, cổng thật trong container (vế phải)
+- Container API dùng `localhost` là sai: `localhost` trong container là chính nó
+"""
+level = "core"
+topics = ["network"]
+
+[[qa]]
+q = "Vì sao chạy database bằng Docker tiện hơn cài tay khi làm nhiều project?"
+a = """
+- Không cài gì vào Windows; `rm` container + volume là sạch
+- Mỗi project một phiên bản riêng (vd. Postgres 16 và 18) chạy song song — khác **tag**, **cổng host**, **named volume**
+- Cả team cùng một tag → cùng một bản, hết "máy em chạy được"
+- Không cần cài cả công cụ client: `docker exec -it <container> psql`
+- Đổi lại: Docker Desktop phải chạy; dữ liệu phải chủ động đặt ở named volume
+"""
+level = "core"
+topics = ["why-docker"]
+
+[[qa]]
+q = "`docker run -d ...` in ra ID nhưng `docker ps` không thấy container. Tìm nguyên nhân thế nào?"
+a = """
+- `docker ps -a` → container ở trạng thái `Exited (1)`: process chính đã kết thúc
+- `docker logs <tên>` → đọc lỗi (vd. thiếu `POSTGRES_PASSWORD`, sai đường dẫn volume của Postgres 18)
+- Sửa lệnh, `docker rm <tên>` (tên đang bị chiếm) rồi `run` lại
+"""
+level = "basic"
+topics = ["container-lifecycle"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "`docker run --name db postgres:18-alpine` (không có `-e POSTGRES_PASSWORD`). Chuyện gì xảy ra?"
+options = [
+    "Container dừng ngay `Exited (1)`: `Database is uninitialized and superuser password is not specified`",
+    "Container chạy, user `postgres` không có mật khẩu",
+    "Docker hỏi mật khẩu trên màn hình rồi mới chạy",
+    "Container chạy nhưng chỉ kết nối được qua `docker exec`",
+]
+answer = "A"
+explain = "Image Postgres bắt buộc `POSTGRES_PASSWORD` khi khởi tạo database lần đầu. Thiếu → entrypoint in lỗi và thoát, container `Exited (1)`. Xem lại bằng `docker logs db`."
+level = "basic"
+topics = ["env-config"]
+
+[[quiz]]
+q = "Container Postgres (không `-v`) đã có bảng `notes`. Chạy `docker stop db` rồi `docker start db`. Bảng `notes` còn không?"
+options = [
+    "Mất — stop là xóa dữ liệu",
+    "Còn — stop chỉ dừng process, lớp ghi và volume giữ nguyên",
+    "Còn nhưng chỉ đọc được, phải `rm` mới ghi lại được",
+    "Mất, vì start tạo container mới từ image",
+]
+answer = "B"
+explain = "`stop` / `start` dùng lại chính container đó. Chỉ `rm` mới xóa container và lớp ghi."
+level = "basic"
+topics = ["container-lifecycle"]
+
+[[quiz]]
+q = "Container Postgres chạy **không** `-v`, đã có bảng `notes`. `docker rm -f db` rồi `docker run` lại y hệt lệnh cũ. Kết quả?"
+options = [
+    "Bảng `notes` còn — Docker tự gắn lại volume cũ theo tên container",
+    "Lỗi vì volume cũ vẫn đang bị chiếm",
+    "`relation \"notes\" does not exist` — container mới nhận volume vô danh mới, rỗng; volume cũ thành mồ côi",
+    "Bảng còn nhưng dữ liệu trống",
+]
+answer = "C"
+explain = "Image khai báo `VOLUME` → mỗi container không `-v` nhận một volume vô danh riêng. Volume cũ vẫn trên đĩa (`docker volume ls`) nhưng không ai dùng. Database luôn chạy với named volume."
+level = "core"
+topics = ["volume"]
+pitfall = true
+
+[[quiz]]
+q = "Chạy Postgres với `-v pgdata:/var/lib/postgresql` và `POSTGRES_PASSWORD=Cu`. Sau đó `rm` rồi `run` lại với cùng volume nhưng `POSTGRES_PASSWORD=Moi`. Đăng nhập được bằng mật khẩu nào?"
+options = [
+    "`Moi` — biến môi trường mới ghi đè",
+    "Cả hai",
+    "Không cái nào — volume bị khởi tạo lại nên mất user",
+    "`Cu` — volume đã có dữ liệu nên bước khởi tạo (đọc `POSTGRES_*`) bị bỏ qua",
+]
+answer = "D"
+explain = "`POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB` chỉ dùng khi volume **rỗng**. Dùng `Moi` → `password authentication failed`. Đổi mật khẩu bằng `ALTER USER`."
+level = "core"
+topics = ["env-config"]
+pitfall = true
+
+[[quiz]]
+q = "Theo hướng dẫn cũ, chạy `postgres:18-alpine` với `-v pgdata:/var/lib/postgresql/data`. Kết quả?"
+options = [
+    "Container dừng ngay: `in 18+, these Docker images are configured to store database data in a format which is compatible with \"pg_ctlcluster\"`",
+    "Chạy bình thường, dữ liệu lưu trong `pgdata`",
+    "Chạy được nhưng dữ liệu không vào `pgdata` mà vào volume vô danh",
+    "Docker báo đường dẫn không tồn tại",
+]
+answer = "A"
+explain = "Postgres 18+ lưu dữ liệu trong `/var/lib/postgresql/18/docker` và yêu cầu mount ở `/var/lib/postgresql`. Đọc trang image đúng phiên bản; lên major phải `pg_upgrade` hoặc dump / restore."
+level = "basic"
+topics = ["volume"]
+pitfall = true
+
+[[quiz]]
+q = "Container `db` chạy ở network mặc định. Từ container khác (cũng network mặc định) chạy `psql -h db ...`. Kết quả?"
+options = [
+    "Kết nối được — Docker luôn phân giải tên container",
+    "`could not translate host name \"db\" to address` — network mặc định không có DNS theo tên",
+    "Kết nối được nếu `db` có `-p 5432:5432`",
+    "`connection refused` vì sai cổng",
+]
+answer = "B"
+explain = "DNS theo tên container chỉ có ở **user-defined network** (`docker network create`, rồi `--network` / `network connect`). Docker compose tự tạo network này."
+level = "core"
+topics = ["network"]
+
+[[quiz]]
+q = "App .NET chạy trên Windows dùng `Host=lab31-pg;Port=5432` để gọi container `lab31-pg` (đã `-p 5432:5432`). Kết quả?"
+options = [
+    "Kết nối được nhờ `-p`",
+    "Kết nối được nếu container nằm trong network tự tạo",
+    "`No such host is known` — tên container chỉ có nghĩa trong network của Docker",
+    "Kết nối được nhưng chậm hơn `localhost`",
+]
+answer = "C"
+explain = "Máy host không dùng DNS nội bộ của Docker. Từ host luôn gọi `localhost` + cổng host của `-p`."
+level = "basic"
+topics = ["network"]
+
+[[quiz]]
+q = "Postgres chạy `-p 5433:5432`. Container API **cùng network tự tạo** gọi database ở cổng nào?"
+options = [
+    "5433 — cổng đã map",
+    "Cả hai đều được",
+    "Phải thêm `-p` cho container API",
+    "5432 — gọi thẳng vào container, `-p` chỉ dành cho máy host",
+]
+answer = "D"
+explain = "Trong network, container nói chuyện trực tiếp với cổng thật của nhau. `-p 5433:5432` chỉ mở `localhost:5433` trên máy host."
+level = "core"
+topics = ["port-mapping"]
+
+[[quiz]]
+q = "Container A đang map `-p 5432:5432`. Chạy container B cũng `-p 5432:5432`. Kết quả?"
+options = [
+    "B lỗi `Bind for 0.0.0.0:5432 failed: port is already allocated`",
+    "B chạy, Docker tự đổi sang cổng host trống",
+    "A bị dừng để nhường cổng cho B",
+    "Cả hai chạy, request chia đều cho A và B",
+]
+answer = "A"
+explain = "Mỗi cổng host chỉ một container giữ. Bên trong cả hai vẫn nghe 5432 được — chỉ cần map ra cổng host khác (`-p 5433:5432`)."
+level = "basic"
+topics = ["port-mapping"]
+pitfall = true
+
+[[quiz]]
+q = "Image Postgres có `EXPOSE 5432`. Chạy `docker run -d -e POSTGRES_PASSWORD=x postgres:18-alpine` (không `-p`). App trên máy host gọi `localhost:5432`?"
+options = [
+    "Kết nối được nhờ `EXPOSE`",
+    "Không kết nối được — `EXPOSE` chỉ là ghi chú, phải có `-p` mới mở cổng ra host",
+    "Kết nối được nhưng chỉ đọc",
+    "Docker tự map sang một cổng ngẫu nhiên là 5432",
+]
+answer = "B"
+explain = "`EXPOSE` ghi lại cổng phần mềm nghe bên trong container. Mở ra máy host là việc của `-p` lúc `docker run`."
+level = "basic"
+topics = ["port-mapping"]
