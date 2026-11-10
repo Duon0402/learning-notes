@@ -2,7 +2,7 @@
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Caching · Kế hoạch TECH: buổi #29–30, #32–33
 >
-> **Trạng thái:** xong buổi 29–30. Buổi #32–33 (Redis) làm **trên TicketHub** ([repo](https://github.com/Duon0402/TicketHub)). Buổi 32 xong — nháp [drafts/buoi-32.md](drafts/buoi-32.md).
+> **Trạng thái:** xong buổi 29–30. Buổi #32–33 (Redis) làm **trên TicketHub** ([repo](https://github.com/Duon0402/TicketHub)). Buổi 32 xong — nháp [drafts/buoi-32.md](drafts/buoi-32.md). Buổi 33 xong — nháp [drafts/buoi-33.md](drafts/buoi-33.md).
 >
 > Phiên bản: .NET 10, `Microsoft.Extensions.Caching.Memory` / `IDistributedCache` (có sẵn trong ASP.NET Core), EF Core 10.0.14 + SQLite, Scrutor 7.0.0.
 >
@@ -356,4 +356,4 @@ Kết quả đo khi soạn bài (Release, 100.000 todo, `X-Elapsed-Ms` sau lần
 - [x] **Buổi 29:** IMemoryCache — cache 1 endpoint đọc nhiều *(mục 2.A–C, 3.A, 4.A–E)*
 - [x] **Buổi 30:** Distributed Cache — khái niệm và khi nào cần trong hệ nhiều instance *(mục 2.D–F, 3.B, 4.F–J)*
 - [x] **Buổi 32:** Cài Redis bằng Docker và kết nối `IDistributedCache` *(làm trên TicketHub · xong — nháp: [drafts/buoi-32.md](drafts/buoi-32.md))*
-- [ ] **Buổi 33:** Áp dụng Redis cho endpoint danh sách và xử lý cache invalidation khi update *(làm trên TicketHub)*
+- [x] **Buổi 33:** Áp dụng Redis cho endpoint danh sách và xử lý cache invalidation khi update *(làm trên TicketHub · xong — nháp: [drafts/buoi-33.md](drafts/buoi-33.md))*
