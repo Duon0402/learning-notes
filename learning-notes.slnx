@@ -31,4 +31,7 @@
     <Project Path="src/11_Caching/CachingApi/CachingApi.csproj" />
     <Project Path="src/11_Caching/DistributedCacheDemo/DistributedCacheDemo.csproj" />
   </Folder>
+  <Folder Name="/src/12_Docker/">
+    <Project Path="src/12_Docker/PgConnect/PgConnect.csproj" />
+  </Folder>
 </Solution>

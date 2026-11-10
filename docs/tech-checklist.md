@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 30 | 109 |
-| 🔴 Bắt buộc | 21 | 70 |
-| ⭐ Trọng tâm | 1 | 36 |
+| Tất cả | 31 | 109 |
+| 🔴 Bắt buộc | 22 | 70 |
+| ⭐ Trọng tâm | 2 | 36 |
 
-**Đang học:** #31 — Docker cơ bản: image, container, volume, network
+**Đang học:** #79 — Clean Architecture và Onion Architecture
 
 ## Learn the Basics of C#
 
@@ -102,7 +102,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Containerization (cần trước khi dùng Redis)
 
-- [ ] **#31** ⭐ Docker cơ bản: image, container, volume, network · 🔴 Bắt buộc · 60′
+- [x] **#31** ⭐ Docker cơ bản: image, container, volume, network · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/12_Docker](../src/12_Docker/)
   - Kết quả: Chạy được 1 container SQL Server hoặc PostgreSQL
 
 ## Project cá nhân — khởi động sớm
