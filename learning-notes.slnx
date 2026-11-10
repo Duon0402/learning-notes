@@ -34,4 +34,10 @@
   <Folder Name="/src/12_Docker/">
     <Project Path="src/12_Docker/PgConnect/PgConnect.csproj" />
   </Folder>
+  <Folder Name="/src/13_CleanArchitecture/">
+    <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Api/ArchLab.Api.csproj" />
+    <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Application/ArchLab.Application.csproj" />
+    <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Domain/ArchLab.Domain.csproj" />
+    <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Infrastructure/ArchLab.Infrastructure.csproj" />
+  </Folder>
 </Solution>

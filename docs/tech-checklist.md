@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 31 | 109 |
-| 🔴 Bắt buộc | 22 | 70 |
-| ⭐ Trọng tâm | 2 | 36 |
+| Tất cả | 32 | 109 |
+| 🔴 Bắt buộc | 23 | 70 |
+| ⭐ Trọng tâm | 3 | 36 |
 
-**Đang học:** #79 — Clean Architecture và Onion Architecture
+**Đang học:** #45 — CHỐT Ý TƯỞNG PROJECT CÁ NHÂN (TicketHub)
 
 ## Learn the Basics of C#
 
@@ -122,7 +122,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 > | Toàn hệ thống | Log, tracing, container, CI/CD, deploy, tính năng AI | #35–37, #57–59, #70–71, #75–78, #84–88 |
 > | Kubernetes | Chạy cả hệ thống trên cluster local, scale nhiều replica → thấy vì sao cần Redis, idempotent consumer, job không chạy trùng | #73, #109 |
 
-- [ ] **#79** ⭐ Clean Architecture và Onion Architecture · 🔴 Bắt buộc · 90′
+- [x] **#79** ⭐ Clean Architecture và Onion Architecture · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/13_CleanArchitecture](../src/13_CleanArchitecture/)
   - Kết quả: Chọn kiến trúc cho TicketHub (modular monolith, mỗi module chia tầng) kèm sơ đồ; học trước #45 để dùng khi chốt cấu trúc solution
 - [ ] **#45** CHỐT Ý TƯỞNG PROJECT CÁ NHÂN (TicketHub): viết use case, user story, ERD, cấu trúc thư mục · 🔴 Bắt buộc · 150′
   - Kết quả: Tài liệu 2 trang mô tả project kèm ERD, cấu trúc solution (modular monolith) và sơ đồ tách service dự kiến
