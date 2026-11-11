@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 39 | 109 |
+| Tất cả | 40 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
-| ⭐ Trọng tâm | 5 | 36 |
+| ⭐ Trọng tâm | 6 | 36 |
 
-**Đang học:** #36 — ⭐ Log level, sink, enricher và correlation id cho từng request (tiếp theo theo thứ tự)
+**Đang học:** #37 — Thêm log cho toàn bộ endpoint, log exception có ngữ cảnh. Thử MongoDB đọc ghi cơ bản (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -147,7 +147,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#35** Serilog: cấu hình structured logging ra console và file · 🟡 Nên học · 60′ ✅ **xong** → [src/16_Logging](../src/16_Logging/)
   - Kết quả: Log có định dạng JSON và ghi được ra file
-- [ ] **#36** ⭐ Log level, sink, enricher và correlation id cho từng request · 🟡 Nên học · 60′
+- [x] **#36** ⭐ Log level, sink, enricher và correlation id cho từng request · 🟡 Nên học · 60′ ✅ **xong** → [src/16_Logging](../src/16_Logging/)
   - Kết quả: Mỗi request có id riêng xuyên suốt log
 - [ ] **#37** Thêm log cho toàn bộ endpoint, log exception có ngữ cảnh. Thử MongoDB đọc ghi cơ bản · 🟡 Nên học · 150′
   - Kết quả: Project có log đầy đủ, bắt được exception kèm ngữ cảnh
