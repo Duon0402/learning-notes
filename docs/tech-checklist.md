@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 38 | 109 |
+| Tất cả | 39 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 5 | 36 |
 
-**Đang học:** #35 — Serilog: cấu hình structured logging ra console và file (tiếp theo theo thứ tự)
+**Đang học:** #36 — ⭐ Log level, sink, enricher và correlation id cho từng request (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -145,7 +145,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Log Frameworks
 
-- [ ] **#35** Serilog: cấu hình structured logging ra console và file · 🟡 Nên học · 60′
+- [x] **#35** Serilog: cấu hình structured logging ra console và file · 🟡 Nên học · 60′ ✅ **xong** → [src/16_Logging](../src/16_Logging/)
   - Kết quả: Log có định dạng JSON và ghi được ra file
 - [ ] **#36** ⭐ Log level, sink, enricher và correlation id cho từng request · 🟡 Nên học · 60′
   - Kết quả: Mỗi request có id riêng xuyên suốt log
