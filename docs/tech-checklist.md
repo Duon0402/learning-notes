@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 37 | 109 |
+| Tất cả | 38 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 5 | 36 |
 
-**Đang học:** #34 — Relational và NoSQL: tiêu chí lựa chọn (tiếp theo theo thứ tự)
+**Đang học:** #35 — Serilog: cấu hình structured logging ra console và file (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -140,7 +140,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Databases
 
-- [ ] **#34** Relational và NoSQL: tiêu chí lựa chọn. Đọc khái niệm Elasticsearch · 🟡 Nên học · 90′
+- [x] **#34** Relational và NoSQL: tiêu chí lựa chọn. Đọc khái niệm Elasticsearch · 🟡 Nên học · 90′ ✅ **xong** → [src/15_Databases](../src/15_Databases/)
   - Kết quả: Note so sánh, nêu rõ tiêu chí lựa chọn
 
 ## Log Frameworks

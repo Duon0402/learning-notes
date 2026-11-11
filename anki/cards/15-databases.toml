@@ -1,0 +1,228 @@
+# 15. Databases — Relational và NoSQL, khái niệm Elasticsearch (buổi #34)
+# (các họ NoSQL, ACID / BASE / CAP, schema lúc ghi / lúc đọc, JSONB + GIN, LIKE và B-tree, inverted index, full-text PostgreSQL, Elasticsearch, tiêu chí chọn)
+# Phiên bản tham chiếu: PostgreSQL 18, extension unaccent
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Các họ NoSQL"
+explain = """
+"NoSQL" = "Not only SQL": nhiều họ, mỗi họ tối ưu cho **một kiểu truy cập**:
+- **Key-value** (Redis, DynamoDB): đọc / ghi theo key cực nhanh, TTL → cache, session, rate limit
+- **Document** (MongoDB, Cosmos DB): JSON lồng nhau, mỗi document một hình dạng, đọc **cả cụm** một lần → catalog, CMS
+- **Wide-column** (Cassandra): ghi khổng lồ rải nhiều máy, phải biết trước câu hỏi → IoT, lịch sử hoạt động
+- **Graph** (Neo4j): đỉnh + cạnh, quan hệ nhiều tầng → gợi ý bạn bè, chống gian lận
+- **Search engine** (Elasticsearch): inverted index, tìm văn bản, chấm điểm liên quan → ô tìm kiếm, log
+
+MongoDB là document store, **không phải** công cụ search.
+"""
+level = "core"
+topics = ["nosql-families"]
+
+[[theory]]
+term = "ACID, BASE, CAP"
+explain = """
+- **ACID**: transaction trọn vẹn, đọc ngay sau khi ghi là thấy (relational; MongoDB từ 4.0 cũng có transaction nhiều document)
+- **BASE**: *Basically Available, Soft state, Eventually consistent* — luôn trả lời, các bản sao **cuối cùng** mới giống nhau → có khoảnh khắc đọc ra dữ liệu cũ
+- **CAP**: khi mạng giữa các node đứt (**P**artition), hệ phân tán phải chọn **C** (từ chối trả lời để không sai) hoặc **A** (vẫn trả lời, có thể cũ). Mạng không đứt thì không phải chọn
+
+Tiền, tồn kho, giữ vé → ACID. Lượt xem, gợi ý, kết quả tìm kiếm chịu trễ vài giây → nhất quán cuối cùng được. Redis cache + DB cũng là nhất quán cuối cùng (sai tối đa một TTL).
+"""
+level = "core"
+topics = ["consistency"]
+
+[[theory]]
+term = "Schema lúc ghi và schema lúc đọc (schema-on-write / schema-on-read)"
+explain = """
+- **Lúc ghi** (relational): kiểu cố định → dữ liệu sai bị **từ chối ngay khi `INSERT`**; gõ sai tên cột báo lỗi
+- **Lúc đọc** (document, cột `jsonb`): ghi gì cũng nhận → thêm thuộc tính không cần migration; nhưng dữ liệu bẩn **lộ lúc query** (ép kiểu lỗi cả câu), sai tên key trả `NULL` **âm thầm** — cấu trúc chuyển sang code app phải tự giữ
+
+Điểm giữa trong PostgreSQL: cột thường cho phần cố định cần ràng buộc (giá, ngày, trạng thái), `jsonb` chỉ cho phần thay đổi theo loại.
+"""
+level = "core"
+topics = ["schema-on-read"]
+
+[[theory]]
+term = "Inverted index (chỉ mục ngược)"
+explain = """
+Đảo chiều lưu trữ: thay vì *dòng → nội dung*, lưu **từ → danh sách dòng chứa từ đó**:
+
+```
+acoustic → [200001, 200002, 200003]
+guitar   → [200003]
+```
+
+Tìm một từ = tra một mục trong danh sách từ đã sắp xếp → không đọc lại từng dòng. Đo trên 200.003 dòng: `ILIKE '%acoustic%'` ~130 ms, full-text + GIN ~0,4 ms (~300 lần).
+
+Là lõi của Elasticsearch; PostgreSQL có sẵn dưới dạng index **GIN** (Generalized Inverted Index).
+"""
+level = "core"
+topics = ["inverted-index"]
+
+[[theory]]
+term = "Elasticsearch — các khái niệm chính"
+explain = """
+Search engine phân tán trên Lucene:
+- **Index**: tập document cùng loại (gần giống "bảng" — khác nghĩa index của SQL); **document**: một bản ghi JSON
+- **Mapping**: kiểu field — `text` (tách từ để tìm), `keyword` (giữ nguyên để lọc / gom nhóm / sắp xếp)
+- **Analyzer**: tokenizer + bộ lọc (chữ thường, bỏ dấu `asciifolding`, đồng nghĩa) — chạy cả lúc ghi lẫn lúc tìm
+- **Relevance score**: xếp hạng theo mức liên quan, mặc định **BM25** (từ hiếm, lặp nhiều trong tài liệu ngắn → điểm cao)
+- **Shard / replica**: chia mảnh để scale ngang, bản sao để chịu lỗi
+- **Near real-time**: ghi xong ~**1 giây** (refresh interval) mới tìm thấy
+"""
+level = "core"
+topics = ["elasticsearch"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "\"NoSQL nhanh hơn SQL\" — đúng không?"
+a = """
+**Sai nếu nói chung chung.** Mỗi họ chỉ nhanh với đúng kiểu truy cập nó được thiết kế cho; ra ngoài kiểu đó thì chậm hoặc không làm được:
+- Redis lấy theo key rất nhanh, nhưng "sự kiện ở Hà Nội tháng 12" thì phải quét hết, không `JOIN` được
+- MongoDB đọc một document nhanh, gom dữ liệu từ nhiều collection thì vất vả
+
+Phần nhanh thường đến từ việc **bỏ bớt** join, ràng buộc, transaction — rồi app phải tự làm lại nếu cần.
+"""
+level = "core"
+topics = ["nosql-families"]
+
+[[qa]]
+q = "Cột `title` có index B-tree. Vì sao `WHERE title LIKE '%ẩm thực%'` vẫn quét cả bảng?"
+a = """
+B-tree xếp chuỗi **theo phần đầu** (như danh bạ):
+- `'Concert%'` biết phần đầu → nhảy thẳng tới đoạn đúng → dùng index
+- `'%ẩm thực%'` chỗ khớp có thể ở bất kỳ đâu → không có điểm bắt đầu → `Seq Scan`, có index cũng vô ích
+
+"Phải quét từng dòng" là **hệ quả**, nguyên nhân là thứ tự sắp xếp của B-tree. Ô tìm kiếm cần inverted index: full-text PostgreSQL + GIN, hoặc Elasticsearch. Luôn `EXPLAIN` để biết query có dùng index không.
+"""
+level = "core"
+topics = ["btree-like"]
+pitfall = true
+
+[[qa]]
+q = "PostgreSQL đã có full-text search + GIN. Khi nào mới cần Elasticsearch?"
+a = """
+Không phải vì "có inverted index" — GIN của PostgreSQL **cũng là** inverted index. Cần Elasticsearch khi:
+- **Ngôn ngữ**: bỏ dấu ("am thuc" → "ẩm thực"), gõ sai (fuzzy), đồng nghĩa — Postgres vướng `unaccent` không đưa thẳng vào index được
+- **Xếp hạng** BM25 tinh chỉnh được (khớp ở tiêu đề nặng hơn mô tả)
+- **Autocomplete, facet** ("Hà Nội (12), Huế (3)")
+- **Quy mô lớn** / log nhiều service, cần tách tải tìm kiếm khỏi database chính
+
+Cái giá: thêm một hệ phải vận hành + phải đồng bộ dữ liệu. Tìm kiếm đơn giản, vài trăm nghìn dòng → full-text Postgres là đủ.
+"""
+level = "core"
+topics = ["elasticsearch", "postgres-fts"]
+
+[[qa]]
+q = "Chọn database cho một hệ thống mới: hỏi những câu gì?"
+a = """
+1. Dữ liệu có **quan hệ** chặt, cần `JOIN`, hỏi ad-hoc? → relational
+2. Cần **transaction / nhất quán ngay** (tiền, tồn kho)? → relational; chịu trễ vài giây → BASE được
+3. **Cấu trúc** cố định hay mỗi bản ghi một kiểu? → thay đổi liên tục: document hoặc `jsonb`
+4. **Kiểu truy cập** chính: theo key → key-value · tìm văn bản → search · quan hệ nhiều tầng → graph · ghi khổng lồ theo thời gian → wide-column
+5. **Quy mô** ghi có vượt một máy?
+6. Đội có **kinh nghiệm vận hành** hệ đó không (backup, giám sát, chi phí)?
+
+Mặc định: **bắt đầu bằng relational**, thêm hệ chuyên dụng khi có một nhu cầu cụ thể mà relational làm kém → **polyglot persistence**.
+"""
+level = "core"
+topics = ["choosing-db"]
+
+[[qa]]
+q = "Vì sao không dùng Elasticsearch làm database chính? Dữ liệu vào Elasticsearch bằng cách nào?"
+a = """
+- **Không transaction**, nhất quán cuối cùng; ghi xong ~1 giây mới tìm thấy (near real-time)
+- Mất / hỏng index là mất dữ liệu nếu không có nguồn khác
+
+Cách đúng: dữ liệu gốc ở database có transaction (PostgreSQL) → **đồng bộ** sang Elasticsearch:
+- Phát event sau khi lưu qua **Outbox** (không mất event khi lỗi giữa chừng)
+- Hoặc **CDC**: đọc log thay đổi của database
+
+Elasticsearch là bản sao để tìm kiếm — **dựng lại được** từ database bất cứ lúc nào.
+"""
+level = "core"
+topics = ["es-source-of-truth"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Bảng có `create index ix on events using gin (attrs);` (`attrs` là `jsonb`). Câu nào **dùng được** index này?"
+options = [
+    "`where attrs @> '{\"genre\":\"rock\"}'`",
+    "`where attrs->>'genre' = 'rock'`",
+    "Cả hai câu",
+    "Không câu nào — GIN chỉ dùng cho full-text",
+]
+answer = "A"
+explain = "GIN mặc định (`jsonb_ops`) phục vụ các toán tử `@>`, `?`, `?|`, `?&`. `attrs->>'genre' = 'rock'` so sánh trên giá trị text **đã lấy ra** → vẫn Seq Scan. Muốn dùng `->>` thì tạo index biểu thức riêng: `create index on events ((attrs->>'genre'))`. Luôn `EXPLAIN` sau khi tạo index."
+level = "core"
+topics = ["jsonb-gin"]
+pitfall = true
+
+[[quiz]]
+q = "Cột `attrs jsonb`. Chạy `insert ... '{\"ageLimit\":\"mười tám\"}'` rồi `select count(*) from events where (attrs->>'ageLimit')::int >= 18;`. Kết quả?"
+options = [
+    "`INSERT` bị từ chối vì `ageLimit` phải là số",
+    "`INSERT` thành công; câu `SELECT` lỗi `invalid input syntax for type integer`",
+    "Cả hai chạy được, dòng bẩn bị bỏ qua khi đếm",
+    "`INSERT` thành công, `SELECT` trả 0",
+]
+answer = "B"
+explain = "`jsonb` chỉ kiểm JSON hợp lệ, không kiểm cấu trúc bên trong (schema-on-read) → dữ liệu bẩn lọt vào, tới lúc ép kiểu mới lộ — và **một dòng** làm hỏng **cả câu query**. Cột `int` thường thì `INSERT` đã bị chặn."
+level = "basic"
+topics = ["schema-on-read"]
+
+[[quiz]]
+q = "Bảng có 28.572 sự kiện tiêu đề chứa \"ẩm thực\". `where title ilike '%am thuc%'` trả bao nhiêu dòng?"
+options = [
+    "28.572 — `ILIKE` bỏ qua hoa thường và dấu",
+    "Một phần, tùy collation của database",
+    "0",
+    "Lỗi vì `ILIKE` không hỗ trợ Unicode",
+]
+answer = "C"
+explain = "`ILIKE` chỉ không phân biệt hoa thường, **không bỏ dấu** → \"am thuc\" và \"ẩm thực\" là hai chuỗi khác. Full-text bọc `unaccent` hai phía (`to_tsvector('simple', unaccent(title)) @@ plainto_tsquery('simple', unaccent('am thuc'))`) mới ra đủ."
+level = "basic"
+topics = ["postgres-fts"]
+
+[[quiz]]
+q = "`create index on events using gin (to_tsvector('simple', unaccent(title)));` — kết quả?"
+options = [
+    "Tạo được, query không dấu dùng index ngay",
+    "Tạo được nhưng planner không bao giờ dùng",
+    "Lỗi: extension `unaccent` không dùng được với GIN",
+    "Lỗi: `functions in index expression must be marked IMMUTABLE`",
+]
+answer = "D"
+explain = "Hàm trong index phải `IMMUTABLE` (cùng đầu vào → luôn cùng kết quả). `unaccent` đọc file từ điển có thể đổi nên chỉ là `STABLE`. Cách giải: tự viết hàm bọc khai báo `IMMUTABLE` (tự cam kết không đổi từ điển), hoặc Elasticsearch với analyzer `asciifolding`."
+level = "basic"
+topics = ["unaccent-immutable"]
+pitfall = true
+
+[[quiz]]
+q = "Bảng 200.000 dòng, **chưa** có index full-text. So `title ILIKE '%acoustic%'` với `to_tsvector('simple', title) @@ plainto_tsquery('simple', 'acoustic')`?"
+options = [
+    "Full-text nhanh hơn hàng trăm lần",
+    "Full-text còn chậm hơn `ILIKE`",
+    "Bằng nhau vì cùng quét bảng",
+    "Full-text lỗi khi chưa có index",
+]
+answer = "B"
+explain = "Không có index thì full-text phải **tách từ từng dòng** rồi mới so → tốn hơn dò chuỗi (đo: ~198 ms so với ~136 ms). Full-text chỉ nhanh khi có GIN trên **đúng biểu thức** `to_tsvector('simple', title)` (~0,4 ms) — phần tách từ đã làm sẵn lúc ghi."
+level = "basic"
+topics = ["postgres-fts"]
+
+[[quiz]]
+q = "Elasticsearch: field `city` cần **lọc chính xác và đếm theo nhóm** (\"Hà Nội (12)\"). Khai báo mapping kiểu gì?"
+options = [
+    "`text`",
+    "`object`",
+    "`keyword`",
+    "Không cần mapping, Elasticsearch tự hiểu",
+]
+answer = "C"
+explain = "`keyword` giữ nguyên giá trị → lọc chính xác, gom nhóm (aggregation / facet), sắp xếp. `text` bị analyzer tách từ → dùng cho tìm kiếm theo từ. Field vừa tìm vừa lọc thường khai báo cả hai (multi-field)."
+level = "basic"
+topics = ["elasticsearch"]

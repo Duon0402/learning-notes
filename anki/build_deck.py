@@ -47,6 +47,7 @@ SECTIONS = {
     "12-docker": "12. Docker",
     "13-clean-architecture": "13. Clean Architecture",
     "14-tickethub": "14. TicketHub",
+    "15-databases": "15. Databases",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -65,6 +66,7 @@ TARGETS = {
     "12-docker": (15, 25),
     "13-clean-architecture": (15, 25),
     "14-tickethub": (20, 30),
+    "15-databases": (12, 18),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -123,6 +125,10 @@ EXPECTED_TOPICS = {
         "requirements", "data-ownership", "multi-dbcontext", "rich-entity-mapping", "xmin-concurrency",
         "postgres-utc", "client-generated-keys", "jwt-validation", "claims-mapping", "authn-vs-authz",
         "custom-policy", "status-codes-idor", "domain-errors", "light-cqrs", "paging",
+    ],
+    "15-databases": [
+        "nosql-families", "consistency", "schema-on-read", "jsonb-gin", "btree-like", "inverted-index",
+        "postgres-fts", "unaccent-immutable", "elasticsearch", "es-source-of-truth", "choosing-db",
     ],
 }
 
