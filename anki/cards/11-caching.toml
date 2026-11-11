@@ -1,7 +1,7 @@
 # 11. Caching — roadmap.sh/aspnet-core: Caching
 # (IMemoryCache, expiration, invalidation, IDistributedCache, nhiều instance)
 # Phiên bản tham chiếu: .NET 10, Microsoft.Extensions.Caching.Memory, IDistributedCache (AddDistributedMemoryCache)
-# Redis (#32–33) bổ sung sau khi học trên TicketHub
+# Buổi 32–33 (trên TicketHub): Redis 8.10, Microsoft.Extensions.Caching.StackExchangeRedis 10.0.14
 
 # ================================================================ THEORY
 
@@ -317,3 +317,224 @@ answer = "B"
 explain = "Cần một kho chung ngoài process → Redis. `AddDistributedMemoryCache` vẫn là RAM riêng từng process. Nhờ interface `IDistributedCache`, đổi sang Redis chỉ đổi dòng đăng ký."
 level = "core"
 topics = ["distributed-cache"]
+
+# ================================================================ REDIS (buổi 32–33)
+
+[[theory]]
+term = "Redis"
+explain = """
+**Server** lưu key → value trong **RAM**, app nối tới qua mạng (TCP **6379**) — không phải thư viện chạy trong app.
+
+- Nhanh: dữ liệu trong RAM; mỗi lệnh chạy **lần lượt trên một luồng chính** → mỗi lệnh nguyên tử (`INCR` không mất số), nhưng một lệnh chậm chặn **mọi** client
+- Process riêng → mọi instance dùng **chung** → hợp làm distributed cache
+- Key có **TTL** (`EXPIRE`, `TTL`: -1 không hết hạn, -2 không tồn tại); nhiều kiểu value: string, hash, list, set, sorted set
+- Dùng cho cache, session, rate limit, khóa phân tán, pub/sub — **không** làm database chính
+
+Mất dữ liệu khi: hết TTL, sập đột ngột (mất phần đổi từ lần chụp RDB gần nhất), xóa container không có volume, chạm `maxmemory` (eviction).
+"""
+level = "core"
+topics = ["redis-basics"]
+
+[[theory]]
+term = "`IDistributedCache` trên Redis (`AddStackExchangeRedisCache`)"
+explain = """
+Đăng ký: `AddStackExchangeRedisCache(o => { o.Configuration = "localhost:6379"; o.InstanceName = "tickethub:"; })`
+
+- `InstanceName` = **tiền tố mọi key** → nhiều app / môi trường chung một Redis không đè key nhau
+- Mỗi entry là một **hash** 3 field: `data` (bytes mình đưa), `absexp`, `sldexp` (ticks, `-1` = không đặt) + lệnh `EXPIRE` để Redis tự xóa; xem bằng `HGETALL`, không phải `GET`
+- Không truyền options hết hạn → **không có `EXPIRE`**, key sống mãi
+- Kết nối **lười**: mở ở lần đầu dùng cache, không phải lúc app khởi động; Redis bật lại thì tự nối lại
+"""
+level = "core"
+topics = ["redis-storage"]
+
+[[theory]]
+term = "Key phiên bản (namespace versioning) cho cache danh sách"
+explain = """
+Vấn đề: danh sách phân trang có nhiều key (`p1 s20`, `p2 s20`, `p1 s50`…); `IDistributedCache` chỉ có `RemoveAsync(key)` từng key, **không** xóa theo mẫu, chỗ ghi cũng không biết đang có những key nào.
+
+Cách làm:
+1. Một key nhỏ `events:list:version` (**không** hết hạn)
+2. Key danh sách ghép phiên bản: `events:list:v{version}:p1:s20`
+3. Dữ liệu đổi → ghi phiên bản mới (Guid) → mọi lần đọc sau tạo key mới, miss, lấy DB
+
+Cái giá: key cũ nằm thừa tới hết TTL (key danh sách **bắt buộc** có TTL); mỗi lần đọc thêm một lượt đọc key phiên bản.
+"""
+level = "core"
+topics = ["list-versioning"]
+
+[[qa]]
+q = "Trong Clean Architecture, cache cho phía đọc đặt ở đâu? Vì sao dùng decorator?"
+a = """
+**Decorator** `CachedEventQueries : IEventQueries` bọc lớp query thật, đặt ở **Infrastructure**:
+- Endpoint vẫn xin `IEventQueries`, lớp query không sửa một dòng; bỏ cache = sửa một dòng đăng ký; test query không dính cache
+- Cache là chi tiết kỹ thuật → Infrastructure, chỉ phụ thuộc **interface** `IDistributedCache`; chọn Redis hay kho khác là việc của composition root (Api)
+- Nhét vào endpoint → endpoint phình; nhét vào lớp query → một lớp kiêm hai việc
+
+Đăng ký tay: `AddScoped<EventQueries>()` + `AddScoped<IEventQueries, CachedEventQueries>()` (hoặc Scrutor `Decorate`).
+"""
+level = "core"
+topics = ["cache-placement"]
+
+[[qa]]
+q = "Query trả kết quả khác nhau theo người xem (bản nháp chỉ chủ sự kiện thấy). Cache theo key `events:detail:{id}` được không?"
+a = """
+Không được cache kết quả riêng tư theo key chỉ có `id`: cache **hit thì trả luôn**, bỏ qua mọi điều kiện quyền nằm trong query → chủ xem bản nháp, cache lưu lại, khách đọc trúng → **lộ dữ liệu** (đã chạy thử: khách nhận 200 thay vì 404).
+
+Cách đúng:
+- Chỉ cache kết quả **ai xem cũng như nhau** (sự kiện đã công khai)
+- Cần cache dữ liệu riêng thì đưa người xem vào key (`...:{id}:{sub}`), hoặc cache dữ liệu thô rồi **kiểm quyền sau khi đọc**
+
+Nhớ: cache nằm trước lớp kiểm quyền nào thì vô hiệu lớp đó.
+"""
+level = "core"
+topics = ["cache-authorization"]
+pitfall = true
+
+[[qa]]
+q = "Xóa cache trước hay sau khi lưu DB? Làm đúng thứ tự rồi còn khe hở nào, vì sao vẫn cần TTL?"
+a = """
+**Sau.** Xóa trước thì request đọc chen vào giữa "xóa" và "lưu": miss → đọc DB (còn cũ) → ghi lại cache cũ → sai tới hết TTL.
+
+Làm đúng vẫn còn:
+1. **Race hẹp**: request đọc đọc DB trước khi commit nhưng ghi cache sau khi đã xóa → cache cũ (hiếm)
+2. **Xóa cache lỗi sau khi DB đã lưu** (Redis tắt): DB và Redis không có transaction chung → DB đúng, cache sai, client có thể nhận 500
+
+**TTL là lưới an toàn cuối cùng**: rơi vào khe nào thì cache sai tối đa bằng TTL. Muốn chắc chắn hơn: Outbox.
+"""
+level = "core"
+topics = ["invalidation-order"]
+
+[[qa]]
+q = "Khi dữ liệu đổi, vì sao chọn **xóa** key cache thay vì **cập nhật** key?"
+a = """
+Xóa: chỗ ghi chỉ cần biết **key**, lần đọc sau tự lấy dữ liệu mới.
+
+Cập nhật key thì:
+- Phải dựng lại DTO giống hệt query → trùng code, query đổi mà quên sửa là lệch
+- Không dựng lại được mọi key bị ảnh hưởng (mọi trang danh sách)
+- Hai request ghi cùng lúc có thể ghi bản cũ **đè** bản mới; xóa hai lần vẫn chỉ là xóa
+"""
+level = "basic"
+topics = ["invalidation-order"]
+
+[[quiz]]
+q = "Redis chạy bằng `docker run -d --name redis -p 6379:6379 redis:8-alpine` (không gắn volume), cấu hình mặc định, đã có vài key cache. Kết quả của `docker stop` → `docker start`, và của `docker rm -f` → `docker run` lại?"
+options = [
+    "Stop / start: key **còn**, TTL đếm tiếp; rm + run: **mất** hết",
+    "Cả hai trường hợp đều mất — Redis chỉ giữ dữ liệu trong RAM",
+    "Cả hai trường hợp đều còn — image `redis` tự gắn volume có tên",
+    "Stop / start: mất; rm + run: còn vì image đã lưu dữ liệu",
+]
+answer = "A"
+explain = "Mặc định Redis chụp RAM xuống `/data/dump.rdb` (RDB) và chụp lần cuối khi tắt êm; file nằm trong lớp ghi của container → start lại thì nạp lại (`Done loading RDB`). Xóa container là mất lớp ghi đó. Với cache thì mất cũng không sao."
+level = "basic"
+topics = ["redis-persistence"]
+
+[[quiz]]
+q = "App ghi cache bằng `IDistributedCache.SetStringAsync(\"events:detail:1\", json, options)`, `InstanceName = \"tickethub:\"`. Trong `redis-cli` gõ `GET tickethub:events:detail:1`. Kết quả?"
+options = [
+    "Chuỗi JSON của sự kiện",
+    "`(nil)` — key thật nằm ở database số 1",
+    "`WRONGTYPE Operation against a key holding the wrong kind of value`",
+    "Bytes đã nén, phải giải nén mới đọc được",
+]
+answer = "C"
+explain = "Thư viện lưu mỗi entry là **hash** (`data`, `absexp`, `sldexp`), còn `GET` chỉ đọc string. Xem bằng `TYPE` rồi `HGETALL key` / `HGET key data`."
+level = "basic"
+topics = ["redis-storage"]
+pitfall = true
+
+[[quiz]]
+q = "API cache chi tiết sự kiện bằng Redis (`AddStackExchangeRedisCache`, cấu hình mặc định). `docker stop` Redis rồi gọi chi tiết và gọi danh sách (chưa cache). Kết quả?"
+options = [
+    "Chi tiết tự hỏi DB, trả 200 bình thường — cache lỗi coi như miss",
+    "Chi tiết chờ ~5 giây rồi **500** `RedisConnectionException`; danh sách 200; bật Redis lại thì API tự nối lại",
+    "Cả hai trả 503 ngay lập tức",
+    "App dừng hẳn, phải khởi động lại sau khi bật Redis",
+]
+answer = "B"
+explain = "`IDistributedCache` không tự nuốt lỗi: chờ kết nối (mặc định 5000 ms) rồi ném exception → 500. Cache nên \"có thì nhanh, không có vẫn chạy\": bắt lỗi cache, ghi log, hỏi thẳng DB; giảm `connectTimeout`; health check Redis."
+level = "core"
+topics = ["cache-failure"]
+pitfall = true
+
+[[quiz]]
+q = "Vì sao không nên chạy `KEYS *` trên Redis production có hàng triệu key?"
+options = [
+    "Vì `KEYS` xóa các key khớp mẫu",
+    "Vì `KEYS` chỉ trả tối đa 1000 key",
+    "Vì `KEYS` bị tắt mặc định từ Redis 7",
+    "Vì Redis chạy lệnh lần lượt trên một luồng chính: `KEYS` duyệt hết một lèo, mọi client khác phải chờ — dùng `SCAN` (duyệt từng đợt)",
+]
+answer = "D"
+explain = "`KEYS` là O(N) và chặn server trong lúc chạy. `SCAN 0 MATCH tickethub:* COUNT 100` trả từng đợt kèm con trỏ để gọi tiếp, không chặn lâu."
+level = "core"
+topics = ["redis-basics"]
+
+[[quiz]]
+q = "Hai instance (5200, 5201) cùng dùng một Redis. Instance 5200 vừa cache chi tiết sự kiện X. Lần **đầu tiên** gọi chi tiết X qua 5201 thì sao?"
+options = [
+    "Không có câu SQL nào: 5201 đọc được entry 5200 đã ghi",
+    "Có SQL vì 5201 chưa từng cache X",
+    "Có SQL vì mỗi instance có `InstanceName` riêng",
+    "Lỗi vì hai instance cùng mở kết nối tới một key",
+]
+answer = "A"
+explain = "Kho nằm ngoài process nên ai ghi thì mọi instance đọc được — khác `IMemoryCache` / `AddDistributedMemoryCache`. Request đầu ở 5201 vẫn chậm hơn chút vì 5201 phải tự mở kết nối Redis."
+level = "basic"
+topics = ["multi-instance"]
+
+[[quiz]]
+q = "Cache danh sách tạo key thẳng từ query string: `events:list:p{page}:s{pageSize}`. API kẹp `pageSize` tối đa 50. Vấn đề là gì?"
+options = [
+    "Không có vấn đề, key càng chi tiết càng đúng",
+    "Key quá dài, Redis từ chối",
+    "`pageSize=50, 51, …, 1000` cùng dữ liệu nhưng mỗi giá trị một key → cache phình, tỉ lệ hit thấp, client có thể cố ý làm đầy Redis",
+    "Hai trang khác nhau trả cùng dữ liệu",
+]
+answer = "C"
+explain = "Chuẩn hóa input trước (kẹp page / pageSize) rồi mới tạo key; không cache các tổ hợp hiếm như lọc ngày tự do."
+level = "basic"
+topics = ["cache-keys"]
+
+[[quiz]]
+q = "Code ghi cache: `await cache.SetStringAsync(key, JsonSerializer.Serialize(detail), cancellationToken);` (không có tham số options). Hậu quả?"
+options = [
+    "Entry hết hạn sau 20 phút theo mặc định của thư viện",
+    "Lỗi biên dịch vì thiếu options",
+    "Entry hết hạn khi app khởi động lại",
+    "Không có `EXPIRE` — key sống mãi; quên invalidation ở đâu là dữ liệu cũ ở đó mãi mãi",
+]
+answer = "D"
+explain = "Overload không có options = không hết hạn (`absexp = -1`, không gửi `EXPIRE`). Luôn truyền `DistributedCacheEntryOptions` để TTL làm lưới an toàn."
+level = "core"
+topics = ["expiration"]
+pitfall = true
+
+[[quiz]]
+q = "Use case hủy sự kiện: `SaveChangesAsync()` rồi `InvalidateAsync()` (xóa key chi tiết + đổi phiên bản danh sách). Redis đang tắt. Kết quả?"
+options = [
+    "DB đã `Cancelled` nhưng client nhận 500 sau vài giây; danh sách vẫn hiện sự kiện tới hết TTL; bấm hủy lại → 400 \"already cancelled\"",
+    "Transaction rollback, DB vẫn `Published`, client nhận 500",
+    "Client nhận 204, cache tự xóa khi Redis bật lại",
+    "Client nhận 503, DB không đổi",
+]
+answer = "A"
+explain = "DB và Redis là hai hệ riêng, không có transaction chung. Dữ liệu chính đã đúng thì lỗi xóa cache chỉ nên ghi log (cache tự lành theo TTL); việc cần chắc chắn đưa vào Outbox."
+level = "core"
+topics = ["cache-failure"]
+pitfall = true
+
+[[quiz]]
+q = "`AddStackExchangeRedisCache(o => { o.Configuration = config.GetConnectionString(\"Redis\") ?? throw new InvalidOperationException(\"missing\"); })`. Cấu hình thiếu `Redis`. Chạy app?"
+options = [
+    "App dừng ngay lúc khởi động với `InvalidOperationException`",
+    "App khởi động bình thường, `/health` 200; tới request đầu tiên dùng cache mới 500",
+    "App dùng `localhost:6379` mặc định",
+    "Lỗi biên dịch vì `throw` không dùng được trong lambda",
+]
+answer = "B"
+explain = "Lambda options chỉ chạy khi `RedisCache` được tạo lần đầu (lúc có request cần cache). Muốn dừng sớm: đọc và kiểm tra config **ngoài** lambda rồi mới gán, hoặc `ValidateOnStart`."
+level = "basic"
+topics = ["redis-storage"]

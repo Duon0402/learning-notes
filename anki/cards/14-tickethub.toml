@@ -1,0 +1,287 @@
+# 14. TicketHub — project cá nhân (buổi #45, #48, #49)
+# (phân tích yêu cầu, chia dữ liệu theo module, nhiều DbContext, xmin, JWT từ IdP, phân quyền, IDOR, CQRS nhẹ)
+# Phiên bản tham chiếu: .NET 10, EF Core 10 + Npgsql 10, PostgreSQL 18, Microsoft.AspNetCore.Authentication.JwtBearer 10
+# Thẻ hỏi kiến thức tổng quát; TicketHub chỉ là ví dụ
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Dữ liệu thuộc module nào (data ownership)"
+explain = """
+Nguyên tắc: **module nào thay đổi dữ liệu theo nghiệp vụ của mình thì sở hữu nó** — chia theo nghiệp vụ, không theo bảng.
+
+Ví dụ số vé còn: số phát hành do ban tổ chức đặt (Events), nhưng giữ / bán vé là nghiệp vụ đặt vé → `ticket_inventory` thuộc **Booking** → giữ vé = kiểm tra + trừ + tạo đơn trong **một schema, một transaction**.
+
+Giữ ranh giới:
+- Tham chiếu chéo module bằng **Id**, không khóa ngoại → schema tách được ra database khác
+- Lưu **bản sao lúc đặt** (snapshot tên, giá) → bên kia đổi dữ liệu không làm sai bản ghi cũ, đọc không cần gọi module khác
+"""
+level = "core"
+topics = ["data-ownership"]
+
+[[theory]]
+term = "Nhiều `DbContext` trong một database (modular monolith)"
+explain = """
+Mỗi module một `DbContext`, một **schema** (`HasDefaultSchema("events")`), một **bảng lịch sử migration** riêng:
+
+`UseNpgsql(cs, o => o.MigrationsHistoryTable("__ef_migrations_history", "events"))`
+
+- Không đổi bảng lịch sử → mọi context ghi chung `__EFMigrationsHistory`, migration các module lẫn vào nhau
+- Lệnh `dotnet ef` phải đủ `--context`, `--project` (nơi chứa migration), `--startup-project` (nơi có connection string + package Design)
+- Khóa ngoại chỉ **trong** module; module không đọc bảng của nhau
+"""
+level = "core"
+topics = ["multi-dbcontext"]
+
+[[theory]]
+term = "Optimistic concurrency bằng `xmin` (PostgreSQL)"
+explain = """
+`xmin` là cột hệ thống có trên mọi bảng PostgreSQL, **đổi giá trị mỗi lần dòng bị cập nhật**. Khai báo `uint Version` + `.IsRowVersion()` → không tạo cột mới.
+
+EF thêm điều kiện vào câu UPDATE: `... WHERE id = @id AND xmin = @đã_đọc`
+- Hai request cùng đọc `xmin = 779`, cùng trừ vé
+- Request A cập nhật 1 dòng → OK, `xmin` đổi
+- Request B cập nhật **0 dòng** → `DbUpdateConcurrencyException` → API trả 409, client đọc lại rồi thử lại
+
+Không khóa dòng khi đọc (khác pessimistic lock) → hợp với chỗ ít xung đột; không bao giờ bán quá.
+"""
+level = "core"
+topics = ["xmin-concurrency"]
+
+[[theory]]
+term = "JwtBearer kiểm access token"
+explain = """
+API **tự kiểm** token, không gọi về Identity mỗi request:
+- Lần đầu tải `{Authority}/.well-known/openid-configuration` + bộ khóa công khai (JWKS) rồi **cache**
+- Mỗi request kiểm cục bộ: **chữ ký**, `iss` = `Authority`, `aud` = `Audience`, `exp` chưa qua
+
+Cấu hình: `Authority` (ai phát hành token), `Audience` (token cấp cho API nào), `MapInboundClaims = false` (giữ tên claim gốc như `sub`).
+
+Đánh đổi: nhanh, Identity tắt một lúc API vẫn chạy; nhưng token đã cấp **không thu hồi được** tới khi hết hạn → access token sống ngắn (vd. 15 phút).
+"""
+level = "core"
+topics = ["jwt-validation"]
+
+[[theory]]
+term = "CQRS nhẹ: tách đường ghi và đường đọc"
+explain = """
+Không cần hai database hay message bus — chỉ tách code:
+- **Ghi (command)**: service nạp entity qua repository → gọi method của Domain (luật nghiệp vụ) → `SaveChanges` một lần
+- **Đọc (query)**: `AsNoTracking()` + `Select` thẳng ra DTO → SQL chỉ lấy cột cần, không change tracking, không cần luật nghiệp vụ
+
+Lợi ích: mỗi bên tối ưu riêng (cache, phân trang, projection ở phía đọc); phía ghi giữ domain giàu. Nền cho CQRS đầy đủ khi tách service.
+"""
+level = "core"
+topics = ["light-cqrs"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Use case và user story khác nhau thế nào? Tiêu chí chấp nhận tốt cần gì?"
+a = """
+- **Use case**: tác nhân + mục tiêu + luồng chính / luồng phụ — nhìn **hệ thống** làm gì, đủ để vẽ sơ đồ phạm vi
+- **User story**: "Là <vai trò>, tôi muốn <hành động> **để** <giá trị>" — một lát nhỏ giao được, nói **vì sao** cần (thiếu "để…" thì không biết ưu tiên)
+
+**Tiêu chí chấp nhận** (acceptance criteria): điều kiện **kiểm tra được** để coi story xong — có số liệu / trạng thái cụ thể và trường hợp lỗi (vd. "tối đa 4 vé mỗi hạng; quá → báo lỗi, không tạo đơn"), không viết "hệ thống chạy nhanh, dễ dùng". Viết được thành test.
+"""
+level = "core"
+topics = ["requirements"]
+
+[[qa]]
+q = "401, 403, 404 khác nhau thế nào? Sửa bản ghi của người khác nên trả 403 hay 404?"
+a = """
+- **401** — không biết bạn là ai: thiếu token, sai chữ ký, hết hạn
+- **403** — biết bạn là ai nhưng không đủ quyền: thiếu scope, không có role
+- **404** — không tìm thấy
+
+Bản ghi của người khác → **404**: trả 403 là ngầm xác nhận "id này có thật" → kẻ tấn công dò id hàng loạt (enumeration) biết được dữ liệu riêng tồn tại. Gộp "không tồn tại" và "không phải của bạn" vào **cùng một nhánh** (GitHub cũng trả 404 cho repo private của người khác).
+
+Role / policy chỉ trả lời "bạn có phải ban tổ chức không", **không** trả lời "bản ghi này có phải của bạn không" → luôn kiểm chủ sở hữu ở tầng có dữ liệu (chống IDOR — OWASP API #1).
+"""
+level = "core"
+topics = ["status-codes-idor"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao role của app (vd. \"ban tổ chức\") nên lưu trong database của app thay vì trong access token do Identity cấp?"
+a = """
+- **Identity chỉ xác thực** (bạn là ai); role "ban tổ chức" chỉ có nghĩa với một app → nhét role mọi app vào Identity thì Identity bị gắn chặt vào từng app
+- Đổi quyền trong DB của app có **hiệu lực ngay**; role trong token thì gỡ quyền xong người đó vẫn dùng được tới khi token hết hạn
+
+Cái giá: mỗi request một truy vấn kiểm quyền → giảm bằng cache (nhớ xóa cache khi cấp / gỡ quyền). Luôn soi token thật trước khi thiết kế — access token thường **không** có role / email.
+"""
+level = "core"
+topics = ["authn-vs-authz"]
+
+[[qa]]
+q = "Entity giàu dùng constructor private, `private set`, `IReadOnlyList` bọc `List` private. EF Core vẫn đọc / ghi được bằng cách nào?"
+a = """
+- Constructor không tham số (kể cả `private`) → EF dùng để tạo object khi đọc
+- `private set` → EF ghi được qua setter private
+- `IReadOnlyList<T> Items => _items` → EF tự tìm field `_items` theo quy ước tên để nạp navigation
+- Ánh xạ viết ở Infrastructure (`IEntityTypeConfiguration<T>`) → Domain không phụ thuộc package EF; enum `HasConversion<string>()`, decimal `HasPrecision`
+"""
+level = "basic"
+topics = ["rich-entity-mapping"]
+
+[[qa]]
+q = "Lỗi nghiệp vụ (`DomainException`) và lỗi concurrency nên trả về client thế nào trong ASP.NET Core?"
+a = """
+Không để thành 500 (client không biết sai gì):
+- `IExceptionHandler` + `AddProblemDetails()` + `UseExceptionHandler()`
+- `DomainException` → **400** (vd. "Only a draft event can be edited")
+- `DbUpdateConcurrencyException` → **409** (người khác vừa sửa, đọc lại rồi thử lại)
+- Body dạng **ProblemDetails** (RFC 9457): `type`, `title`, `status`, `detail`
+"""
+level = "basic"
+topics = ["domain-errors"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Lưu entity có `CreatedAt = DateTime.Now` vào cột `timestamp with time zone` bằng Npgsql 6+. Kết quả?"
+options = [
+    "Lưu được, Npgsql tự đổi sang UTC",
+    "Ném lỗi lúc lưu: `Cannot write DateTime with Kind=Local ... only UTC is supported`",
+    "Lỗi biên dịch vì kiểu không khớp",
+    "Lưu được nhưng lệch 7 giờ khi đọc lại",
+]
+answer = "B"
+explain = "Npgsql từ 6.0 từ chối `DateTime` có `Kind = Local` cho `timestamptz`. Dùng `DateTime.UtcNow` / `TimeProvider`; đổi sang giờ địa phương là việc của client."
+level = "basic"
+topics = ["postgres-utc"]
+pitfall = true
+
+[[quiz]]
+q = "Aggregate `Event` đã lưu; gọi `event.AddTicketType(...)` (con có khóa `Guid` sinh trong code bằng `Guid.CreateVersion7()`), cấu hình khóa để mặc định, rồi `SaveChanges()`. Kết quả?"
+options = [
+    "INSERT hạng vé bình thường",
+    "Lỗi trùng khóa chính",
+    "`DbUpdateConcurrencyException`: expected to affect 1 row(s), but actually affected 0 — EF tưởng con đã tồn tại nên UPDATE",
+    "EF bỏ qua hạng vé mới vì chưa gọi `Add`",
+]
+answer = "C"
+explain = "Mặc định EF coi khóa Guid là \"database sinh\": entity mới mà khóa đã có giá trị → tưởng đã tồn tại → UPDATE. Khóa sinh trong code phải `Property(x => x.Id).ValueGeneratedNever()`. Lỗi chỉ lộ khi thêm con vào aggregate đã lưu (tạo mới cả cụm thì không sao)."
+level = "core"
+topics = ["client-generated-keys"]
+pitfall = true
+
+[[quiz]]
+q = "`AddJwtBearer` để `MapInboundClaims` mặc định (`true`). Token có claim `sub`. `User.FindFirst(\"sub\")` trả gì?"
+options = [
+    "`null` — handler đã đổi `sub` thành `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier`",
+    "Giá trị `sub` như trong token",
+    "Ném `InvalidOperationException` vì có hai claim trùng",
+    "Giá trị của claim `name`",
+]
+answer = "A"
+explain = "Mặc định handler ánh xạ tên claim JWT sang tên dài kiểu WS-Federation. Đặt `MapInboundClaims = false` (và `NameClaimType = \"sub\"` nếu muốn `User.Identity.Name`) để giữ tên gốc."
+level = "core"
+topics = ["claims-mapping"]
+pitfall = true
+
+[[quiz]]
+q = "`AddJwtBearer` không đặt `Authority` (cũng không tự cấu hình khóa / issuer). Gửi token hợp lệ do Identity cấp. Kết quả?"
+options = [
+    "200 — token có chữ ký là đủ",
+    "403 — xác thực được nhưng thiếu quyền",
+    "500 — thiếu cấu hình",
+    "401 với `WWW-Authenticate: Bearer error=\"invalid_token\"` (issuer / khóa không hợp lệ)",
+]
+answer = "D"
+explain = "Không có `Authority` thì handler không biết issuer nào hợp lệ, cũng không tải được khóa công khai để kiểm chữ ký → từ chối token → 401. Lỗi nằm ở **xác thực**, chưa tới phân quyền."
+level = "basic"
+topics = ["jwt-validation"]
+
+[[quiz]]
+q = "API A cấu hình JwtBearer có `Authority` nhưng **không** kiểm `Audience`. Identity cùng cấp token cho API B. Chuyện gì xảy ra?"
+options = [
+    "Không sao — chữ ký đúng là token hợp lệ cho mọi API",
+    "Token cấp cho API B cũng gọi được API A (token dùng nhầm chỗ)",
+    "Mọi token đều bị từ chối",
+    "Chỉ token có scope `openid` gọi được",
+]
+answer = "B"
+explain = "Cùng issuer, cùng khóa ký → chữ ký hợp lệ ở mọi API. `aud` mới cho biết token cấp cho ai. Đặt `Audience` = resource riêng của API, kèm policy kiểm scope."
+level = "core"
+topics = ["jwt-validation"]
+pitfall = true
+
+[[quiz]]
+q = "Policy kiểm scope viết `context.User.HasClaim(\"scope\", \"tickethub.api\")`. Token có `\"scope\": \"openid profile tickethub.api\"`. Kết quả?"
+options = [
+    "Đạt — `HasClaim` tự tách theo dấu cách",
+    "Đạt nếu `tickethub.api` đứng cuối",
+    "Không đạt → 403: claim `scope` là **một chuỗi** các scope cách nhau bằng dấu cách",
+    "Ném lỗi vì claim có nhiều giá trị",
+]
+answer = "C"
+explain = "Theo OAuth 2.0, `scope` trong token là một chuỗi phân cách bằng dấu cách. Phải tách: `FindFirst(\"scope\")?.Value.Split(' ').Contains(\"tickethub.api\")`."
+level = "basic"
+topics = ["custom-policy"]
+
+[[quiz]]
+q = "`AuthorizationHandler<OrganizerRequirement>` kiểm người gọi không phải ban tổ chức thì `return` (không gọi `Succeed`, không gọi `Fail`). Kết quả?"
+options = [
+    "403 — không handler nào `Succeed` thì requirement không đạt (deny by default)",
+    "200 — không `Fail` thì coi như cho qua",
+    "401 — yêu cầu đăng nhập lại",
+    "500 — handler phải gọi một trong hai",
+]
+answer = "A"
+explain = "Requirement chỉ đạt khi có handler gọi `context.Succeed(requirement)`. `Fail()` dùng để chặn cứng kể cả khi handler khác đã `Succeed`; trường hợp thường chỉ cần không làm gì."
+level = "core"
+topics = ["custom-policy"]
+
+[[quiz]]
+q = "Danh sách phân trang `OrderBy(e => e.StartsAt).Skip((page - 1) * size).Take(size)`. Nhiều sự kiện cùng `StartsAt`. Rủi ro?"
+options = [
+    "Không có rủi ro, `OrderBy` luôn ổn định",
+    "EF ném lỗi vì thiếu khóa duy nhất",
+    "Chỉ chậm hơn, kết quả vẫn đúng",
+    "Thứ tự giữa các dòng hòa không xác định → mỗi trang là một query riêng nên có thể **trùng** hoặc **sót** dòng giữa các trang",
+]
+answer = "D"
+explain = "Database được phép trả các dòng hòa theo thứ tự tùy ý mỗi lần. Phân trang OFFSET thì ORDER BY phải kết thúc bằng cột duy nhất: `.ThenBy(e => e.Id)`."
+level = "core"
+topics = ["paging"]
+pitfall = true
+
+[[quiz]]
+q = "Hai `DbContext` (Events, Booking) cùng một database PostgreSQL, không cấu hình `MigrationsHistoryTable`. Điều gì xảy ra?"
+options = [
+    "EF ném lỗi khi có hơn một context",
+    "Cả hai ghi chung một bảng `__EFMigrationsHistory` → lịch sử migration các module lẫn vào nhau",
+    "Mỗi context tự tạo bảng lịch sử trong schema của mình",
+    "Migration của context thứ hai bị bỏ qua",
+]
+answer = "B"
+explain = "Mặc định bảng lịch sử nằm ở schema mặc định, dùng chung. `MigrationsHistoryTable(\"__ef_migrations_history\", schema)` tách riêng từng module → migration không đụng nhau, tách database sau này dễ."
+level = "basic"
+topics = ["multi-dbcontext"]
+
+[[quiz]]
+q = "API dùng JwtBearer với `Authority`. Mỗi request mang access token. API có gọi Identity để kiểm token không?"
+options = [
+    "Có — gọi introspection mỗi request",
+    "Có — gọi `/connect/userinfo` để lấy claim",
+    "Không — tải bộ khóa công khai (JWKS) một lần, cache lại, tự kiểm chữ ký / `iss` / `aud` / `exp`; đổi lại token đã cấp không thu hồi được tới khi hết hạn",
+    "Không — API tin mọi token có định dạng JWT",
+]
+answer = "C"
+explain = "JWT tự chứa và có chữ ký nên kiểm được cục bộ. Introspection là cách khác (token tham chiếu) — thu hồi tức thì nhưng thêm một lượt mạng mỗi request."
+level = "core"
+topics = ["jwt-validation"]
+
+[[quiz]]
+q = "Endpoint `GET /api/events?page=0&pageSize=1000` dùng thẳng `page`, `pageSize` của client cho `Skip((page - 1) * pageSize).Take(pageSize)`. Kết quả?"
+options = [
+    "PostgreSQL báo `OFFSET must not be negative` → 500; với `page=1&pageSize=1000` thì kéo 1000 dòng một lần",
+    "EF tự kẹp về giá trị hợp lệ",
+    "Trả trang rỗng",
+    "Lỗi biên dịch",
+]
+answer = "A"
+explain = "Không tin input của client: `page = Math.Max(page, 1)`, `pageSize = Math.Clamp(pageSize, 1, Max)` — và dùng **biến đã kẹp** ở mọi chỗ (Skip / Take / response / key cache)."
+level = "basic"
+topics = ["paging"]

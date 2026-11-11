@@ -46,6 +46,7 @@ SECTIONS = {
     "11-caching": "11. Caching",
     "12-docker": "12. Docker",
     "13-clean-architecture": "13. Clean Architecture",
+    "14-tickethub": "14. TicketHub",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -60,9 +61,10 @@ TARGETS = {
     "08-aspnetcore-basics": (35, 45),
     "09-orm-webapi": (25, 35),
     "10-dependency-injection": (30, 40),
-    "11-caching": (20, 30),
+    "11-caching": (35, 45),
     "12-docker": (15, 25),
     "13-clean-architecture": (15, 25),
+    "14-tickethub": (20, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -107,6 +109,8 @@ EXPECTED_TOPICS = {
     "11-caching": [
         "cache-basics", "memory-cache", "expiration", "invalidation", "cache-mutation", "stampede", "size-limit",
         "multi-instance", "distributed-cache", "serialization", "memory-vs-distributed",
+        "redis-basics", "redis-persistence", "redis-storage", "cache-placement", "cache-authorization",
+        "cache-failure", "list-versioning", "invalidation-order", "cache-keys",
     ],
     "12-docker": [
         "why-docker", "image", "container-lifecycle", "env-config", "port-mapping", "volume", "network",
@@ -114,6 +118,11 @@ EXPECTED_TOPICS = {
     "13-clean-architecture": [
         "dependency-rule", "dependency-inversion", "layers-in-dotnet", "rich-domain", "modular-monolith",
         "clean-vs-onion", "when-not-to-layer", "concurrency",
+    ],
+    "14-tickethub": [
+        "requirements", "data-ownership", "multi-dbcontext", "rich-entity-mapping", "xmin-concurrency",
+        "postgres-utc", "client-generated-keys", "jwt-validation", "claims-mapping", "authn-vs-authz",
+        "custom-policy", "status-codes-idor", "domain-errors", "light-cqrs", "paging",
     ],
 }
 
