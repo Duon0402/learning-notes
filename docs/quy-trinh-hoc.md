@@ -64,8 +64,9 @@ Quy tắc khi viết:
 2. 🤖 Tạo bộ thẻ Anki `anki/cards/NN-<ten>.toml` theo [anki/README.md](../anki/README.md):
    - Theory chỉ cho kiến thức **core** phải tự giải thích được; chi tiết / bẫy → Quiz; so sánh / vì sao → Q&A.
    - Khai báo mục trong `anki/build_deck.py`, chạy build + test, 0 WARN.
-3. 🧑 Import `anki/Technical.apkg` vào Anki.
-4. 🧑 Yêu cầu → 🤖 commit + push.
+3. 🤖 Tạo `CHEATSHEET.md` ở gốc thư mục mục — **sổ tay ôn tập của cả chủ đề** (không chỉ phần đã học trong buổi): mục lục; mỗi khái niệm có lý thuyết ngắn gọn đủ ý (1–4 dòng), cú pháp, ví dụ (SQL kèm bảng dữ liệu trước / sau), sơ đồ Mermaid khi hình giúp hiểu nhanh; bảng so sánh; bẫy hay gặp (link README). README chính link tới nó.
+4. 🧑 Import `anki/Technical.apkg` vào Anki.
+5. 🧑 Yêu cầu → 🤖 commit + push.
 
 ## C. Quy ước repo
 
@@ -75,6 +76,7 @@ Quy tắc khi viết:
 | Tiêu đề README | `# Mục N: <chủ đề>` + dòng `> Roadmap: ... → <chặng> · Kế hoạch TECH: buổi #a–b` |
 | Project .NET | thêm vào `learning-notes.slnx` |
 | File Anki | `anki/cards/NN-<ten>.toml`, cùng số NN với thư mục |
+| Cheatsheet | `src/NN_<Ten>/CHEATSHEET.md` — sổ tay ôn tập: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ Mermaid |
 
 ## D. Ôn tập
 

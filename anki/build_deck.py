@@ -48,6 +48,7 @@ SECTIONS = {
     "13-clean-architecture": "13. Clean Architecture",
     "14-tickethub": "14. TicketHub",
     "15-databases": "15. Databases",
+    "16-logging": "16. Logging",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -67,6 +68,7 @@ TARGETS = {
     "13-clean-architecture": (15, 25),
     "14-tickethub": (20, 30),
     "15-databases": (12, 18),
+    "16-logging": (24, 32),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -129,6 +131,11 @@ EXPECTED_TOPICS = {
     "15-databases": [
         "nosql-families", "consistency", "schema-on-read", "jsonb-gin", "btree-like", "inverted-index",
         "postgres-fts", "unaccent-immutable", "elasticsearch", "es-source-of-truth", "choosing-db",
+    ],
+    "16-logging": [
+        "structured-logging", "ilogger-vs-serilog", "message-template", "levels", "sinks-config", "bootstrap-logger",
+        "request-logging", "enrichers", "correlation-id", "traceid", "middleware-order", "seq", "logger-message",
+        "where-to-log", "exception-context", "mongodb-basics", "mongo-transactions",
     ],
 }
 

@@ -5,6 +5,8 @@
 > Phiên bản: .NET 10, DI container có sẵn của ASP.NET Core (`Microsoft.Extensions.DependencyInjection`), EF Core 10.0.14 + SQLite, Scrutor 7.0.0.
 >
 > Mục này có 2 project: [LifetimeLab/](LifetimeLab/) (lab lifetime, buổi 25) và [TodoApi/](TodoApi/) (API Todo chép từ mục 09, refactor dần ở buổi 26–28: Controller → Service → Repository).
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

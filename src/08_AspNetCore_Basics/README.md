@@ -1,6 +1,8 @@
 # Mục 8: ASP.NET Core Basics — Web API, `Program.cs` & Middleware Pipeline
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → ASP.NET Core Basics · Kế hoạch TECH: buổi #19–22
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

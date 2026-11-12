@@ -1,0 +1,880 @@
+# Project TicketHub — Sổ tay tra cứu (Mục 14)
+
+> Ôn nhanh: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ. Bài học chi tiết và thực hành: [README.md](README.md). Code thật: repo `D:\MyData\MyProjects\TicketHub`.
+>
+> Phiên bản: .NET 10, EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `EFCore.NamingConventions` 10.0.1, PostgreSQL 18, `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14, Identity (OpenIddict) `https://localhost:7026`.
+
+## Mục lục
+
+- [1. Phân tích yêu cầu](#1-phân-tích-yêu-cầu)
+- [2. Ranh giới dữ liệu giữa module](#2-ranh-giới-dữ-liệu-giữa-module)
+- [3. Solution theo module và nhiều DbContext](#3-solution-theo-module-và-nhiều-dbcontext)
+- [4. Ánh xạ entity giàu bằng Fluent API](#4-ánh-xạ-entity-giàu-bằng-fluent-api)
+- [5. Optimistic concurrency bằng xmin](#5-optimistic-concurrency-bằng-xmin)
+- [6. Thời gian UTC và khóa Guid v7](#6-thời-gian-utc-và-khóa-guid-v7)
+- [7. Xác thực bằng JWT từ Identity](#7-xác-thực-bằng-jwt-từ-identity)
+- [8. Phân quyền](#8-phân-quyền)
+- [9. 401, 403, 404 và IDOR](#9-401-403-404-và-idor)
+- [10. Lỗi nghiệp vụ thành ProblemDetails](#10-lỗi-nghiệp-vụ-thành-problemdetails)
+- [11. CQRS nhẹ và phân trang](#11-cqrs-nhẹ-và-phân-trang)
+- [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+
+---
+
+## 1. Phân tích yêu cầu
+
+### 1.1 Use case và user story
+
+Use case = hệ thống **làm được gì, cho ai** (vẽ phạm vi, chia module). User story = **ai cần gì, vì sao** (giao việc, viết test). Vế **"để…"** quan trọng nhất: nó quyết định giải pháp (giữ vé 10 phút vì mục đích là "kịp thanh toán").
+
+| | Use case | User story |
+|---|---|---|
+| Trả lời | Hệ thống làm được gì, cho ai | Ai cần gì và vì sao |
+| Dạng | "UC-05 Giữ vé — Khách" | "**Là** khách, **tôi muốn** giữ vé vài phút **để** kịp thanh toán mà không bị mua mất" |
+| Dùng để | Vẽ phạm vi, chia module | Giao việc, viết test, nói chuyện với người dùng |
+| Mức chi tiết | Tên hành động + tác nhân | Một nhu cầu nhỏ, làm xong trong một sprint |
+
+**Cú pháp**
+
+```text
+US-xx  Là <vai trò>, tôi muốn <hành động> để <giá trị nhận được>.
+```
+
+### 1.2 Tiêu chí chấp nhận (acceptance criteria)
+
+Biến story thành thứ **kiểm tra được**. Mỗi tiêu chí là một tình huống Given / When / Then, có số liệu cụ thể, có cả **đường lỗi**; sau này mỗi tiêu chí thành **một test**.
+
+**Ví dụ** (US-05 Giữ vé)
+
+```gherkin
+Given hạng vé VIP còn 5 vé
+When  khách giữ 2 vé
+Then  đơn ở trạng thái Pending, hết hạn sau 10 phút, VIP còn 3 vé
+
+Given hạng vé VIP còn 1 vé
+When  khách giữ 2 vé
+Then  bị từ chối "Only 1 tickets left", số vé không đổi
+
+Given sự kiện đã bị hủy
+When  khách giữ vé
+Then  bị từ chối
+```
+
+| Tiêu chí tồi | Tiêu chí tốt |
+|---|---|
+| "Giữ vé hoạt động đúng" | "Còn 5, giữ 2 → còn 3" |
+| "Hiển thị nhanh" | "Danh sách trả về trong < 300 ms với 10.000 sự kiện" |
+| Chỉ đường thành công | Có giữ quá số còn, sự kiện đã hủy, giữ quá 4 vé |
+
+### 1.3 Phạm vi MVP
+
+Ghi rõ **trong / ngoài phạm vi** ngay từ đầu để chặn phình tính năng (sơ đồ ghế, mã giảm giá, hoàn vé → ngoài MVP). Thêm tính năng = sửa tài liệu + ghi lý do.
+
+### 1.4 ERD — ký hiệu chân quạ (Mermaid)
+
+| Ký hiệu | Nghĩa |
+|---|---|
+| `\|\|--\|\|` | một — đúng một |
+| `\|\|--o\|` | một — không hoặc một |
+| `\|\|--\|{` | một — **một hoặc nhiều** |
+| `\|\|--o{` | một — **không hoặc nhiều** |
+
+Đọc trái sang phải: `ORDERS ||--|{ ORDER_ITEMS` = "một đơn gồm một hoặc nhiều dòng; mỗi dòng thuộc đúng một đơn".
+
+```mermaid
+erDiagram
+    ORGANIZERS ||--o{ EVENTS : "tạo"
+    EVENTS ||--|{ TICKET_TYPES : "có"
+    TICKET_INVENTORY ||--o{ ORDER_ITEMS : "được giữ trong"
+    ORDERS ||--|{ ORDER_ITEMS : "gồm"
+    ORDERS ||--o{ PAYMENTS : "thanh toán bằng"
+    EVENTS {
+        uuid id PK
+        text title
+        timestamptz starts_at
+        text status
+        text organizer_id
+    }
+    ORDER_ITEMS {
+        uuid id PK
+        uuid order_id FK
+        uuid ticket_type_id "không FK - khác module"
+        text ticket_type_name "snapshot"
+        numeric unit_price "snapshot"
+    }
+```
+
+### 1.5 Vòng đời đơn (state machine)
+
+Vẽ vòng đời trước khi code: thấy mọi lối ra của `Pending` (không quên trả vé), biết chuyển nào **không hợp lệ** → thành quy tắc trong Domain (`Order.Confirm()` ném `DomainException` nếu không còn `Pending`).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: giữ vé
+    Pending --> Confirmed: thanh toán thành công
+    Pending --> PaymentFailed: thanh toán lỗi
+    Pending --> Expired: quá 10 phút
+    Pending --> Cancelled: sự kiện bị hủy
+    Confirmed --> [*]
+    PaymentFailed --> [*]
+    Expired --> [*]
+    Cancelled --> [*]
+```
+
+Mọi trạng thái kết thúc trừ `Confirmed` đều **nhả vé** về `ticket_inventory`.
+
+```csharp
+public void Confirm(DateTime now)
+{
+    EnsurePending();                 // không Pending → DomainException
+    if (now >= ExpiresAt)
+    {
+        throw new DomainException("Order has expired");
+    }
+
+    Status = OrderStatus.Confirmed;
+}
+```
+
+---
+
+## 2. Ranh giới dữ liệu giữa module
+
+### 2.1 Ai sở hữu dữ liệu
+
+Nguyên tắc: **module nào thay đổi dữ liệu theo nghiệp vụ của mình thì sở hữu nó** — chia theo nghiệp vụ, không theo bảng.
+
+| Dữ liệu | Ai thay đổi | Thuộc module |
+|---|---|---|
+| Sự kiện, hạng vé, số **phát hành** | Ban tổ chức | Events |
+| Số vé **đang giữ / đã bán** (`ticket_inventory`) | Mỗi lần giữ, nhả, bán vé | **Booking** |
+| Đơn, dòng đơn | Khách đặt vé | Booking |
+| Thanh toán | Cổng thanh toán | Payment |
+
+Để tồn kho ở Events thì giữ vé phải sửa bảng Events **và** tạo đơn ở Booking → một thao tác chạm hai module, không còn một transaction gọn (tách service thành transaction phân tán).
+
+### 2.2 Ba kỹ thuật giữ ranh giới
+
+| Kỹ thuật | Cách làm | Lợi ích |
+|---|---|---|
+| Tham chiếu bằng **Id** | `order_items.ticket_type_id` không có FOREIGN KEY | Schema tách được sang database khác |
+| **Snapshot** lúc đặt | `order_items` lưu `ticket_type_name`, `unit_price` | Events đổi giá không làm sai đơn cũ; xem đơn không cần gọi Events |
+| Giao tiếp qua **Contracts / event** | Events phát `TicketTypeCreated` → Booking tạo dòng tồn kho | Không module nào ghi vào bảng của module khác |
+
+```mermaid
+flowchart LR
+    subgraph EV["Module Events - schema events"]
+        E1["events"]
+        E2["ticket_types"]
+    end
+    subgraph BK["Module Booking - schema booking"]
+        B1["ticket_inventory"]
+        B2["orders"]
+        B3["order_items"]
+    end
+    E1 --> E2
+    B2 --> B3
+    E2 -. "TicketTypeCreated" .-> B1
+    B3 -. "ticket_type_id, không FK" .-> E2
+```
+
+Nét liền = khóa ngoại **trong** module; nét đứt = chỉ Id / event, không ràng buộc database.
+
+---
+
+## 3. Solution theo module và nhiều DbContext
+
+### 3.1 Cấu trúc solution
+
+```text
+src/
+├─ TicketHub.Api                     composition root: AddEventsModule() ... /health
+├─ Shared/TicketHub.SharedKernel     DomainException
+└─ Modules/
+   ├─ Events/   Domain · Application · Infrastructure · Contracts
+   ├─ Booking/  Domain · Application · Infrastructure · Contracts
+   ├─ Payment/  TicketHub.Payment (Domain + Persistence) · Contracts
+   └─ Notification/ TicketHub.Notification
+```
+
+```mermaid
+flowchart LR
+    Api["TicketHub.Api"] --> EInf["Events.Infrastructure"]
+    Api --> BInf["Booking.Infrastructure"]
+    EInf --> EApp["Events.Application"]
+    EApp --> EDom["Events.Domain"]
+    BInf --> BApp["Booking.Application"]
+    BApp --> BDom["Booking.Domain"]
+    BApp --> ECon["Events.Contracts"]
+    EDom --> SK["SharedKernel"]
+    BDom --> SK
+```
+
+Mỗi module có **một hàm đăng ký** ở Infrastructure → `Program.cs` không biết bên trong module có DbContext, repository gì.
+
+```csharp
+builder.Services
+    .AddEventsModule(connectionString)
+    .AddBookingModule(connectionString)
+    .AddPaymentModule(connectionString);
+```
+
+### 3.2 Một database, mỗi module một schema
+
+| | Events | Booking | Payment |
+|---|---|---|---|
+| DbContext | `EventsDbContext` | `BookingDbContext` | `PaymentDbContext` |
+| Schema | `events` | `booking` | `payment` |
+| Bảng lịch sử migration | `events.__ef_migrations_history` | `booking.__ef_migrations_history` | `payment.__ef_migrations_history` |
+| Project chứa migration | `src/Modules/Events/TicketHub.Events.Infrastructure` | `src/Modules/Booking/TicketHub.Booking.Infrastructure` | `src/Modules/Payment/TicketHub.Payment` |
+
+**Cú pháp**
+
+```csharp
+services.AddDbContext<EventsDbContext>(options => options
+    .UseNpgsql(connectionString, npgsql =>
+        npgsql.MigrationsHistoryTable("__ef_migrations_history", EventsDbContext.Schema))
+    .UseSnakeCaseNamingConvention());          // TicketTypeId → ticket_type_id
+
+public class EventsDbContext(DbContextOptions<EventsDbContext> options) : DbContext(options)
+{
+    public const string Schema = "events";
+    public DbSet<Event> Events => Set<Event>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(EventsDbContext).Assembly);
+    }
+}
+```
+
+- Không đổi bảng lịch sử → cả 3 context ghi chung `public.__EFMigrationsHistory`, lịch sử các module trộn lẫn.
+- DbContext riêng → Booking không có `DbSet<Event>`, không join chéo được — ranh giới do code giữ.
+- DbContext chính là **Unit of Work**: `SaveChangesAsync` lưu mọi thay đổi trong một transaction.
+
+### 3.3 Lệnh migration (nhiều context)
+
+```powershell
+dotnet ef migrations add InitialBooking --project src/Modules/Booking/TicketHub.Booking.Infrastructure --startup-project src/TicketHub.Api --context BookingDbContext --output-dir Persistence/Migrations
+dotnet ef database update --project src/Modules/Booking/TicketHub.Booking.Infrastructure --startup-project src/TicketHub.Api --context BookingDbContext
+dotnet ef migrations remove --project src/Modules/Booking/TicketHub.Booking.Infrastructure --startup-project src/TicketHub.Api --context BookingDbContext
+dotnet ef migrations script --project src/Modules/Booking/TicketHub.Booking.Infrastructure --startup-project src/TicketHub.Api --context BookingDbContext --idempotent
+```
+
+| Tham số | Ý nghĩa | Thiếu thì |
+|---|---|---|
+| `--project` | Nơi chứa DbContext / migration | Tìm sai project |
+| `--startup-project` | Nơi có connection string + package `Microsoft.EntityFrameworkCore.Design` | Không đọc được cấu hình |
+| `--context` | Chọn DbContext | `More than one DbContext was found` |
+| `--output-dir` | Thư mục migration | Mặc định `Migrations/` |
+
+Kiểm tra trong database:
+
+```powershell
+docker exec tickethub-db psql -U postgres -d tickethub -c "\dt booking.*"
+docker exec tickethub-db psql -U postgres -d tickethub -c "\d booking.ticket_inventory"
+```
+
+### 3.4 Health check theo DbContext
+
+```csharp
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<EventsDbContext>("events-db")
+    .AddDbContextCheck<BookingDbContext>("booking-db");
+app.MapHealthChecks("/health");     // DB tắt → 503 Unhealthy, bật lại → 200 Healthy
+```
+
+---
+
+## 4. Ánh xạ entity giàu bằng Fluent API
+
+### 4.1 EF Core đọc / ghi entity có private setter thế nào
+
+Entity giàu (mục 13) chỉ đổi trạng thái qua method. EF Core **không gọi method** mà dùng reflection → `private` chặn code của mình, không chặn EF.
+
+| Kỹ thuật trong Domain | EF Core xử lý |
+|---|---|
+| `private Event() { }` | Dùng constructor không tham số (kể cả private) để tạo object khi đọc |
+| `public string Title { get; private set; }` | Ghi qua private setter |
+| `List<TicketType> _ticketTypes` + `IReadOnlyList<TicketType> TicketTypes => _ticketTypes` | Tự tìm backing field `_ticketTypes` theo quy ước tên |
+| `internal TicketType(...)` | Chỉ `Event.AddTicketType` tạo được → quy tắc "chỉ thêm khi Draft" không bị bỏ qua |
+| Enum `Status` | `HasConversion<string>()` → lưu `"Published"` thay vì `1` |
+| `decimal Price` | `HasPrecision(12, 2)` → `numeric(12,2)` |
+| Property tính toán `Available` | `Ignore(t => t.Available)` |
+| Khóa không tên `Id` / `<Tên>Id` | Bắt buộc `HasKey(...)` |
+| Bảng con không có `DbSet` | `ToTable("order_items")` (không thì tên class số ít `order_item`) |
+
+### 4.2 Configuration mẫu
+
+```csharp
+public class EventConfiguration : IEntityTypeConfiguration<Event>
+{
+    public void Configure(EntityTypeBuilder<Event> builder)
+    {
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();          // Guid sinh trong code
+        builder.Property(e => e.Title).HasMaxLength(200).IsRequired();
+        builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+        builder.HasMany(e => e.TicketTypes)
+            .WithOne()
+            .HasForeignKey(t => t.EventId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(e => new { e.Status, e.StartsAt });
+    }
+}
+```
+
+```csharp
+// OrderItemConfiguration — trỏ sang module khác: chỉ index, KHÔNG FK
+builder.ToTable("order_items");
+builder.Property(i => i.TicketTypeName).HasMaxLength(100).IsRequired();
+builder.Property(i => i.UnitPrice).HasPrecision(12, 2);
+builder.HasIndex(i => i.TicketTypeId);
+```
+
+Configuration viết ở **Infrastructure** → Domain không tham chiếu package EF.
+
+### 4.3 Kiểu .NET ↔ PostgreSQL (Npgsql)
+
+| .NET | PostgreSQL |
+|---|---|
+| `Guid` | `uuid` |
+| `string` + `HasMaxLength(200)` | `character varying(200)` |
+| `string` không giới hạn | `text` |
+| `decimal` + `HasPrecision(12, 2)` | `numeric(12,2)` |
+| `DateTime` (UTC) | `timestamp with time zone` |
+| `bool` | `boolean` |
+| `uint` + `IsRowVersion()` | cột hệ thống `xmin` (không tạo cột mới) |
+
+---
+
+## 5. Optimistic concurrency bằng xmin
+
+### 5.1 Optimistic và pessimistic
+
+| | Optimistic | Pessimistic |
+|---|---|---|
+| Cách | Không khóa khi đọc; khi lưu kiểm "đã ai sửa chưa" | Khóa dòng khi đọc (`SELECT ... FOR UPDATE`) |
+| Xung đột | Người sau nhận lỗi, đọc lại, thử lại | Người sau **chờ** |
+| Hợp khi | Xung đột hiếm, request ngắn | Xung đột thường xuyên, không muốn thử lại |
+| EF Core | Concurrency token / row version | SQL thô |
+
+### 5.2 `xmin` trong PostgreSQL
+
+`xmin` là **cột hệ thống** có trên mọi bảng, đổi giá trị mỗi khi dòng được cập nhật → dùng làm row version mà không cần thêm cột.
+
+**Cú pháp**
+
+```csharp
+// Domain
+public uint Version { get; private set; }
+
+// TicketInventoryConfiguration
+builder.HasKey(t => t.TicketTypeId);
+builder.Property(t => t.TicketTypeId).ValueGeneratedNever();
+builder.Ignore(t => t.Available);
+builder.Property(t => t.Version).IsRowVersion();    // ánh xạ xmin
+```
+
+**Ví dụ** — xem `xmin` đổi sau mỗi `UPDATE`:
+
+```sql
+select xmin, * from inv;                 -- xmin = 905, reserved = 0
+update inv set reserved = 5 where id = 1;
+select xmin, * from inv;                 -- xmin = 906, reserved = 5
+```
+
+### 5.3 Hai request giữ vé cùng lúc
+
+```mermaid
+sequenceDiagram
+    participant A as Request A
+    participant B as Request B
+    participant DB as PostgreSQL
+    A->>DB: SELECT inventory - xmin 779, còn 5
+    B->>DB: SELECT inventory - xmin 779, còn 5
+    A->>DB: UPDATE ... WHERE ticket_type_id = X AND xmin = 779
+    DB-->>A: 1 dòng - OK, xmin đổi
+    B->>DB: UPDATE ... WHERE ticket_type_id = X AND xmin = 779
+    DB-->>B: 0 dòng
+    Note over B: DbUpdateConcurrencyException - không bán quá
+```
+
+### 5.4 Xử lý `DbUpdateConcurrencyException`
+
+Không bắt → 500. Đúng: đọc lại và thử lại vài lần; hết lượt thì trả **409**.
+
+```csharp
+for (var attempt = 1; ; attempt++)
+{
+    try
+    {
+        var inventory = await db.Inventory.SingleAsync(i => i.TicketTypeId == ticketTypeId, ct);
+        inventory.Reserve(quantity);              // không đủ vé → DomainException → 400
+        await db.SaveChangesAsync(ct);
+        return;
+    }
+    catch (DbUpdateConcurrencyException) when (attempt < 3)
+    {
+        db.ChangeTracker.Clear();                 // bỏ entity cũ, vòng sau đọc lại
+    }
+}
+```
+
+Lựa chọn khác cho tồn kho: một câu `UPDATE` nguyên tử có điều kiện — `UPDATE ... SET reserved = reserved + 2 WHERE ticket_type_id = X AND quantity - reserved - sold >= 2` (0 dòng = hết vé).
+
+---
+
+## 6. Thời gian UTC và khóa Guid v7
+
+### 6.1 `timestamptz` chỉ nhận UTC
+
+| PostgreSQL | Lưu gì | .NET (Npgsql 6+) |
+|---|---|---|
+| `timestamp with time zone` (`timestamptz`) | Một **thời điểm** tuyệt đối, lưu UTC | `DateTime` **Kind = Utc** (mặc định của EF) |
+| `timestamp without time zone` | Ngày giờ "trên lịch", không múi giờ | `DateTime` Kind = Unspecified / Local |
+
+- Ghi `DateTime.Now` (Kind = Local) vào `timestamptz` → lỗi **lúc lưu**: `Cannot write DateTime with Kind=Local to PostgreSQL type 'timestamp with time zone', only UTC is supported`.
+- Dùng `DateTime.UtcNow`, tốt hơn là `TimeProvider` (test được); giờ Việt Nam là việc của client.
+
+```csharp
+public class EventQueries(EventsDbContext db, TimeProvider time)
+{
+    // ...
+    var now = time.GetUtcNow().UtcDateTime;
+}
+services.TryAddSingleton(TimeProvider.System);     // test thay bằng FakeTimeProvider
+```
+
+```sql
+select now(), now() at time zone 'Asia/Ho_Chi_Minh';
+-- 2026-11-12 03:32:26+00 | 2026-11-12 10:32:26
+```
+
+### 6.2 Khóa Guid sinh trong code
+
+| Loại khóa | Ưu | Nhược |
+|---|---|---|
+| `int` identity (DB sinh) | Nhỏ, có thứ tự | Phải `INSERT` mới có Id; dễ đoán (dò Id) |
+| `Guid.NewGuid()` (v4) | Sinh ở code, không đoán được | Ngẫu nhiên → chèn rải rác B-tree, index phân mảnh |
+| `Guid.CreateVersion7()` (.NET 9+) | Sinh ở code, **tăng theo thời gian** → chèn cuối index | 16 byte; lộ thời điểm tạo |
+
+```csharp
+return new Event { Id = Guid.CreateVersion7(), /* ... */ };
+builder.Property(e => e.Id).ValueGeneratedNever();   // BẮT BUỘC khi Id sinh trong code
+```
+
+Thiếu `ValueGeneratedNever()`: EF coi khóa Guid là "database sinh" → entity con mới thêm vào aggregate **đã lưu** đã có khóa → tưởng đã tồn tại → `UPDATE` 0 dòng → `DbUpdateConcurrencyException` (lỗi gây hiểu nhầm). PostgreSQL 18 cũng có hàm `uuidv7()` nếu muốn DB sinh.
+
+---
+
+## 7. Xác thực bằng JWT từ Identity
+
+### 7.1 JWT là gì
+
+JWT = `header.payload.signature`, mỗi phần base64url. **Không mã hóa** — ai cũng đọc được (jwt.io), chỉ **ký** để chống sửa. Không đặt dữ liệu bí mật vào token.
+
+```json
+{ "alg": "RS256", "kid": "...", "typ": "at+jwt" }
+```
+
+```json
+{
+  "iss": "https://localhost:7026/",
+  "aud": "tickethub-api",
+  "sub": "tickethub-tests",
+  "scope": "tickethub.api",
+  "client_id": "tickethub-tests",
+  "exp": 1794200000,
+  "iat": 1794199100,
+  "jti": "..."
+}
+```
+
+| Claim | Ý nghĩa | Ví von vé máy bay |
+|---|---|---|
+| `iss` | Ai phát hành (Identity) | Hãng bay |
+| `aud` | Token **dành cho** API nào | Chuyến bay |
+| `sub` | Người dùng / client | Hành khách |
+| `exp`, `iat` | Hết hạn, thời điểm cấp | Ngày bay |
+| `scope` | Quyền client xin (một **chuỗi** cách nhau dấu cách) | Hạng vé |
+| chữ ký | Ký bằng private key của Identity | Con dấu chống giả |
+
+Access token của Identity **không có** `role`, `email` → role lưu DB của app, email lấy từ `/connect/userinfo`.
+
+### 7.2 JwtBearer kiểm token thế nào
+
+Không gọi Identity mỗi request: lần đầu tải discovery + bộ khóa công khai (JWKS) rồi **cache**, sau đó kiểm **cục bộ** chữ ký, `iss`, `aud`, `exp`.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as Identity
+    participant A as TicketHub API
+    C->>I: POST /connect/token
+    I-->>C: access token - JWT ký RS256
+    C->>A: GET /api/organizer/events + Authorization Bearer
+    A->>I: lần đầu - GET /.well-known/openid-configuration
+    A->>I: lần đầu - GET jwks_uri - khóa công khai, cache
+    Note over A: kiểm chữ ký, iss, aud, exp - không gọi Identity
+    A-->>C: 200 / 401 / 403
+```
+
+Hệ quả: nhanh, Identity sập vẫn kiểm được token đã cấp; nhưng token **không thu hồi được** tới khi hết hạn → access token sống ngắn (15 phút).
+
+### 7.3 Cấu hình
+
+```csharp
+services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = configuration["Identity:Authority"];   // https://localhost:7026/
+        options.Audience = configuration["Identity:Audience"];     // tickethub-api
+        options.MapInboundClaims = false;                          // giữ nguyên "sub"
+        options.TokenValidationParameters.NameClaimType = "sub";
+    });
+
+app.UseAuthentication();
+app.UseAuthorization();
+```
+
+| Cấu hình | Thiếu / sai thì |
+|---|---|
+| `Authority` | 401, header `WWW-Authenticate: Bearer error="invalid_token", error_description="The issuer '…' is invalid"` |
+| `Audience` | Token Identity cấp cho API **khác** (cùng issuer) cũng gọi được API này |
+| `MapInboundClaims = false` | `sub` bị đổi tên thành `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier` → `FindFirst("sub")` trả `null` |
+
+### 7.4 Đọc claim trong endpoint
+
+```csharp
+public static string GetSub(this ClaimsPrincipal user) =>
+    user.FindFirst("sub")?.Value
+        ?? throw new InvalidOperationException("Authenticated user has no 'sub' claim");
+
+organizer.MapGet("/", async (HttpContext http, IEventQueries queries, CancellationToken ct) =>
+    Results.Ok(await queries.GetByOrganizerAsync(http.User.GetSub(), ct)));
+```
+
+Lấy token test: `.\scripts\get-test-token.ps1` (client credentials) rồi soi trên jwt.io.
+
+---
+
+## 8. Phân quyền
+
+### 8.1 Xác thực và phân quyền
+
+| | Authentication (xác thực) | Authorization (phân quyền) |
+|---|---|---|
+| Trả lời | **Bạn là ai?** | **Bạn được làm gì?** |
+| Ai lo | Identity cấp token, JwtBearer kiểm | App, bằng dữ liệu của app |
+| Middleware | `UseAuthentication()` | `UseAuthorization()` |
+| Thất bại | **401** | **403** |
+
+Vì sao role nằm ở DB của app chứ không ở token: role là của từng app (ban tổ chức chỉ có nghĩa với TicketHub); cấp / gỡ quyền **có hiệu lực ngay**, role trong token phải chờ token hết hạn. Cái giá: mỗi request một truy vấn → cache, nhớ xóa cache khi đổi quyền.
+
+### 8.2 Các kiểu policy
+
+| Kiểu | Cú pháp | Khi nào |
+|---|---|---|
+| Đã đăng nhập | `RequireAuthenticatedUser()` | Mọi endpoint cần token |
+| Role | `RequireRole("admin")` | Token có claim role |
+| Claim | `RequireClaim("client_id", "tickethub-tests")` | Claim có giá trị cụ thể |
+| Assertion | `RequireAssertion(ctx => ...)` | Điều kiện ngắn, không cần DI |
+| Requirement + handler | `AddRequirements(new OrganizerRequirement())` | Cần DB / service |
+| Resource-based | `IAuthorizationService.AuthorizeAsync(user, resource, requirement)` | Quyết định theo **bản ghi cụ thể** |
+
+```csharp
+services.AddAuthorizationBuilder()
+    .AddPolicy(AuthPolicies.ApiScope, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireAssertion(context => context.User.FindFirst("scope")?.Value
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Contains(AuthPolicies.ApiScope) == true))
+    .AddPolicy(AuthPolicies.Organizer, policy => policy
+        .RequireAuthenticatedUser()
+        .AddRequirements(new OrganizerRequirement()));
+services.AddScoped<IAuthorizationHandler, OrganizerRequirementHandler>();   // Scoped vì dùng DbContext
+```
+
+`HasClaim("scope", "tickethub.api")` **sai** khi token có `"scope": "openid profile tickethub.api"` — so nguyên chuỗi.
+
+### 8.3 Gắn policy vào endpoint
+
+```csharp
+var organizer = app.MapGroup("/api/organizer/events")
+    .RequireAuthorization(AuthPolicies.ApiScope, AuthPolicies.Organizer);   // phải đạt CẢ HAI
+
+app.MapGet("/", () => "TicketHub API").AllowAnonymous();
+
+[Authorize(Policy = "organizer")]          // controller / action
+public class OrganizerController : ControllerBase { }
+```
+
+Mặc định "đóng hết, mở từng chỗ" bằng fallback policy (endpoint không khai báo gì cũng cần đăng nhập):
+
+```csharp
+services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+```
+
+### 8.4 Requirement + handler tự viết
+
+```csharp
+public class OrganizerRequirement : IAuthorizationRequirement;
+
+public class OrganizerRequirementHandler(IOrganizerDirectory organizers) : AuthorizationHandler<OrganizerRequirement>
+{
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, OrganizerRequirement requirement)
+    {
+        var identitySub = context.User.FindFirst("sub")?.Value;
+        if (identitySub is null)
+        {
+            return;
+        }
+
+        if (await organizers.IsOrganizerAsync(identitySub, CancellationToken.None))
+        {
+            context.Succeed(requirement);
+        }
+    }
+}
+```
+
+Không cần `Fail()`: requirement không được `Succeed` = không đạt (**deny by default**). `Fail()` chỉ dùng khi muốn chặn cứng dù handler khác đã `Succeed`.
+
+```mermaid
+flowchart LR
+    R["Request + JWT"] --> AU["UseAuthentication: kiểm token, tạo User"]
+    AU --> AZ["UseAuthorization: chạy policy"]
+    AZ --> P1["ApiScope: scope có tickethub.api?"]
+    AZ --> P2["Organizer: sub có trong events.organizers?"]
+    P1 --> OK{"Đạt hết?"}
+    P2 --> OK
+    OK -- "có" --> EP["Endpoint"]
+    OK -- "không" --> F["403"]
+```
+
+### 8.5 Resource-based authorization
+
+Khi quyền phụ thuộc **bản ghi** (chủ sự kiện), dùng handler có tham số resource và gọi `IAuthorizationService` sau khi nạp bản ghi:
+
+```csharp
+public class EventOwnerHandler : AuthorizationHandler<EventOwnerRequirement, Event>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, EventOwnerRequirement requirement, Event resource)
+    {
+        if (context.User.FindFirst("sub")?.Value == resource.OrganizerId)
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+var result = await authorizationService.AuthorizeAsync(http.User, @event, new EventOwnerRequirement());
+return result.Succeeded ? Results.NoContent() : Results.NotFound();
+```
+
+TicketHub làm gọn hơn: kiểm chủ sở hữu ngay trong service (`GetOwnedAsync`, mục 9).
+
+---
+
+## 9. 401, 403, 404 và IDOR
+
+### 9.1 Ba tầng kiểm tra
+
+```mermaid
+flowchart TD
+    A["Request"] --> B{"Token hợp lệ?"}
+    B -- "không" --> C["401 Unauthorized - không biết bạn là ai"]
+    B -- "có" --> D{"Đủ scope và là ban tổ chức?"}
+    D -- "không" --> E["403 Forbidden - biết bạn, không cho"]
+    D -- "có" --> F{"Sự kiện này của bạn?"}
+    F -- "không hoặc không tồn tại" --> G["404 Not Found"]
+    F -- "có" --> H["200 / 204"]
+```
+
+| Code | Khi nào |
+|---|---|
+| **401** | Thiếu token, sai chữ ký, hết hạn, sai issuer / audience |
+| **403** | Đã xác thực nhưng thiếu scope, chưa có trong `events.organizers` |
+| **404** | Không tồn tại **hoặc** không phải của bạn |
+
+### 9.2 IDOR (Broken Object Level Authorization)
+
+**IDOR** = có quyền với loại tài nguyên nhưng sửa được **bản ghi của người khác** bằng cách đổi Id trong URL (OWASP API Security #1). Role không đủ: "là ban tổ chức" chỉ cho biết bạn được tạo sự kiện, chưa nói sự kiện **này** của ai.
+
+```csharp
+private async Task<Event?> GetOwnedAsync(string organizerSub, Guid eventId, CancellationToken cancellationToken)
+{
+    var @event = await _events.GetAsync(eventId, cancellationToken);
+    if (@event is null || @event.OrganizerId != organizerSub)
+    {
+        return null;            // "không tồn tại" và "không phải của bạn" CÙNG một nhánh
+    }
+
+    return @event;
+}
+
+organizer.MapPut("/{id:guid}", async (Guid id, UpdateEventRequest request, HttpContext http, OrganizerEventService service, CancellationToken ct) =>
+    await service.UpdateAsync(http.User.GetSub(), id, request, ct) ? Results.NoContent() : Results.NotFound());
+```
+
+**404 thay vì 403**: 403 ngầm nói "Id này có thật" → kẻ tấn công dò Id hàng loạt (enumeration). GitHub cũng trả 404 cho repo private của người khác. Phía đọc làm tương tự: bản nháp chỉ chủ xem được.
+
+```csharp
+db.Events.AsNoTracking()
+    .Where(e => e.Id == id && (e.Status != EventStatus.Draft || e.OrganizerId == viewerSub))
+```
+
+---
+
+## 10. Lỗi nghiệp vụ thành ProblemDetails
+
+### 10.1 `IExceptionHandler` (.NET 8+)
+
+Không bắt `DomainException` → 500, client không biết sai gì. Đăng ký handler đổi exception thành **ProblemDetails** (RFC 9457, `application/problem+json`).
+
+```csharp
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+app.UseExceptionHandler();
+app.UseStatusCodePages();       // 401/403/404 không body → ProblemDetails
+```
+
+```csharp
+public class DomainExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        var (status, title) = exception switch
+        {
+            DomainException => (StatusCodes.Status400BadRequest, "Business rule violated"),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "The data was changed by someone else, please retry"),
+            _ => (0, string.Empty)
+        };
+        if (status == 0)
+        {
+            return false;       // handler sau / mặc định 500
+        }
+
+        httpContext.Response.StatusCode = status;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = { Status = status, Title = title, Detail = exception.Message }
+        });
+    }
+}
+```
+
+**Ví dụ** — response (`TypedResults.Problem(title: "Not enough tickets", detail: "Only 3 left", statusCode: 409)` cho ra cùng dạng):
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/problem+json
+
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Not enough tickets","status":409,"detail":"Only 3 left","traceId":"00-54bdf228...-82a89c35...-00"}
+```
+
+### 10.2 Bảng chọn status code
+
+| Tình huống | Code |
+|---|---|
+| Dữ liệu sai định dạng / thiếu field | 400 |
+| Vi phạm quy tắc nghiệp vụ (`DomainException`) | 400 (hoặc 409 / 422 tùy quy ước nhóm) |
+| Thiếu / sai token | 401 |
+| Không đủ quyền | 403 |
+| Không tồn tại / không phải của bạn | 404 |
+| Xung đột concurrency, trùng dữ liệu | 409 |
+| Lỗi không lường trước | 500 (không lộ stack trace) |
+
+---
+
+## 11. CQRS nhẹ và phân trang
+
+### 11.1 Tách đường ghi và đường đọc
+
+| | Ghi (command) | Đọc (query) |
+|---|---|---|
+| Lớp | `OrganizerEventService` → `IEventRepository` → entity `Event` | `IEventQueries` → `EventQueries` |
+| Cách | Nạp aggregate, gọi method Domain, `SaveChanges` một lần | `AsNoTracking()` + `Select` thẳng ra DTO |
+| Vì sao | Cần quy tắc nghiệp vụ, change tracking | Chỉ hiển thị: SQL lấy đúng cột, không tốn tracking |
+
+CQRS mức nhẹ nhất: cùng database, chưa cần MediatR hay database đọc riêng.
+
+```mermaid
+flowchart LR
+    W["POST / PUT"] --> S["OrganizerEventService"]
+    S --> RP["IEventRepository"]
+    RP --> AG["Aggregate Event - quy tắc"]
+    AG --> DB[("PostgreSQL")]
+    Q["GET"] --> QS["IEventQueries"]
+    QS -- "AsNoTracking + Select DTO" --> DB
+```
+
+### 11.2 Phân trang offset
+
+Thứ tự: **lọc → sắp xếp → phân trang → `Select` DTO**. Không tin input client: kẹp `page`, `pageSize` rồi **dùng biến đã kẹp**. `ORDER BY` kết thúc bằng cột duy nhất.
+
+```csharp
+public static (int Page, int PageSize) Normalize(EventListQuery query)
+    => (Math.Max(query.Page, 1), Math.Clamp(query.PageSize, 1, MaxPageSize));
+
+var (page, pageSize) = Normalize(query);
+var totalCount = await events.CountAsync(ct);
+var items = await events
+    .OrderBy(e => e.StartsAt)
+    .ThenBy(e => e.Id)                       // cột duy nhất → thứ tự ổn định giữa các trang
+    .Skip((page - 1) * pageSize)
+    .Take(pageSize)
+    .Select(e => new EventSummaryDto(e.Id, e.Title, e.Venue, e.StartsAt, e.Status.ToString(),
+        e.TicketTypes.Min(t => (decimal?)t.Price)))
+    .ToListAsync(ct);
+return new PagedResult<EventSummaryDto>(items, page, pageSize, totalCount);
+```
+
+`Min(t => (decimal?)t.Price)`: ép nullable để sự kiện chưa có hạng vé trả `null` thay vì lỗi.
+
+### 11.3 Offset và keyset (cursor)
+
+| | Offset (`Skip/Take`) | Keyset |
+|---|---|---|
+| SQL | `ORDER BY starts_at, id LIMIT 20 OFFSET 40` | `WHERE (starts_at, id) > (@lastStartsAt, @lastId) ORDER BY starts_at, id LIMIT 20` |
+| Nhảy tới trang N | Được | Không (chỉ "trang sau") |
+| Trang sâu | Chậm dần (DB vẫn đọc rồi bỏ N dòng) | Ổn định nhờ index |
+| Dữ liệu chèn giữa chừng | Có thể trùng / sót dòng | Không |
+| Hợp với | Bảng quản trị, có số trang | Feed, cuộn vô hạn, API lớn |
+
+```sql
+select starts_at, id from events
+where (starts_at, id) > ('2027-01-02 00:00:00+00', '01a1cdd2-9019-77cd-8452-0409d77a305f')
+order by starts_at, id
+limit 20;
+```
+
+---
+
+## 12. Bẫy hay gặp
+
+- **Story thiếu "để…"** — không biết giữ bao lâu, bao nhiêu → luôn có vế lý do ([README 4.A](README.md))
+- **Tiêu chí chung chung** — "hoạt động đúng" không test được → số liệu cụ thể + đường lỗi ([README 4.B](README.md))
+- **Chia module theo bảng** — giữ vé chạm hai module → hỏi "ai thay đổi dữ liệu này" ([README 4.C](README.md))
+- **FK / join chéo module** — tách service phải đập lại → chỉ lưu Id + snapshot ([README 4.D](README.md), [4.H](README.md))
+- **Không có "ngoài phạm vi"** — project phình mãi không xong → bảng trong / ngoài MVP ([README 4.E](README.md))
+- **`dotnet ef` thiếu tham số** — `More than one DbContext was found` → đủ `--project`, `--startup-project`, `--context` ([README 4.F](README.md))
+- **Chung bảng lịch sử migration** — mọi context ghi `public.__EFMigrationsHistory` → `MigrationsHistoryTable(..., schema)` ([README 4.G](README.md))
+- **Khóa không tên `Id`** — `The entity type 'TicketInventory' requires a primary key to be defined` → `HasKey(t => t.TicketTypeId)` ([README 3.B](README.md))
+- **`DateTime.Now` với PostgreSQL** — lỗi `Kind=Local` lúc lưu → `DateTime.UtcNow` / `TimeProvider` ([README 4.I](README.md))
+- **Chạy app sai thư mục** — `Connection string 'TicketHub' is missing` → `dotnet run --project src/TicketHub.Api` hoặc biến môi trường `ConnectionStrings__TicketHub` ([README 4.J](README.md))
+- **Tin role / email trong token** — claim không tồn tại, mọi người 403 → soi token thật, role lưu DB của app ([README 4.K](README.md))
+- **Quên `Audience`** — token của API khác cũng gọi được → đặt `Audience` + policy scope ([README 4.L](README.md))
+- **Quên `MapInboundClaims = false`** — `FindFirst("sub")` trả `null` → 500 ([README 2.L](README.md))
+- **`HasClaim("scope", ...)`** — `scope` là một chuỗi cách nhau dấu cách → `Split(' ')` rồi `Contains` ([README 2.L](README.md))
+- **Guid sinh trong code thiếu `ValueGeneratedNever()`** — thêm con vào aggregate đã lưu → UPDATE 0 dòng → concurrency exception ([README 4.M](README.md))
+- **Không bắt `DbUpdateConcurrencyException`** — người thứ hai nhận 500 → thử lại vài lần, hết lượt trả 409 ([README 5 câu 6](README.md))
+- **Chỉ kiểm role, quên chủ sở hữu** — IDOR → kiểm `OrganizerId` ở service, trả 404 ([README 4.N](README.md))
+- **500 cho lỗi nghiệp vụ** — client không biết sai gì → `IExceptionHandler`: 400 / 409 ProblemDetails ([README 4.O](README.md))
+- **Kẹp `page` / `pageSize` rồi dùng giá trị thô** — `OFFSET` âm → 500, kéo 1000 dòng → dùng biến đã kẹp + `ThenBy(Id)` ([README 4.P](README.md))

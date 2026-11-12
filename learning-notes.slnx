@@ -40,4 +40,7 @@
     <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Domain/ArchLab.Domain.csproj" />
     <Project Path="src/13_CleanArchitecture/ArchLab/ArchLab.Infrastructure/ArchLab.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/16_Logging/">
+    <Project Path="src/16_Logging/MongoLab/MongoLab.csproj" />
+  </Folder>
 </Solution>

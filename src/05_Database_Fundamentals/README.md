@@ -1,6 +1,8 @@
 # Mục 5: Database Fundamentals & Thiết Kế Dữ Liệu Quan Hệ
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Database Fundamentals · Kế hoạch TECH: buổi #5–12
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

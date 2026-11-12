@@ -1,6 +1,8 @@
 # Mục 3: .NET CLI & Cấu Trúc Solution Đa Dự Án (Core, Api, Tests)
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Learn the Basics of C# (.NET CLI) · Kế hoạch TECH: buổi #3
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ## 1. Mục tiêu bài học (Why & What)
 - **Vấn đề giải quyết**: 

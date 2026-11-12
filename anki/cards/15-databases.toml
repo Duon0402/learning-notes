@@ -91,7 +91,7 @@ topics = ["nosql-families"]
 q = "Cột `title` có index B-tree. Vì sao `WHERE title LIKE '%ẩm thực%'` vẫn quét cả bảng?"
 a = """
 B-tree xếp chuỗi **theo phần đầu** (như danh bạ):
-- `'Concert%'` biết phần đầu → nhảy thẳng tới đoạn đúng → dùng index
+- `'Concert%'` biết phần đầu → *có thể* nhảy thẳng tới đoạn đúng (SQL Server: B-tree thường được; PostgreSQL collation khác `C`: cần index `text_pattern_ops`, B-tree thường vẫn `Seq Scan`)
 - `'%ẩm thực%'` chỗ khớp có thể ở bất kỳ đâu → không có điểm bắt đầu → `Seq Scan`, có index cũng vô ích
 
 "Phải quét từng dòng" là **hệ quả**, nguyên nhân là thứ tự sắp xếp của B-tree. Ô tìm kiếm cần inverted index: full-text PostgreSQL + GIN, hoặc Elasticsearch. Luôn `EXPLAIN` để biết query có dùng index không.

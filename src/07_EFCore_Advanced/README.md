@@ -1,6 +1,8 @@
 # Mục 7: EF Core Nâng Cao — ChangeTracker, AsNoTracking & Loading Strategies
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Object Relational Mapping — EF Core · Kế hoạch TECH: buổi #16–18
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

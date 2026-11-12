@@ -5,6 +5,8 @@
 > Phiên bản: .NET 10, `Microsoft.Extensions.Caching.Memory` / `IDistributedCache` (có sẵn trong ASP.NET Core), EF Core 10.0.14 + SQLite, Scrutor 7.0.0; buổi 32–33: Redis 8.10 (`redis:8-alpine`), `Microsoft.Extensions.Caching.StackExchangeRedis` 10.0.14.
 >
 > Buổi 29–30 dùng 2 project chép từ `TodoApi` mục 10 (Controller → Service → Repository): [CachingApi/](CachingApi/) (buổi 29, cổng **5111**) và [DistributedCacheDemo/](DistributedCacheDemo/) (buổi 30, cổng **5112**, instance thứ hai 5113). Buổi 32–33 làm **trên repo [TicketHub](https://github.com/Duon0402/TicketHub)** (cache chi tiết + danh sách sự kiện, module Events).
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

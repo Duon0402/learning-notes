@@ -5,6 +5,8 @@
 > Phiên bản: PostgreSQL 18 (`postgres:18-alpine`, container `tickethub-db` của TicketHub, database riêng `lab34`), extension `unaccent`.
 >
 > Kết quả của buổi: **note so sánh, nêu rõ tiêu chí lựa chọn** → mục 2.G. Thực hành trên database riêng `lab34` (dữ liệu tạo bằng [lab34/setup.sql](lab34/setup.sql)), không đụng dữ liệu TicketHub. Elasticsearch chỉ học khái niệm (image nặng, cần 1–2 GB RAM); MongoDB thử ở buổi #37.
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 
@@ -75,6 +77,8 @@ Index cho JSONB là **GIN** (Generalized Inverted Index) và chỉ phục vụ m
 ### E. Vì sao `LIKE '%từ%'` chậm — và inverted index (buổi 34)
 
 Index B-tree (mục 5) giống **mục lục xếp theo chữ cái đầu**: tìm "bắt đầu bằng…" nhanh, nhưng "chứa … ở giữa" thì phải đọc **từng dòng** (Seq Scan) — có index cũng vô ích.
+
+> Bổ sung (kiểm chứng sau buổi): với collation khác `C` (database mặc định của image Postgres là `en_US.utf8`), B-tree thường **không** phục vụ cả `LIKE 'Concert%'` — kế hoạch vẫn `Seq Scan`. Muốn index cho "bắt đầu bằng…" phải tạo index với `text_pattern_ops` (`create index on events (title text_pattern_ops)` → `Index Only Scan`, `Index Cond: title ~>=~ ... AND title ~<~ ...`) hoặc dùng `pg_trgm`. SQL Server thì B-tree thường dùng được cho `LIKE 'abc%'`.
 
 **Inverted index** (chỉ mục ngược) làm ngược lại: tách văn bản thành **từ** (token), lưu *từ → danh sách dòng chứa nó*:
 
@@ -284,7 +288,7 @@ Xong thì `\q`. Muốn dọn: `docker exec tickethub-db psql -U postgres -c "dro
 **Câu hỏi 2 (buổi 34): Vì sao `LIKE '%từ%'` không dùng được index B-tree? Inverted index giải quyết thế nào, và khi nào cần Elasticsearch thay vì full-text của PostgreSQL?**
 
 - **Trả lời**:
-  - B-tree xếp chuỗi **theo phần đầu** (như danh bạ). `'Concert%'` biết phần đầu nên nhảy thẳng tới; `'%ẩm thực%'` thì chỗ khớp có thể ở bất kỳ đâu → không có điểm bắt đầu → phải quét hết (`Parallel Seq Scan`). "Quét từng dòng" là hệ quả, không phải lý do.
+  - B-tree xếp chuỗi **theo phần đầu** (như danh bạ). `'Concert%'` biết phần đầu nên *có thể* nhảy thẳng tới (Postgres với collation khác `C` cần index `text_pattern_ops` mới làm được — mục 2.E); `'%ẩm thực%'` thì chỗ khớp có thể ở bất kỳ đâu → không có điểm bắt đầu → phải quét hết (`Parallel Seq Scan`). "Quét từng dòng" là hệ quả, không phải lý do.
   - Inverted index **đảo chiều**: lưu "từ → các dòng chứa từ" (chính là `to_tsvector`). Tìm một từ = tra một mục trong danh sách đã sắp xếp: 136 ms → 0,46 ms ở bước 5.
   - Postgres **cũng có** inverted index (GIN), nên đó không phải lý do chọn Elasticsearch. Cần Elasticsearch khi: xử lý ngôn ngữ (bỏ dấu, gõ sai, đồng nghĩa — bước 6 Postgres vướng `IMMUTABLE`), chấm điểm liên quan BM25 có trọng số theo field, autocomplete và facet, khối lượng lớn hoặc log cần tách khỏi database chính. Cái giá: thêm một hệ thống phải vận hành và phải đồng bộ dữ liệu.
 

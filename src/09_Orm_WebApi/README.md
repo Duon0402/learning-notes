@@ -3,6 +3,8 @@
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Object Relational Mapping · Kế hoạch TECH: buổi #23–24
 >
 > Phiên bản: .NET 10, EF Core 10.0.14, Dapper 2.1.86, SQLite. (Mục 06–07 dùng EF Core 8 — cách dùng giống nhau.)
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

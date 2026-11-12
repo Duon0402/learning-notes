@@ -5,6 +5,8 @@
 > Code và tài liệu thiết kế nằm ở **repo riêng** [Duon0402/TicketHub](https://github.com/Duon0402/TicketHub) (`D:\MyData\MyProjects\TicketHub`, thiết kế: [docs/design.md](https://github.com/Duon0402/TicketHub/blob/main/docs/design.md)). Mục này giữ ghi chép từng buổi học; các buổi ôn sau đó làm trên TicketHub ghi ở mục của chủ đề (vd. Redis #32–33 ở mục 11).
 >
 > Phiên bản: .NET 10, EF Core 10.0.14, Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3, EFCore.NamingConventions 10.0.1, PostgreSQL 18 (`postgres:18-alpine`), `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14; Identity (OpenIddict) chạy local `https://localhost:7026`.
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

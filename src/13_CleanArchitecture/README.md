@@ -5,6 +5,8 @@
 > Phiên bản: .NET 10, ASP.NET Core Minimal API.
 >
 > Project: [ArchLab/](ArchLab/) — 4 project `Domain` / `Application` / `Infrastructure` / `Api`, cổng **5131**; nghiệp vụ "giữ chỗ cho sự kiện" (tiền thân module Events / Booking của TicketHub).
+>
+> Tra nhanh: [CHEATSHEET.md](CHEATSHEET.md)
 
 ---
 

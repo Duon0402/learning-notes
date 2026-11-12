@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 40 | 109 |
+| Tất cả | 41 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 6 | 36 |
 
-**Đang học:** #37 — Thêm log cho toàn bộ endpoint, log exception có ngữ cảnh. Thử MongoDB đọc ghi cơ bản (tiếp theo theo thứ tự)
+**Đang học:** #38 — REST best practice: versioning, status code chuẩn, idempotency (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -149,7 +149,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Log có định dạng JSON và ghi được ra file
 - [x] **#36** ⭐ Log level, sink, enricher và correlation id cho từng request · 🟡 Nên học · 60′ ✅ **xong** → [src/16_Logging](../src/16_Logging/)
   - Kết quả: Mỗi request có id riêng xuyên suốt log
-- [ ] **#37** Thêm log cho toàn bộ endpoint, log exception có ngữ cảnh. Thử MongoDB đọc ghi cơ bản · 🟡 Nên học · 150′
+- [x] **#37** Thêm log cho toàn bộ endpoint, log exception có ngữ cảnh. Thử MongoDB đọc ghi cơ bản · 🟡 Nên học · 150′ ✅ **xong** → [src/16_Logging](../src/16_Logging/)
   - Kết quả: Project có log đầy đủ, bắt được exception kèm ngữ cảnh
 
 ## API Clients and Communication

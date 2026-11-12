@@ -1,0 +1,373 @@
+# 16. Logging — Serilog, structured logging, correlation id, exception có ngữ cảnh, MongoDB (buổi #35–37)
+# Phiên bản tham chiếu: .NET 10, Serilog.AspNetCore 10.0.0, Serilog.Sinks.Seq 9.1.0, Seq 2026.1, MongoDB.Driver 3.13.0, MongoDB 8.3
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Structured logging"
+explain = """
+Mỗi log lưu **riêng** mẫu câu và các giá trị, thay vì một chuỗi đã ghép:
+
+```
+{"@mt":"Event {TicketEventId} published by organizer {OrganizerId}",
+ "TicketEventId":"01a1...","OrganizerId":"u-42"}
+```
+
+- Kho log (Seq, Elasticsearch / Kibana) **lọc / đếm theo field** (`TicketEventId = X`) — không regex, đổi câu chữ không trượt
+- Nhóm theo `@mt` → biết loại log nào xuất hiện bao nhiêu lần
+- Viết bằng **message template** + tham số, không nội suy `$"..."`
+"""
+level = "core"
+topics = ["structured-logging"]
+
+[[theory]]
+term = "`ILogger<T>` và Serilog"
+explain = """
+- `ILogger<T>` (`Microsoft.Extensions.Logging.Abstractions`): **interface** — code app chỉ gọi `LogInformation`, không biết log đi đâu
+- Serilog: **phần thực hiện** phía sau — lọc level, định dạng, sink (Console, File, Seq…)
+- Nối bằng `AddSerilog(...)` ở `Program.cs`; ngoài `Program.cs` + `appsettings.json` không file nào `using Serilog`
+
+Tầng Application chỉ tham chiếu **Abstractions** (quy tắc phụ thuộc Clean Architecture): đổi sang NLog / OpenTelemetry chỉ sửa `Program.cs`; test truyền `NullLogger<T>.Instance`.
+"""
+level = "core"
+topics = ["ilogger-vs-serilog"]
+
+[[theory]]
+term = "Bootstrap logger (Serilog hai giai đoạn)"
+explain = """
+Serilog thật dựng từ `appsettings.json` → phải đọc xong cấu hình. Lỗi **trước** đó (thiếu connection string, `ValidateOnBuild`) không có logger nào ghi.
+
+```csharp
+Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
+try
+{
+    builder.Services.AddSerilog((services, lc) => lc
+        .ReadFrom.Configuration(builder.Configuration).ReadFrom.Services(services));
+    app.Run();
+}
+catch (Exception ex) { Log.Fatal(ex, "Application terminated unexpectedly"); }
+finally { Log.CloseAndFlush(); }
+```
+
+- Lỗi lúc khởi động → **chỉ Console** (sink File thuộc logger thật, chưa dựng)
+- `CloseAndFlush`: đẩy nốt log trong bộ đệm (sink file có buffer, sink mạng) trước khi thoát
+"""
+level = "core"
+topics = ["bootstrap-logger"]
+
+[[theory]]
+term = "Correlation id bằng `BeginScope` + `FromLogContext`"
+explain = """
+Middleware **đầu tiên** của pipeline:
+- Đọc header `X-Correlation-Id` (kiểm tra độ dài / ký tự), không có → `Guid.NewGuid().ToString("N")`
+- Ghi lại vào response header (client báo lỗi kèm mã)
+- `using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = id })) { await next(context); }`
+
+Scope lưu trong `AsyncLocal` → **chảy theo luồng async** xuống mọi tầng (endpoint, service, EF). Enricher `FromLogContext` gắn `CorrelationId` vào mọi log trong scope — service không nhận id qua tham số.
+
+Enricher khác: `"Properties": { "Application": "TicketHub" }`, `WithMachineName`.
+"""
+level = "core"
+topics = ["correlation-id", "enrichers"]
+
+[[theory]]
+term = "TraceId (W3C Trace Context)"
+explain = """
+ASP.NET Core tự tạo `Activity` cho mỗi request → Serilog ghi `@tr` (trace id), `@sp` (span id).
+
+- Request đến có header `traceparent: 00-<trace-id>-<span-id>-01` → .NET **dùng lại trace-id** của bên gọi
+- `HttpClient` **tự gửi** `traceparent` sang service tiếp theo → cả chuỗi gọi chung một trace-id, không viết code
+- Có trên **mọi** log của request, kể cả middleware ngoài cùng
+
+So với `X-Correlation-Id`: correlation id tự làm, chỉ trong scope, phải tự truyền header sang service khác — dành cho client / hệ thống cũ. Microservices: TraceId (OpenTelemetry) là xương sống.
+"""
+level = "core"
+topics = ["traceid"]
+
+[[theory]]
+term = "`IDiagnosticContext` — exception + ngữ cảnh trên một dòng"
+explain = """
+`UseSerilogRequestLogging` ghi **một dòng tóm tắt** cuối mỗi request (method, path, status, thời gian). `IDiagnosticContext` gắn thêm property vào **đúng dòng đó**:
+
+- `EnrichDiagnosticContext`: `diagnostic.Set("UserId", sub)`, `diagnostic.Set("TicketEventId", routeValue)`
+- `IExceptionHandler` đăng ký **cuối cùng**: `diagnosticContext.SetException(exception); return false;`
+
+→ lỗi 500 thành một dòng `ERR ... responded 500` có exception + `TicketEventId` + `UserId` + `CorrelationId`.
+
+Có exception thì route values đã bị `UseExceptionHandler` xóa → đọc `IExceptionHandlerFeature.RouteValues`. `IDiagnosticContext` là của Serilog → chỉ dùng ở tầng Api.
+"""
+level = "core"
+topics = ["exception-context", "request-logging"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Vì sao không dùng nội suy chuỗi `$\"...\"` trong `logger.LogInformation`?"
+a = """
+C# ghép chuỗi **trước khi** gọi logger → Serilog chỉ nhận chuỗi thành phẩm:
+- **Mất property**: không có `TicketEventId` trong JSON → không lọc được
+- Mỗi giá trị khác nhau một `@mt` khác → không nhóm được theo loại log
+- Vẫn tốn công ghép chuỗi kể cả khi level đang tắt
+
+Viết `LogInformation("Event {TicketEventId} published", id)` hoặc `[LoggerMessage]`. Analyzer `CA2254` nhắc template phải là hằng.
+"""
+level = "core"
+topics = ["message-template"]
+pitfall = true
+
+[[qa]]
+q = "Trong một API, log nên đặt ở tầng nào, mỗi tầng ghi gì? Vì sao không log-and-rethrow?"
+a = """
+- **Request logging**: mỗi request một dòng (method, path, status, thời gian, `UserId`, `CorrelationId`)
+- **Service**: sự kiện nghiệp vụ **sau khi lưu thành công** + tín hiệu bảo mật (truy cập bản ghi không phải của mình → `Warning`)
+- **Exception handler**: lỗi đã xử lý (400 / 409) → `Warning` kèm lý do; 500 → gắn exception vào dòng tóm tắt
+
+Không log ở từng endpoint (trùng request logging). Không `catch { LogError; throw; }` ở nhiều tầng: một lỗi thành 3–4 dòng `Error` → đếm lỗi sai, cảnh báo lặp. Log **một lần** ở chỗ xử lý cuối; tầng dưới thêm ngữ cảnh bằng scope / `IDiagnosticContext` hoặc bọc exception mới.
+"""
+level = "core"
+topics = ["where-to-log"]
+pitfall = true
+
+[[qa]]
+q = "Chọn level: (a) sự kiện được publish, (b) request 404, (c) xóa cache lỗi sau khi DB đã lưu, (d) cổng thanh toán timeout hết retry, (e) câu SQL của EF?"
+a = """
+- (a) **Information** — sự kiện nghiệp vụ, luồng bình thường
+- (b) **Information** — lỗi do client, hệ thống không hỏng; ghi `Error` → báo động giả che lỗi thật
+- (c) **Warning** — bất thường nhưng hệ thống vẫn đúng (TTL tự sửa)
+- (d) **Error** — thao tác thất bại thật, cần người xem. Ranh giới: tự xử lý được không (retry lần 1 → `Warning`, hết retry → `Error`)
+- (e) bản chất **Debug** — EF ghi ở `Information` → `Override`: Development `Information`, Production `Warning`
+"""
+level = "core"
+topics = ["levels"]
+
+[[qa]]
+q = "Vì sao log exception của lỗi 500 (do `UseExceptionHandler` ghi) hay mất ngữ cảnh nghiệp vụ như `TicketEventId`, dù vẫn có `CorrelationId`?"
+a = """
+Ngữ cảnh có trước khi lỗi, nhưng log được ghi **ở chỗ khác, lúc khác**: exception bay ngược ra ngoài, `UseExceptionHandler` (gần ngoài cùng) mới bắt và ghi → scope / tham số trong service đã kết thúc.
+
+`CorrelationId` còn vì middleware correlation nằm **ngoài** `UseExceptionHandler` → scope vẫn mở. Một dòng log chỉ nhận ngữ cảnh của các scope **bao quanh chỗ ghi**.
+
+Cách gom: đưa ngữ cảnh + exception lên **dòng tóm tắt request** bằng `IDiagnosticContext.Set` / `SetException`.
+"""
+level = "core"
+topics = ["exception-context"]
+
+[[qa]]
+q = "`[LoggerMessage]` (source generator) hơn gì `logger.LogInformation(\"...\", a, b)`?"
+a = """
+```csharp
+[LoggerMessage(EventId = 1004, Level = LogLevel.Information, Message = "Event {TicketEventId} published")]
+public static partial void EventPublished(this ILogger logger, Guid ticketEventId);
+```
+
+- **Nhanh hơn**: code sinh sẵn — không mảng `object[]`, không boxing, không phân tích template mỗi lần, kiểm tra level trước
+- **Kiểm lúc build**: template thiếu tham số → lỗi biên dịch
+- **Một chỗ** cho mọi câu log của module → tên property thống nhất
+- `EventId` cố định → lọc "mọi lần publish" kể cả khi đổi câu chữ (analyzer `CA1848` gợi ý)
+"""
+level = "basic"
+topics = ["logger-message"]
+
+[[qa]]
+q = "MongoDB khác PostgreSQL + `jsonb` thế nào khi lưu dữ liệu nhiều hình dạng? Khi nào dùng Mongo cho một hệ bán vé?"
+a = """
+Giống: đều **schema lúc đọc** — ghi gì cũng nhận, sai kiểu lộ lúc đọc, sai tên field trả rỗng âm thầm.
+
+Khác:
+- Postgres có cột thường + ràng buộc + `JOIN` cho phần cố định; Mongo mọi thứ là document
+- Mongo index đường dẫn bất kỳ tự nhiên; GIN của `jsonb` chỉ phục vụ `@>`
+- Mongo `$set` / `$inc` từng field, nguyên tử trên một document
+- Transaction nhiều bản ghi: Postgres luôn có; Mongo chỉ replica set, tốn hơn
+
+Hệ bán vé: lõi (giữ vé, đơn, thanh toán) → relational (ACID nhiều bản ghi); thuộc tính riêng từng loại → cột `jsonb`. Mongo cho phần đọc cả cụm, ít ràng buộc (snapshot, audit) — khi có nhu cầu đo được.
+"""
+level = "core"
+topics = ["mongodb-basics"]
+
+[[qa]]
+q = "Seq là gì? Seq (hoặc Elasticsearch) tắt thì API ra sao, rủi ro là gì?"
+a = """
+Seq: server nhận structured log qua HTTP, giao diện web lọc theo property (`CorrelationId = '...'`, `StatusCode >= 500`). Cùng vai trò Elasticsearch + Kibana, Grafana Loki.
+
+Sink mạng gửi theo **lô**, chạy nền, nuốt lỗi để không làm sập app → kho log tắt thì **request vẫn bình thường**, log gửi kho **mất âm thầm**.
+
+Phòng: giữ Console / File làm bản dự phòng, `SelfLog.Enable(Console.Error)` khi dò cấu hình, giám sát chính kho log. Production thường ghi Console → hạ tầng gom về kho.
+"""
+level = "basic"
+topics = ["seq"]
+pitfall = true
+
+[[qa]]
+q = "MongoDB có transaction nhiều document không?"
+a = """
+**Có, từ 4.0** (sharded từ 4.2) — nhưng chỉ trên **replica set / sharded cluster**: transaction dựa vào oplog mà replica set dùng để đồng bộ.
+
+- Server đơn lẻ (container `mongo:8` mặc định) → `NotSupportedException: Standalone servers do not support transactions`
+- Dev: replica set một node (`mongo:8 --replSet rs0` + `rs.initiate()`, chuỗi kết nối `directConnection=true`)
+
+Transaction Mongo tốn hơn, có giới hạn thời gian → thiết kế tốt là gom dữ liệu vào **một document** để mỗi lần ghi đã nguyên tử.
+"""
+level = "core"
+topics = ["mongo-transactions"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Đã chuyển sang Serilog (`AddSerilog` đọc section `Serilog`, `MinimumLevel.Default = Information`) nhưng vẫn để `\"Logging\": { \"LogLevel\": { \"Default\": \"Warning\" } }`. Log `Information` của code app có ra không?"
+options = [
+    "Không — `Logging:LogLevel` lọc trước Serilog",
+    "Có — Serilog không đọc `Logging:LogLevel`, level do `Serilog:MinimumLevel` quyết định",
+    "Chỉ ra Console, không ra File",
+    "Lỗi lúc khởi động vì hai cấu hình xung đột",
+]
+answer = "B"
+explain = "Dùng Serilog thì section `Logging` hết tác dụng → xóa đi cho khỏi nhầm; chỉnh level ở `Serilog:MinimumLevel` (+ `Override` theo namespace)."
+level = "basic"
+topics = ["sinks-config"]
+pitfall = true
+
+[[quiz]]
+q = "`logger.LogInformation(\"Order {Order}\", order)` và `\"Order {@Order}\"` với `order = new { Id = 7, Seats = new[] { \"A1\" } }`. Trong file JSON ra gì?"
+options = [
+    "Cả hai ra object JSON giống nhau",
+    "`{Order}` lỗi vì object không phải kiểu đơn giản",
+    "`{Order}` → chuỗi `ToString()` (`Seats = System.String[]`); `{@Order}` → object JSON thật",
+    "`{@Order}` → chuỗi, `{Order}` → object",
+]
+answer = "C"
+explain = "`@` = destructure: tách object thành field. Không `@` thì gọi `ToString()`. Chỉ `@` object nhỏ, không chứa dữ liệu nhạy cảm."
+level = "basic"
+topics = ["message-template"]
+
+[[quiz]]
+q = "Có bootstrap logger (chỉ `WriteTo.Console()`), logger thật đọc `appsettings` có Console + File. App chết lúc khởi động vì thiếu connection string. Log `Fatal` xuất hiện ở đâu?"
+options = [
+    "Chỉ Console",
+    "Chỉ File",
+    "Cả Console và File",
+    "Không đâu cả",
+]
+answer = "A"
+explain = "Lúc đó mới có bootstrap logger; sink File thuộc logger thật, chưa được dựng (thư mục `logs/` thậm chí chưa tạo)."
+level = "basic"
+topics = ["bootstrap-logger"]
+
+[[quiz]]
+q = "Dòng log trong file của `CompactJsonFormatter` không có field `@l`. Nghĩa là gì?"
+options = [
+    "Log bị lỗi định dạng",
+    "Level là `Verbose`",
+    "Level bị tắt khi ghi file",
+    "Level là `Information` — formatter bỏ cho gọn",
+]
+answer = "D"
+explain = "`Warning` trở lên mới có `\"@l\":\"Warning\"`. Các field khác: `@t` (UTC), `@mt` (template), `@x` (exception), `@tr` / `@sp` (trace / span id)."
+level = "basic"
+topics = ["sinks-config"]
+
+[[quiz]]
+q = "Pipeline: `UseSerilogRequestLogging()` → `UseMiddleware<CorrelationIdMiddleware>()` (mở scope `CorrelationId`) → endpoint. Dòng tóm tắt `HTTP GET ... responded 200` có `CorrelationId` không?"
+options = [
+    "Có, như mọi log khác trong request",
+    "Không — dòng tóm tắt ghi lúc quay ra, scope (nằm bên trong) đã đóng; log trong endpoint thì vẫn có",
+    "Không dòng nào trong request có `CorrelationId`",
+    "Có, vì request logging tự đọc header `X-Correlation-Id`",
+]
+answer = "B"
+explain = "Scope chỉ phủ những gì chạy bên trong middleware mở nó. Correlation middleware phải đứng **đầu tiên** để phủ cả dòng tóm tắt lẫn log của exception handler."
+level = "core"
+topics = ["middleware-order", "correlation-id"]
+pitfall = true
+
+[[quiz]]
+q = "Với `UseSerilogRequestLogging` mặc định, request trả **404** ghi dòng tóm tắt ở level nào?"
+options = [
+    "`Information`",
+    "`Warning`",
+    "`Error`",
+    "Không ghi",
+]
+answer = "A"
+explain = "Mặc định chỉ status 5xx hoặc có exception mới `Error`. 404 là kết quả bình thường của request sai, không phải lỗi hệ thống."
+level = "basic"
+topics = ["request-logging", "levels"]
+
+[[quiz]]
+q = "App ghi log ra Console + Seq (`Serilog.Sinks.Seq`). Container Seq bị tắt. Request tiếp theo ra sao?"
+options = [
+    "500 vì sink ném exception",
+    "Chậm vài giây chờ timeout kết nối Seq",
+    "Bình thường — Console vẫn có log, log gửi Seq mất âm thầm",
+    "App tự dừng ghi log mọi sink",
+]
+answer = "C"
+explain = "Sink Seq gửi theo lô, chạy nền, nuốt lỗi để không làm sập app (đã thử: 200 trong 11 ms). Rủi ro là mất log mà không ai biết."
+level = "basic"
+topics = ["seq"]
+
+[[quiz]]
+q = "Gọi API kèm header `traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01`. `@tr` của các log trong request là gì?"
+options = [
+    "Một trace id mới do .NET sinh",
+    "`b7ad6b7169203331`",
+    "Rỗng — `@tr` chỉ có khi bật OpenTelemetry",
+    "`0af7651916cd43dd8448eb211c80319c` — .NET dùng lại trace id của bên gọi",
+]
+answer = "D"
+explain = "W3C Trace Context: `00-<trace-id>-<span-id>-<flags>`. Dùng lại trace id → cả chuỗi gọi nhiều service chung một trace id; `HttpClient` tự gửi `traceparent` đi tiếp."
+level = "core"
+topics = ["traceid"]
+
+[[quiz]]
+q = ".NET 10: `DomainException` được một `IExceptionHandler` xử lý (trả `true`, response 400). Handler không tự log. Log có gì?"
+options = [
+    "Một dòng `Error` của `ExceptionHandlerMiddleware` kèm exception",
+    "Không có dòng exception nào — chỉ dòng tóm tắt `responded 400`, mất lý do lỗi",
+    "Một dòng `Warning` tự động",
+    "Dòng tóm tắt kèm exception ở level `Error`",
+]
+answer = "B"
+explain = ".NET 10 không log exception mà handler đã xử lý. Handler phải tự ghi: `logger.LogWarning(\"{Title}: {Reason}\", title, exception.Message)`."
+level = "core"
+topics = ["exception-context"]
+pitfall = true
+
+[[quiz]]
+q = "`EnrichDiagnosticContext` set `TicketEventId` bằng `http.GetRouteValue(\"id\")`. Request 204 có giá trị, request 500 (exception, đã qua `UseExceptionHandler`) thì sao?"
+options = [
+    "Cũng có giá trị",
+    "Có nhưng là chuỗi rỗng",
+    "`null` — `UseExceptionHandler` đã xóa route values; bản gốc nằm ở `IExceptionHandlerFeature.RouteValues`",
+    "Exception vì endpoint đã bị dispose",
+]
+answer = "C"
+explain = "`UseExceptionHandler` xóa endpoint + route values trước khi gọi handler. Đọc `http.Features.Get<IExceptionHandlerFeature>()?.RouteValues ?? http.Request.RouteValues`. Luôn thử cả đường lỗi khi thêm ngữ cảnh."
+level = "basic"
+topics = ["exception-context"]
+pitfall = true
+
+[[quiz]]
+q = "Collection có field `attrs.ageLimit`. Chạy `CountDocumentsAsync(Filter.Eq(\"attrs.agelimit\", 18))` (sai hoa / thường). Kết quả?"
+options = [
+    "Lỗi: field không tồn tại",
+    "Đếm như `ageLimit` — Mongo không phân biệt hoa thường",
+    "Lỗi kiểu dữ liệu",
+    "0, không lỗi",
+]
+answer = "D"
+explain = "Mongo phân biệt hoa thường, không có schema để so → field không có thì không khớp, im lặng. Giống `jsonb` trả `NULL`; khác cột thường của SQL (sai tên báo lỗi ngay)."
+level = "basic"
+topics = ["mongodb-basics"]
+
+[[quiz]]
+q = "Document đang có `sold = 2`. Chạy song song 100 lệnh `UpdateOneAsync(byId, Update.Inc(\"sold\", 1))`. `sold` cuối cùng?"
+options = [
+    "102",
+    "Ngẫu nhiên trong khoảng 3–102 vì lost update",
+    "3",
+    "2 — các lệnh song song đè nhau",
+]
+answer = "A"
+explain = "`$inc` do server thực hiện nguyên tử trên một document — không mất lượt nào. Lost update chỉ xảy ra khi app tự đọc → cộng → ghi (lúc đó cần `xmin` / optimistic concurrency)."
+level = "core"
+topics = ["mongodb-basics"]
