@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 41 | 109 |
+| Tất cả | 42 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 6 | 36 |
 
-**Đang học:** #38 — REST best practice: versioning, status code chuẩn, idempotency (tiếp theo theo thứ tự)
+**Đang học:** #39 — Pagination, filtering và sorting cho endpoint danh sách (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -154,7 +154,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## API Clients and Communication
 
-- [ ] **#38** REST best practice: versioning, status code chuẩn, idempotency · 🟡 Nên học · 60′
+- [x] **#38** REST best practice: versioning, status code chuẩn, idempotency · 🟡 Nên học · 60′ ✅ **xong** → [src/17_ApiClients](../src/17_ApiClients/)
   - Kết quả: Note checklist một REST API tốt
 - [ ] **#39** Pagination, filtering và sorting cho endpoint danh sách · 🟡 Nên học · 60′
   - Kết quả: Endpoint hỗ trợ phân trang và lọc, test được

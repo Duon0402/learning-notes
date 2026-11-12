@@ -1,0 +1,24 @@
+@host = http://localhost:5117
+
+### Cách 1 — URL: v1 (deprecated)
+GET {{host}}/api/v1/events/7
+
+### v2: response khác hình dạng
+GET {{host}}/api/v2/events/7
+
+### v3 không tồn tại
+GET {{host}}/api/v3/events/7
+
+### Cách 2 — query string
+GET {{host}}/api/events/7?api-version=2.0
+
+### Cách 3 — header
+GET {{host}}/api/events/7
+X-Api-Version: 2.0
+
+### Không gửi version
+GET {{host}}/api/events/7
+
+### Query và header mâu thuẫn
+GET {{host}}/api/events/7?api-version=1.0
+X-Api-Version: 2.0
