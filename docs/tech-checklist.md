@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 42 | 109 |
+| Tất cả | 43 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 6 | 36 |
 
-**Đang học:** #39 — Pagination, filtering và sorting cho endpoint danh sách (tiếp theo theo thứ tự)
+**Đang học:** #40 — Swagger và OpenAPI: viết tài liệu đầy đủ cho project (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -156,7 +156,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#38** REST best practice: versioning, status code chuẩn, idempotency · 🟡 Nên học · 60′ ✅ **xong** → [src/17_ApiClients](../src/17_ApiClients/)
   - Kết quả: Note checklist một REST API tốt
-- [ ] **#39** Pagination, filtering và sorting cho endpoint danh sách · 🟡 Nên học · 60′
+- [x] **#39** Pagination, filtering và sorting cho endpoint danh sách · 🟡 Nên học · 60′ ✅ **xong** → [src/17_ApiClients](../src/17_ApiClients/)
   - Kết quả: Endpoint hỗ trợ phân trang và lọc, test được
 - [ ] **#40** Swagger và OpenAPI: viết tài liệu đầy đủ cho project · 🟡 Nên học · 90′
   - Kết quả: Swagger UI mô tả rõ mọi endpoint kèm ví dụ
