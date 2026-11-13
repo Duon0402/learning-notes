@@ -4,6 +4,19 @@
 >
 > Làm trên project console [MappingLab/](../MappingLab/) (SQLite trong RAM, in câu SQL). TicketHub **không** thêm AutoMapper — lý do ở mục 2.F. Mọi kết quả ghi "đã thử" đã chạy trên bản nháp của chính lab này.
 
+> **Trạng thái (13/11/2026, chuyển sang máy khác — đọc phần này trước khi làm tiếp)**
+>
+> | Bước quy trình | Tình trạng |
+> |---|---|
+> | Khung lab + bài học nháp | ✅ Xong (Claude). Build 0 lỗi / 0 cảnh báo. Đáp án đoán đã chạy thật trên bản nháp |
+> | Đoán câu 1 | ✅ Đã chữa — bạn đoán "mọi field nhận giá trị mặc định": **sai một nửa** — `OrganizerName` / `TicketTypesCount` / `Status` vẫn có dữ liệu nhờ quy ước (flattening, enum → chuỗi), chỉ `MinPrice = 0`; Assert **lỗi** (`Unmapped properties: MinPrice`) |
+> | Đoán câu 2 | ✅ Đã chữa — "trước khi tạo map thì lỗi, sau đó `Capacity = 0`": **đúng**; thiếu ý Assert ở bước 1–2 **đỏ lại** vì Assert kiểm tra **toàn bộ** cấu hình |
+> | Đoán câu 3–7 | ⏳ Chưa trả lời |
+> | Code TODO (`AutoMapperMapping.cs`, `MapsterMapping.cs`) | ⏳ Chưa làm |
+> | Review → Q&A câu 1–3 → tick checklist → đóng mục 19 (gộp README, CHEATSHEET, thẻ Anki `19-object-mapping`) → commit `feat:` | ⏳ |
+>
+> **Cho phiên Claude mới:** làm theo [docs/quy-trinh-hoc.md](../../../docs/quy-trinh-hoc.md); trả lời bằng tiếng Việt; người học tự code TODO, Claude review rồi chấm Q&A và ghi câu trả lời vào mục 5 file này; mọi khẳng định mới phải chạy thử trước khi ghi; **không commit khi chưa được yêu cầu**, không thêm dòng Co-Authored-By; khi đóng mục thì CHEATSHEET là "sổ tay ôn tập" cả chủ đề (lý thuyết ngắn, cú pháp, ví dụ, sơ đồ Mermaid chỉ dùng cú pháp cơ bản) và bộ thẻ Anki phải build 0 WARN (`anki/build_deck.py`, khai báo SECTIONS / TARGETS / EXPECTED_TOPICS). Xóa khối trạng thái này khi gộp vào README.
+
 ---
 
 ## 1. Mục tiêu (→ README mục 1)
