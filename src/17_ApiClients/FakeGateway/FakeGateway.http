@@ -1,0 +1,14 @@
+@gw = http://localhost:5118
+
+### Đổi chế độ: ok | fail | flaky | slow | throttle
+POST {{gw}}/chaos/flaky
+
+### Thống kê: số request nhận, số lần trừ tiền
+GET {{gw}}/stats
+
+### Gọi thẳng (không qua resilience)
+POST {{gw}}/charges
+Content-Type: application/json
+Idempotency-Key: thu-truc-tiep
+
+{ "amount": 500000, "reference": "ord-1" }

@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 44 | 109 |
+| Tất cả | 45 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
-| ⭐ Trọng tâm | 6 | 36 |
+| ⭐ Trọng tâm | 7 | 36 |
 
-**Đang học:** #41 — ⭐ HttpClientFactory và resilience (retry, circuit breaker bằng Microsoft.Extensions.Http.Resilience — Polly v8). Đọc hiểu GraphQL và gRPC (tiếp theo theo thứ tự)
+**Đang học:** #42 — SignalR Core: dựng Hub thông báo realtime (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -160,7 +160,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Endpoint hỗ trợ phân trang và lọc, test được
 - [x] **#40** Swagger và OpenAPI: viết tài liệu đầy đủ cho project · 🟡 Nên học · 90′ ✅ **xong** → [src/17_ApiClients](../src/17_ApiClients/)
   - Kết quả: Swagger UI mô tả rõ mọi endpoint kèm ví dụ
-- [ ] **#41** ⭐ HttpClientFactory và resilience (retry, circuit breaker bằng Microsoft.Extensions.Http.Resilience — Polly v8). Đọc hiểu GraphQL và gRPC · 🟡 Nên học · 150′
+- [x] **#41** ⭐ HttpClientFactory và resilience (retry, circuit breaker bằng Microsoft.Extensions.Http.Resilience — Polly v8). Đọc hiểu GraphQL và gRPC · 🟡 Nên học · 150′ ✅ **xong** → [src/17_ApiClients](../src/17_ApiClients/)
   - Kết quả: Có endpoint gọi API ngoài với retry policy. Note so sánh REST, GraphQL, gRPC
 
 ## Real-Time Communication

@@ -1,0 +1,371 @@
+# 17. API Clients — REST best practice, pagination, OpenAPI, HttpClientFactory và resilience (buổi #38–41)
+# Phiên bản tham chiếu: .NET 10, Asp.Versioning.Http 10.2.3, Microsoft.AspNetCore.OpenApi 10.0.14, Microsoft.Extensions.Http.Resilience 10.11.0 (Polly v8)
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "`Idempotency-Key` cho `POST`"
+explain = """
+Vấn đề: `POST` → response bị mất → client không biết đã tạo chưa → gửi lại → 2 đơn / trừ tiền 2 lần.
+
+- Key do **client** sinh (UUID), gửi lại **cùng key** khi retry; phạm vi theo người gọi: `idempotency:{sub}:{key}`
+- Lần đầu: ghi `processing` → chạy → lưu **status + `Location` + body + fingerprint** (SHA-256 body), TTL ~24 giờ
+- Gửi lại khi đã xong → trả **y hệt** + `Idempotent-Replayed: true`
+- Đang chạy → **409**; cùng key mà body khác → **422**; lần đầu lỗi → xóa key
+
+Lưu: Redis / `IDistributedCache` (nhanh, có khe hở khi 2 request cùng lúc) hoặc **DB cùng transaction + `UNIQUE (sub, key)`** (chắc nhất — đặt vé, thanh toán).
+"""
+level = "core"
+topics = ["idempotency"]
+
+[[theory]]
+term = "Offset và keyset pagination"
+explain = """
+```sql
+-- Offset: đọc rồi bỏ n dòng
+ORDER BY starts_at, id LIMIT 20 OFFSET 190000;          -- ~37–58 ms
+-- Keyset: con trỏ = (starts_at, id) dòng cuối trang trước
+WHERE (starts_at, id) > ('2028-01-31 20:00', '01a1...')
+ORDER BY starts_at, id LIMIT 20;                         -- ~0,2–0,3 ms
+```
+
+| | Offset | Keyset |
+|---|---|---|
+| Nhảy trang bất kỳ | ✅ | ❌ |
+| Trang sâu | Chậm dần | Không đổi |
+| Dữ liệu thêm / xóa giữa hai lần đọc | **Trôi trang** (lặp / sót) | Không trôi |
+
+Offset cho danh sách có số trang; keyset cho feed cuộn mãi, lịch sử giao dịch, bảng rất lớn.
+"""
+level = "core"
+topics = ["pagination"]
+
+[[theory]]
+term = "`IHttpClientFactory`"
+explain = """
+| Cách | Vấn đề |
+|---|---|
+| `new HttpClient()` mỗi request | Mỗi lần TCP mới, socket còn `TIME_WAIT` vài phút → **cạn socket** |
+| `static HttpClient` mãi | Kết nối giữ lâu → **không thấy DNS đổi** |
+| `IHttpClientFactory` | Gom + tái dùng `HttpMessageHandler` theo vòng đời (2 phút) → giữ kết nối **và** làm mới DNS |
+
+```csharp
+services.AddHttpClient<IPaymentGateway, HttpPaymentGateway>(c => c.BaseAddress = options.BaseUrl)
+    .AddResilienceHandler("payment-gateway", ...);
+```
+
+Factory còn là chỗ gắn chuỗi `DelegatingHandler` (resilience, log). Typed client là **Transient** — không tiêm vào Singleton.
+"""
+level = "core"
+topics = ["httpclientfactory"]
+
+[[theory]]
+term = "Circuit breaker"
+explain = """
+Lỗi nhiều → **ngắt mạch**: trả lỗi ngay (`BrokenCircuitException`, ~0 ms), không gọi mạng → bên kia có thời gian hồi phục, mình fail nhanh thay vì chờ timeout.
+
+- **Closed**: gọi bình thường, đếm lỗi
+- **Open**: tỉ lệ lỗi ≥ `FailureRatio` trên ≥ `MinimumThroughput` lần thử trong `SamplingDuration` → chặn trong `BreakDuration`
+- **Half-Open**: hết thời gian ngắt → cho 1 request thử: OK → Closed, lỗi → Open
+
+Đếm theo **lần thử** (nằm trong retry). Trạng thái **dùng chung cho cả client** — lỗi của nhóm request này chặn luôn nhóm khác.
+"""
+level = "core"
+topics = ["resilience-strategies"]
+
+[[theory]]
+term = "Thứ tự pipeline resilience (Polly v8)"
+explain = """
+`Add...` **trước** = nằm **ngoài**:
+
+```csharp
+.AddResilienceHandler("payment-gateway", p =>
+{
+    p.AddTimeout(TimeSpan.FromSeconds(20));        // tổng — bao mọi lần retry
+    p.AddRetry(new HttpRetryStrategyOptions { MaxRetryAttempts = 3,
+        Delay = TimeSpan.FromMilliseconds(500), BackoffType = DelayBackoffType.Exponential, UseJitter = true });
+    p.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions { ... });
+    p.AddTimeout(TimeSpan.FromSeconds(3));         // mỗi lần thử
+});
+```
+
+- Timeout mỗi lần **ngoài** retry → cắt cả chuỗi retry
+- Breaker **ngoài** retry → 4 lần thử chỉ đếm là 1
+- `AddStandardResilienceHandler`: rate limiter → tổng 30 s → retry 3 (2 s, jitter, `Retry-After`) → breaker (10%, 100 request, ngắt 5 s) → mỗi lần 10 s
+"""
+level = "core"
+topics = ["polly-pipeline"]
+
+[[theory]]
+term = "REST, GraphQL, gRPC"
+explain = """
+| | REST | GraphQL | gRPC |
+|---|---|---|---|
+| Ý tưởng | Resource + method | Client chọn đúng field | Gọi hàm theo `.proto` |
+| Định dạng | JSON | JSON, 1 endpoint POST | **Protobuf** nhị phân, **HTTP/2** |
+| Mạnh | Ai cũng gọi được, cache HTTP | Một request đúng dữ liệu lồng nhau | Nhanh, kiểu chặt, streaming |
+| Yếu | Thừa / thiếu dữ liệu | Khó cache, truy vấn nặng, N+1 | Trình duyệt không gọi trực tiếp |
+| Hợp | API công khai | Nhiều màn hình, BFF | Service ↔ service nội bộ |
+
+TicketHub: **REST** ra ngoài; khi tách microservice gọi đồng bộ nội bộ bằng **gRPC**, phát sự kiện bằng message broker (Outbox).
+"""
+level = "core"
+topics = ["rest-graphql-grpc"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Safe và idempotent khác nhau thế nào? Xếp `GET`, `PUT`, `PATCH`, `DELETE`, `POST`."
+a = """
+- **Safe**: không đổi dữ liệu server — `GET`, `HEAD`, `OPTIONS`
+- **Idempotent**: gọi N lần, **trạng thái server** như gọi 1 lần — mọi method safe + `PUT`, `DELETE`
+- **Không** idempotent: `POST` (mỗi lần một bản ghi), `PATCH` theo chuẩn ("cộng thêm 1")
+
+Safe ⇒ idempotent, ngược lại không đúng. Idempotent nói về trạng thái, không đòi response giống nhau.
+"""
+level = "core"
+topics = ["rest-design"]
+
+[[qa]]
+q = "Khi nào cần version API? So sánh version qua URL, query string, header."
+a = """
+Cần khi có **breaking change** (đổi tên / xóa field, đổi kiểu, đổi hình dạng, đổi ngữ nghĩa). Thêm field / endpoint thì không.
+
+- **URL** `/api/v2/...`: rõ, dễ test, cache / log theo URL — phổ biến nhất
+- **Query** `?api-version=2.0`: URL resource giữ nguyên — dễ quên, lẫn filter
+- **Header** `X-Api-Version`: URL sạch — khó thử trên trình duyệt, cache phải `Vary`
+
+Quyết định **trước** khi có client ngoài; bỏ version cũ: deprecated → thời hạn → log ai còn gọi → tắt.
+"""
+level = "core"
+topics = ["versioning"]
+
+[[qa]]
+q = "Phân biệt 401, 403, 404, 409, 422 — mỗi mã dùng khi nào?"
+a = """
+- **401**: chưa xác thực — thiếu / sai / hết hạn token
+- **403**: đã xác thực nhưng không đủ quyền (scope / role)
+- **404**: không có — **hoặc không phải của bạn** (chống IDOR, không lộ là bản ghi tồn tại)
+- **409**: xung đột trạng thái — concurrency, trùng, cùng `Idempotency-Key` đang chạy
+- **422**: đúng cú pháp nhưng sai ngữ nghĩa — vd. cùng key mà body khác
+
+Lỗi luôn trả ProblemDetails (RFC 9457) có `traceId`.
+"""
+level = "core"
+topics = ["status-codes"]
+
+[[qa]]
+q = "Vì sao sắp xếp danh sách phải thêm `ThenBy(e => e.Id)` và phải theo whitelist?"
+a = """
+- **Ổn định**: nhiều dòng trùng `StartsAt` → DB không quy định thứ tự giữa chúng → hai lần gọi trả khác nhau → dòng nhảy / lặp giữa các trang. Cột phụ **duy nhất** chốt thứ tự.
+- **Whitelist**: không ghép `sort` của client vào truy vấn theo tên cột — tránh sắp theo cột không có index (chậm), cột nhạy cảm, lỗi runtime. Map từng giá trị cho phép sang biểu thức cố định; giá trị lạ → **400**, không âm thầm dùng mặc định.
+"""
+level = "core"
+topics = ["sorting-filtering"]
+
+[[qa]]
+q = "Endpoint trả `Results.Ok(dto)` và DTO là record `(string Title)` có `/// <example>`. Tài liệu OpenAPI thiếu gì, sửa thế nào?"
+a = """
+- `Results.Ok` trả `IResult` chung → .NET không biết kiểu → response **200 không schema**. Sửa: `TypedResults.Ok(dto)` / `Results<Ok<T>, NotFound>` hoặc `.Produces<T>()`
+- `<example>` chỉ ăn trên **property**; record dạng tham số chỉ có `<param>` → `description`. Sửa: đổi sang `{ get; init; }`
+- Comment XML chỉ lên tài liệu khi bật `GenerateDocumentationFile` ở **mọi** project chứa DTO / endpoint
+"""
+level = "core"
+topics = ["openapi"]
+pitfall = true
+
+[[qa]]
+q = "Retry cần backoff và jitter để làm gì?"
+a = """
+- **Backoff** (chờ tăng dần 0,5 → 1 → 2 s): bên kia lỗi thường vì **quá tải** — retry dồn dập ngay chỉ đè thêm
+- **Jitter** (cộng ngẫu nhiên): 1.000 client cùng lỗi một lúc → không jitter thì **cùng retry một lúc** (thundering herd) → jitter rải ra
+
+Retry nhân tải (1.000 client × 4 lần thử = 4.000 request) → đi kèm circuit breaker. Chỉ retry lỗi tạm thời: 408, 429, 5xx, `HttpRequestException`, timeout.
+"""
+level = "core"
+topics = ["resilience-strategies"]
+
+[[qa]]
+q = "Gọi cổng thanh toán bị timeout (TicketHub trả 504). Tiền đã bị trừ chưa? Xử lý thế nào?"
+a = """
+**Chưa biết** — client bỏ cuộc không làm server dừng. Đã đo: cổng chậm 15 s, TicketHub 504 ở 14,7 s, cổng **vẫn trừ tiền** sau đó.
+
+- ❌ Coi là thất bại, hủy, cho thanh toán lại bằng **key mới** → trừ 2 lần
+- ✅ Đánh dấu `Pending`; hỏi trạng thái / gửi lại **cùng key** (an toàn nhờ idempotency); chờ webhook; job **đối soát** chốt kết quả
+"""
+level = "core"
+topics = ["safe-retry"]
+pitfall = true
+
+[[qa]]
+q = "Named client và typed client khác nhau thế nào?"
+a = """
+Cả hai đều cấu hình lúc đăng ký; khác ở **cách lấy ra**:
+
+- **Named**: `AddHttpClient("gw", c => ...)` → `factory.CreateClient("gw")` — tên là chuỗi, gõ sai không lỗi biên dịch
+- **Typed**: class nhận `HttpClient` qua constructor, `AddHttpClient<IPaymentGateway, HttpPaymentGateway>(...)` → tiêm `IPaymentGateway` — kiểu mạnh, gói URL / header / JSON trong một class (TicketHub dùng cách này)
+"""
+level = "basic"
+topics = ["httpclientfactory"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "`DELETE /api/events/7` lần 1 trả 204, lần 2 trả 404. `DELETE` có còn idempotent?"
+options = [
+    "Không — response khác nhau",
+    "Có — idempotent nói về trạng thái server, sau lần 1 hay lần N bản ghi đều không còn",
+    "Chỉ khi lần 2 cũng trả 204",
+    "Không — chỉ `GET` là idempotent",
+]
+answer = "B"
+explain = "Idempotent không đòi response giống nhau. Muốn lần 2 trả 204 cũng được, nhưng 404 vẫn đúng chuẩn."
+level = "basic"
+topics = ["rest-design"]
+
+[[quiz]]
+q = "Client gửi lại `POST` với cùng `Idempotency-Key` nhưng body khác (giá khác). Server nên trả gì?"
+options = [
+    "Response đã lưu của lần đầu",
+    "Tạo bản ghi mới với body mới",
+    "**422** — fingerprint body không khớp",
+    "**409** — đang xử lý",
+]
+answer = "C"
+explain = "Không so fingerprint thì client nhận nhầm response của request khác (đã thử). 409 dành cho trường hợp lần đầu **đang chạy**."
+level = "core"
+topics = ["idempotency"]
+pitfall = true
+
+[[quiz]]
+q = "`Asp.Versioning` đọc version từ query và header. Gửi `?api-version=1.0` kèm `X-Api-Version: 2.0` thì sao?"
+options = [
+    "**400** `AmbiguousApiVersion`",
+    "Dùng version trong query",
+    "Dùng version cao hơn (2.0)",
+    "404",
+]
+answer = "A"
+explain = "Hai nguồn mâu thuẫn → 400. Version không tồn tại qua URL (`/api/v3/...`) → 404."
+level = "basic"
+topics = ["versioning"]
+
+[[quiz]]
+q = "Bảng 200.000 dòng có index `(starts_at, id)`. `ORDER BY starts_at, id LIMIT 20 OFFSET 190000` chậm vì sao?"
+options = [
+    "Index không dùng được khi có `OFFSET`",
+    "Phải sắp xếp lại toàn bảng trong RAM",
+    "`LIMIT` bị bỏ qua khi `OFFSET` lớn",
+    "DB vẫn duyệt index **đọc rồi bỏ** 190.000 dòng trước khi lấy 20 dòng",
+]
+answer = "D"
+explain = "Plan: `Index Scan ... rows=190020`. Keyset `WHERE (starts_at, id) > (...)` nhảy thẳng vào vị trí → ~0,3 ms."
+level = "basic"
+topics = ["pagination"]
+
+[[quiz]]
+q = "Đọc trang 1 (`LIMIT 3 OFFSET 0`: A, B, C). Có người chèn sự kiện mới lên đầu. Đọc trang 2 (`OFFSET 3`) được gì?"
+options = [
+    "C, D, E — C **lặp lại**",
+    "D, E, F — đúng như mong đợi",
+    "E, F, G — D bị bỏ sót",
+    "Lỗi vì dữ liệu đã thay đổi",
+]
+answer = "A"
+explain = "Trôi trang: chèn → lặp, xóa → sót. Keyset (`WHERE key > C`) không bị vì bắt đầu từ giá trị, không từ vị trí."
+level = "core"
+topics = ["pagination"]
+
+[[quiz]]
+q = "Lọc `EF.Functions.ILike(e.Title, $\"%{q}%\")`, client gửi `q=%`. Kết quả?"
+options = [
+    "SQL injection",
+    "Khớp **mọi** sự kiện — `%` là ký tự đại diện của `LIKE`",
+    "Không khớp gì",
+    "Lỗi cú pháp SQL",
+]
+answer = "B"
+explain = "Giá trị đã là tham số nên không SQL injection, nhưng vẫn là wildcard injection. Escape `\\`, `%`, `_` rồi truyền ký tự escape cho `ILike`."
+level = "basic"
+topics = ["sorting-filtering"]
+pitfall = true
+
+[[quiz]]
+q = "Gửi body JSON thiếu một field `required` tới Minimal API .NET 10 có `IExceptionHandler` tự viết chỉ map exception nghiệp vụ. Client nhận gì?"
+options = [
+    "400 ValidationProblem tự động",
+    "200, field thiếu thành `null`",
+    "415",
+    "**500** — `BadHttpRequestException` không được map",
+]
+answer = "D"
+explain = "Thêm case `BadHttpRequestException badRequest => (badRequest.StatusCode, \"Invalid request\")` → 400."
+level = "basic"
+topics = ["openapi"]
+pitfall = true
+
+[[quiz]]
+q = "Console app dùng một `static HttpClient` suốt đời. Dịch vụ bên kia deploy blue/green, DNS chuyển sang IP mới, máy cũ tắt. Chuyện gì xảy ra?"
+options = [
+    "Không sao — `HttpClient` tự phân giải DNS mỗi request",
+    "Chỉ request đầu lỗi, sau đó tự chuyển",
+    "Vẫn gửi tới IP cũ qua kết nối đang giữ → lỗi kết nối / timeout cho tới khi kết nối bị đóng",
+    "`HttpClient` ném `ObjectDisposedException`",
+]
+answer = "C"
+explain = "DNS chỉ phân giải khi mở kết nối mới. Sửa: `IHttpClientFactory`, hoặc `SocketsHttpHandler { PooledConnectionLifetime = 2 phút }`."
+level = "basic"
+topics = ["httpclientfactory"]
+
+[[quiz]]
+q = "Pipeline: retry 3, trễ gốc 500 ms exponential + jitter, timeout mỗi lần 3 s. Cổng luôn trả 500 ngay. TicketHub (502 khi hết retry) cho kết quả gì?"
+options = [
+    "Cổng nhận **4** request; 502 sau ~2–3,5 s",
+    "Cổng nhận 1 request; 502 ngay",
+    "Cổng nhận 3 request; 504",
+    "Cổng nhận 4 request; 500 sau 12 s",
+]
+answer = "A"
+explain = "500 là lỗi tạm thời → 1 + 3 retry. Chờ 0,5 + 1 + 2 s, jitter làm ngắn hơn (đo được 2,0–2,5 s). Chỉ 1 request nếu tắt retry POST hoặc mạch đang mở."
+level = "core"
+topics = ["polly-pipeline"]
+
+[[quiz]]
+q = "Cổng trả **429** kèm `Retry-After: 3`. Retry `HttpRetryStrategyOptions` (trễ gốc 500 ms) chờ bao lâu trước lần thử kế?"
+options = [
+    "500 ms",
+    "~**3 giây** — tôn trọng `Retry-After`",
+    "Không retry 429",
+    "1 giây",
+]
+answer = "B"
+explain = "`ShouldRetryAfterHeader` bật sẵn. Đo: 200 sau 3,16 s, cổng nhận 2 request."
+level = "basic"
+topics = ["polly-pipeline"]
+
+[[quiz]]
+q = "Retry 3 bọc circuit breaker (`MinimumThroughput = 5`, `FailureRatio = 0.5`). Cổng luôn 500. Gọi endpoint liên tiếp — từ lần gọi nào TicketHub trả 503 (mạch mở)?"
+options = [
+    "Lần 1",
+    "Lần 5",
+    "Không bao giờ — retry che lỗi",
+    "**Lần 2** — lần 1 có 4 lần thử (< 5); lần thử đầu của lần 2 là lần thứ 5 → mở mạch",
+]
+answer = "D"
+explain = "Breaker nằm trong retry → đếm **lần thử**. Từ lần 3: 503 trong ~0 ms, cổng không nhận request nào tới khi hết `BreakDuration`."
+level = "core"
+topics = ["resilience-strategies"]
+
+[[quiz]]
+q = "Typed client dùng `AddStandardResilienceHandler()` mặc định, gọi `POST /charges` **không** gửi `Idempotency-Key`. Lần thử đầu cổng đã trừ tiền nhưng response quá 10 s (timeout mỗi lần thử). Kết quả?"
+options = [
+    "Trừ 1 lần — pipeline chuẩn không retry POST",
+    "Lỗi 503 trả về ngay",
+    "Có thể **trừ tiền nhiều lần** — pipeline chuẩn retry cả POST",
+    "Pipeline tự sinh `Idempotency-Key`",
+]
+answer = "C"
+explain = "Sửa: gửi cùng `Idempotency-Key` cho mọi lần retry, hoặc `o.Retry.DisableForUnsafeHttpMethods()`."
+level = "basic"
+topics = ["safe-retry"]
+pitfall = true

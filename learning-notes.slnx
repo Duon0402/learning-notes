@@ -44,6 +44,7 @@
     <Project Path="src/16_Logging/MongoLab/MongoLab.csproj" />
   </Folder>
   <Folder Name="/src/17_ApiClients/">
+    <Project Path="src/17_ApiClients/FakeGateway/FakeGateway.csproj" />
     <Project Path="src/17_ApiClients/RestLab/RestLab.csproj" />
   </Folder>
 </Solution>

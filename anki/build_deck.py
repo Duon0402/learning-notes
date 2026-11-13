@@ -49,6 +49,7 @@ SECTIONS = {
     "14-tickethub": "14. TicketHub",
     "15-databases": "15. Databases",
     "16-logging": "16. Logging",
+    "17-api-clients": "17. API Clients",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -69,6 +70,7 @@ TARGETS = {
     "14-tickethub": (20, 30),
     "15-databases": (12, 18),
     "16-logging": (24, 32),
+    "17-api-clients": (24, 32),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -136,6 +138,10 @@ EXPECTED_TOPICS = {
         "structured-logging", "ilogger-vs-serilog", "message-template", "levels", "sinks-config", "bootstrap-logger",
         "request-logging", "enrichers", "correlation-id", "traceid", "middleware-order", "seq", "logger-message",
         "where-to-log", "exception-context", "mongodb-basics", "mongo-transactions",
+    ],
+    "17-api-clients": [
+        "rest-design", "status-codes", "versioning", "idempotency", "pagination", "sorting-filtering", "openapi",
+        "httpclientfactory", "resilience-strategies", "polly-pipeline", "safe-retry", "rest-graphql-grpc",
     ],
 }
 
