@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 45 | 109 |
+| Tất cả | 46 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 7 | 36 |
 
-**Đang học:** #42 — SignalR Core: dựng Hub thông báo realtime (tiếp theo theo thứ tự)
+**Đang học:** #43 — AutoMapper: cấu hình mapping giữa DTO và Entity (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -165,7 +165,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Real-Time Communication
 
-- [ ] **#42** SignalR Core: dựng Hub thông báo realtime · 🟡 Nên học · 60′
+- [x] **#42** SignalR Core: dựng Hub thông báo realtime · 🟡 Nên học · 60′ ✅ **xong** → [src/18_RealTime](../src/18_RealTime/)
   - Kết quả: Hub chạy được, kết nối từ 1 trang HTML đơn giản
 
 ## Object Mapping

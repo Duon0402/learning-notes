@@ -50,6 +50,7 @@ SECTIONS = {
     "15-databases": "15. Databases",
     "16-logging": "16. Logging",
     "17-api-clients": "17. API Clients",
+    "18-realtime": "18. Real-Time",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -71,6 +72,7 @@ TARGETS = {
     "15-databases": (12, 18),
     "16-logging": (24, 32),
     "17-api-clients": (24, 32),
+    "18-realtime": (16, 24),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -142,6 +144,10 @@ EXPECTED_TOPICS = {
     "17-api-clients": [
         "rest-design", "status-codes", "versioning", "idempotency", "pagination", "sorting-filtering", "openapi",
         "httpclientfactory", "resilience-strategies", "polly-pipeline", "safe-retry", "rest-graphql-grpc",
+    ],
+    "18-realtime": [
+        "push-techniques", "signalr-negotiate", "hub-basics", "groups", "ihubcontext", "js-client", "reconnect",
+        "hub-errors", "hub-auth", "backplane", "signalr-vs-broker",
     ],
 }
 

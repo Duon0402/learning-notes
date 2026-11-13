@@ -1,0 +1,287 @@
+# 18. Real-Time Communication — SignalR (buổi #42)
+# Phiên bản tham chiếu: .NET 10 (SignalR trong ASP.NET Core), @microsoft/signalr 10.0.11, Microsoft.AspNetCore.SignalR.StackExchangeRedis 10.0.15
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Polling, long polling, SSE, WebSocket"
+explain = """
+| Cách | Làm thế nào | Nhược |
+|---|---|---|
+| Polling | Client hỏi lại mỗi N giây | Trễ tới N giây, phần lớn request trả "không có gì" |
+| Long polling | Server **giữ request** tới khi có tin / hết giờ; client hỏi tiếp ngay | Mỗi tin một request mới |
+| SSE | Một response không đóng (`text/event-stream`), server ghi dần | **Một chiều**, chỉ chữ |
+| WebSocket | Nâng cấp HTTP (`101 Switching Protocols`) thành kênh **hai chiều** giữ mở | Proxy cũ có thể chặn; tự lo nối lại, định dạng tin |
+
+SignalR tự chọn WebSocket → lùi xuống SSE → long polling.
+"""
+level = "core"
+topics = ["push-techniques"]
+
+[[theory]]
+term = "SignalR và bước negotiate"
+explain = """
+SignalR = thư viện realtime của ASP.NET Core. Thêm vào so với WebSocket thuần: **tự lùi transport**, **gọi hàm theo tên** hai chiều, JSON / MessagePack, **group / user**, client **tự kết nối lại**, xác thực ASP.NET Core, **scale-out** (Redis backplane, Azure SignalR Service).
+
+Kết nối:
+1. `POST /hubs/events/negotiate` → server trả `availableTransports` (WebSockets, ServerSentEvents, LongPolling) + `connectionToken`
+2. Client mở transport tốt nhất: `GET /hubs/events?id=<token>` → `101`
+3. Gửi tin qua lại; mỗi kết nối một `connectionId`, nối lại → **id mới**
+"""
+level = "core"
+topics = ["signalr-negotiate"]
+
+[[theory]]
+term = "Hub và `IHubContext`"
+explain = """
+```csharp
+public class EventsHub : Hub<IEventsClient>               // client gọi lên
+{
+    public Task WatchEvent(Guid id) => Groups.AddToGroupAsync(Context.ConnectionId, $"event-{id}");
+}
+app.MapHub<EventsHub>("/hubs/events");
+
+public class SignalREventNotifier(IHubContext<EventsHub, IEventsClient> hub) : IEventNotifier
+{
+    public Task EventPublishedAsync(...) => hub.Clients.All.EventPublished(msg);   // gửi từ ngoài hub
+}
+```
+
+- **Hub**: chạy khi **client gọi lên**; có `Context`, `Clients.Caller` / `Others`. **Transient** — mỗi lần gọi một instance mới
+- **`IHubContext`**: gửi từ service / endpoint / job; không có "người gọi". Không `new` hub
+- Hub có kiểu `Hub<T>`: sai tên message → lỗi biên dịch
+"""
+level = "core"
+topics = ["hub-basics", "ihubcontext"]
+
+[[theory]]
+term = "Group và kết nối lại"
+explain = """
+- Group = danh sách **`connectionId`**, tên tùy ý, tự có khi có người vào; gửi tới group trống không lỗi; **không lưu lâu dài**
+- `withAutomaticReconnect()`: thử ở giây **0, 2, 12, 42** sau khi mất kết nối (chờ 0, 2, 10, 30 s), rồi `onclose`
+- Nối lại → **`connectionId` mới** → không ở group nào → vào lại trong `onreconnected`:
+
+```js
+connection.onreconnected(async id => {
+    for (const eventId of watched) await connection.invoke("WatchEvent", eventId);
+});
+```
+
+Đã chạy TicketHub: tắt server → `reconnecting` (WebSocket 1006) → nối lại sau 13 s, id mới, theo dõi lại 2 sự kiện.
+"""
+level = "core"
+topics = ["groups", "reconnect"]
+
+[[theory]]
+term = "Redis backplane cho SignalR"
+explain = """
+Mỗi instance chỉ biết kết nối **của chính nó** → 2 instance: B gửi `Clients.All`, client nối vào A **không nhận** (đã thử).
+
+```csharp
+builder.Services.AddSignalR().AddStackExchangeRedis(redis, o =>
+    o.Configuration.ChannelPrefix = RedisChannel.Literal("tickethub-signalr"));
+```
+
+- Gửi = `PUBLISH` lên kênh Redis; mọi instance `SUBSCRIBE` → phát xuống kết nối của mình
+- **Không phải** distributed cache (`GET` / `SET` lưu lại) — pub/sub không lưu tin
+- Khác: Azure SignalR Service; SSE / long polling cần thêm **sticky session**
+"""
+level = "core"
+topics = ["backplane"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "SignalR thêm được gì so với tự dùng WebSocket thuần?"
+a = """
+- Tự **lùi transport**: WebSocket → SSE → long polling, code không đổi
+- **Gọi hàm theo tên** hai chiều (`invoke("WatchEvent", id)`, `Clients.All.EventPublished(msg)`) thay vì tự định dạng / phân loại tin
+- Serialize JSON / MessagePack
+- **Group, user, connection** có sẵn
+- Client **tự kết nối lại**
+- Tích hợp xác thực ASP.NET Core
+- **Scale-out** bằng một dòng (Redis backplane) hoặc Azure SignalR Service
+"""
+level = "core"
+topics = ["signalr-negotiate"]
+
+[[qa]]
+q = "Hub cần đăng nhập: token đi qua WebSocket thế nào, vì sao không dùng header, rủi ro là gì?"
+a = """
+API `WebSocket` / `EventSource` của **trình duyệt** chỉ nhận URL, không gắn header → client JS gửi negotiate bằng header, mở WebSocket / SSE bằng `?access_token=...`.
+
+Server: JwtBearer mặc định chỉ đọc header → tự đọc query trong `OnMessageReceived`, chỉ ở đường dẫn `/hubs`.
+
+Rủi ro: token trong URL lọt vào **log** (đã thử: log `Microsoft.AspNetCore` mức `Information` ghi nguyên token), log proxy / gateway. Giảm: không log query, token sống ngắn, HTTPS, vé kết nối dùng một lần, hoặc cookie. Client .NET / Node gắn header được.
+"""
+level = "core"
+topics = ["hub-auth"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao SignalR không thay được message broker?"
+a = """
+Tin SignalR chỉ tới ai **đang kết nối đúng lúc gửi** — không lưu, không ack, không thử lại. Client mất kết nối 13 giây mà có tin trong lúc đó → **mất**; nối lại chỉ vào lại group, không nhận bù.
+
+Broker (RabbitMQ…): **lưu** tin tới khi consumer ack, consumer tắt rồi bật vẫn nhận, lỗi thì thử lại / dead-letter → cho việc **bắt buộc** (email xác nhận, cập nhật đơn). Thường đi cùng nhau: broker → Notification → gửi email + đẩy SignalR.
+"""
+level = "core"
+topics = ["signalr-vs-broker"]
+
+[[qa]]
+q = "Vì sao TicketHub để `OrganizerEventService` gọi `IEventNotifier` thay vì gọi hub trực tiếp, và gọi lúc nào?"
+a = """
+- **Đảo chiều phụ thuộc**: Application chỉ biết "báo sự kiện vừa mở bán / hủy", không tham chiếu SignalR; Api cài đặt `SignalREventNotifier` bằng `IHubContext` (giống `IEventCacheInvalidator`)
+- Đổi cách báo (sau khi tách Notification → phát qua broker) chỉ đổi phần cài đặt; test truyền bản giả
+- Gọi **sau `SaveChanges`** thành công: client nhận tin rồi gọi API phải thấy dữ liệu mới; không báo điều có thể bị rollback
+"""
+level = "core"
+topics = ["ihubcontext"]
+
+[[qa]]
+q = "Hub ném exception thường và `HubException` — client thấy gì khác nhau?"
+a = """
+- Exception thường (`InvalidOperationException("secret db info")`) → `An unexpected error occurred invoking 'Boom' on the server.` — **giấu** chi tiết
+- `HubException("Event not found")` → message **tới client**
+- Hàm không có → `... HubException: Method does not exist.`; tham số sai kiểu → `Failed to invoke ... due to an error on the server.`
+
+Lỗi muốn người dùng thấy → `HubException`; `EnableDetailedErrors` chỉ bật ở Development.
+"""
+level = "basic"
+topics = ["hub-errors"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Tab A gọi `WatchEvent(X)`, tab B không theo dõi gì. Server gửi `Clients.Group(\"event-X\").EventCancelled(...)`. Tab nào nhận?"
+options = [
+    "Cả hai tab",
+    "Chỉ tab B",
+    "**Chỉ tab A**",
+    "Không tab nào — group phải khai báo trước",
+]
+answer = "C"
+explain = "Group chỉ chứa `connectionId` đã gọi `WatchEvent`. Còn `Clients.All` (mở bán) thì cả hai cùng nhận (đã chạy trên TicketHub)."
+level = "core"
+topics = ["groups"]
+
+[[quiz]]
+q = "Hub có `private int _counter; public int Count() => ++_counter;`. Client gọi `Count()` hai lần liên tiếp. Kết quả?"
+options = [
+    "**1 và 1**",
+    "1 và 2",
+    "0 và 1",
+    "Lỗi vì hub không được có field",
+]
+answer = "A"
+explain = "Hub transient — mỗi lần gọi một instance mới (đã thử). Trạng thái theo kết nối: `Context.Items`; dùng chung: singleton / Redis / DB."
+level = "basic"
+topics = ["hub-basics"]
+pitfall = true
+
+[[quiz]]
+q = "Client có `withAutomaticReconnect()` mặc định. Server tắt rồi bật lại sau ~8 giây. Chuyện gì xảy ra?"
+options = [
+    "Client nối lại ngay khi server lên, giữ `connectionId` cũ",
+    "**Nối lại ở lần thử giây 12, với `connectionId` mới**",
+    "Client bỏ cuộc ngay vì lần thử đầu thất bại",
+    "Client nối lại ở giây 8, group vẫn giữ nguyên",
+]
+answer = "B"
+explain = "Thử ở giây 0, 2, 12, 42 sau khi mất kết nối. Id mới → group trống → vào lại trong `onreconnected`. Đo trên TicketHub: 13 s."
+level = "core"
+topics = ["reconnect"]
+
+[[quiz]]
+q = "TicketHub cấu hình JwtBearer `MapInboundClaims = false`. Hub gửi `Clients.User(\"u-42\")` tới người có `sub = u-42` đang kết nối. Người đó nhận không?"
+options = [
+    "Có — SignalR đọc claim `sub`",
+    "Có, nhưng chỉ ở tab mở đầu tiên",
+    "Lỗi lúc khởi động",
+    "**Không** — `UserIdentifier` lấy `ClaimTypes.NameIdentifier`, không có → null",
+]
+answer = "D"
+explain = "Đã thử: `UserIdentifier = (null)`, không nhận. Sửa: `IUserIdProvider` trả `connection.User.FindFirst(\"sub\")?.Value` → nhận được."
+level = "basic"
+topics = ["hub-auth"]
+pitfall = true
+
+[[quiz]]
+q = "2 instance TicketHub (5200, 5201) **không** backplane. Tab nối vào 5200; ban tổ chức mở bán qua request tới 5201 (`Clients.All`). Tab nhận không?"
+options = [
+    "**Không** — 5201 chỉ biết kết nối của chính nó",
+    "Có — `Clients.All` là mọi client của mọi instance",
+    "Có, nhưng chậm hơn",
+    "Chỉ khi tab dùng long polling",
+]
+answer = "A"
+explain = "Đã thử: không nhận; thêm `AddStackExchangeRedis` → nhận (Redis pub/sub chuyển tin giữa các instance)."
+level = "core"
+topics = ["backplane"]
+pitfall = true
+
+[[quiz]]
+q = "Server gửi message `EventPublished`. Client đăng ký `connection.on(\"eventpublished\", ...)`. Kết quả?"
+options = [
+    "Không nhận — tên phân biệt hoa thường",
+    "**Nhận bình thường** — tên message không phân biệt hoa thường",
+    "Lỗi lúc `start()`",
+    "Nhận nhưng tham số là `undefined`",
+]
+answer = "B"
+explain = "Đã thử. Message không có handler → client chỉ cảnh báo `No client method with the name 'x' found.`"
+level = "basic"
+topics = ["js-client"]
+
+[[quiz]]
+q = "Client gọi hàm hub với tham số chuỗi 40 KB, cấu hình SignalR mặc định. Chuyện gì xảy ra?"
+options = [
+    "Hàm chạy bình thường",
+    "Chuỗi bị cắt còn 32 KB",
+    "**Server đóng kết nối** — vượt `MaximumReceiveMessageSize` 32 KB",
+    "Client tự chia thành nhiều tin",
+]
+answer = "C"
+explain = "Log server: `The maximum message size of 32768B was exceeded`. Gửi id rồi client gọi API lấy dữ liệu, hoặc tăng giới hạn."
+level = "basic"
+topics = ["hub-errors"]
+
+[[quiz]]
+q = "Trong client JS, khác nhau giữa `connection.invoke(\"WatchEvent\", id)` và `connection.send(\"WatchEvent\", id)`?"
+options = [
+    "`send` dùng WebSocket, `invoke` dùng HTTP",
+    "Không khác gì",
+    "`invoke` chỉ dùng được với hub có kiểu",
+    "**`invoke` chờ kết quả / lỗi của hàm hub; `send` chỉ gửi đi, không biết kết quả**",
+]
+answer = "D"
+explain = "Nút Theo dõi dùng `invoke` để biết server có nhận hay báo lỗi (vd. id `abc`) rồi mới thêm vào `watched`."
+level = "basic"
+topics = ["js-client"]
+
+[[quiz]]
+q = "Client có `withAutomaticReconnect()`. Lúc mở trang server chưa chạy, `start()` thất bại. Sau đó server lên. Client có tự kết nối không?"
+options = [
+    "**Không** — tự kết nối lại chỉ áp dụng cho kết nối đã từng thành công",
+    "Có, theo lịch 0, 2, 10, 30 giây",
+    "Có, ngay lập tức",
+    "Có, nhưng chỉ bằng long polling",
+]
+answer = "A"
+explain = "Phải tự `catch` lỗi của `start()` và thử lại (hoặc báo người dùng tải lại trang)."
+level = "basic"
+topics = ["reconnect"]
+pitfall = true
+
+[[quiz]]
+q = "Hub `[Authorize]`. Trình duyệt mở WebSocket với `?access_token=<JWT hợp lệ>`, server chỉ cấu hình JwtBearer mặc định. Kết quả?"
+options = [
+    "101 — JwtBearer đọc cả query",
+    "**401** — JwtBearer mặc định chỉ đọc header `Authorization`",
+    "403",
+    "Kết nối được nhưng `Context.User` trống",
+]
+answer = "B"
+explain = "Đã thử: 401; thêm `OnMessageReceived` gán `context.Token` từ query (chỉ ở `/hubs`) → 101."
+level = "core"
+topics = ["hub-auth"]
