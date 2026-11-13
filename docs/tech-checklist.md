@@ -14,7 +14,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 7 | 36 |
 
-**Đang học:** #43 — AutoMapper: cấu hình mapping giữa DTO và Entity (tiếp theo theo thứ tự)
+**Đang học:** #43 — AutoMapper: cấu hình mapping giữa DTO và Entity
 
 ## Learn the Basics of C#
 
@@ -170,7 +170,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Object Mapping
 
-- [ ] **#43** AutoMapper: cấu hình mapping giữa DTO và Entity · 🟡 Nên học · 60′
+- [ ] **#43** AutoMapper: cấu hình mapping giữa DTO và Entity · 🟡 Nên học · 60′ ⏳ **đang học**
   - Kết quả: Mapping profile hoạt động, bỏ được mapping thủ công. Note: AutoMapper từ v15 dùng license thương mại (miễn phí cho tổ chức nhỏ) → so sánh với Mapster / mapping tay
 
 ## Good-to-Know Libraries

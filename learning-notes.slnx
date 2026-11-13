@@ -47,4 +47,7 @@
     <Project Path="src/17_ApiClients/FakeGateway/FakeGateway.csproj" />
     <Project Path="src/17_ApiClients/RestLab/RestLab.csproj" />
   </Folder>
+  <Folder Name="/src/19_ObjectMapping/">
+    <Project Path="src/19_ObjectMapping/MappingLab/MappingLab.csproj" />
+  </Folder>
 </Solution>
