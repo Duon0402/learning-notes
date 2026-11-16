@@ -1,0 +1,290 @@
+# 19. Object Mapping — AutoMapper, Mapster, Mapperly, viết tay (buổi #43)
+# Phiên bản tham chiếu: .NET 10, AutoMapper 16.3.0, Mapster 10.0.13, Riok.Mapperly 4.3.1, EF Core 10
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Quy ước tự map của AutoMapper"
+explain = """
+Chỉ `CreateMap<Event, EventSummaryDto>()` (đã thử):
+
+| DTO | Nguồn | Quy ước |
+|---|---|---|
+| `Title` | `Title` | Cùng tên |
+| `OrganizerName` | `Organizer.Name` | **Flattening** (navigation + property) |
+| `TicketTypesCount` | `TicketTypes.Count` | Flattening tới `Count` |
+| `Status` (string) | `Status` (enum) | Enum → chuỗi |
+| `MinPrice` | — | Không đoán được → **0, không báo** |
+
+Field tính toán: `.ForMember(d => d.MinPrice, o => o.MapFrom(s => s.TicketTypes.Min(t => t.Price)))`; cố ý bỏ: `o.Ignore()`.
+"""
+level = "core"
+topics = ["automapper-conventions"]
+
+[[theory]]
+term = "`AssertConfigurationIsValid`"
+explain = """
+`Map` **không** báo khi field đích không có nguồn — để 0 / null. Assert kiểm tra **mọi** map trong cấu hình:
+
+```csharp
+[Fact]
+public void Mapping_configuration_is_valid()
+{
+    var configuration = new MapperConfiguration(cfg => cfg.AddProfile<EventProfile>(), NullLoggerFactory.Instance);
+    configuration.AssertConfigurationIsValid();   // Unmapped properties: MinPrice
+}
+```
+
+- Một test bảo vệ toàn bộ mapping (thêm một map hỏng ở đâu cũng đỏ)
+- Mapster tương đương: `RequireDestinationMemberSource = true` + `config.Compile()`
+"""
+level = "core"
+topics = ["assert-config"]
+
+[[theory]]
+term = "License AutoMapper từ v15"
+explain = """
+- ≤ v14: MIT (không còn cập nhật)
+- ≥ v15 (07/2025, Lucky Penny Software): **RPL 1.5** (phần mềm của bạn phải công bố mã nguồn) **hoặc** license thương mại (có Community miễn phí cho tổ chức nhỏ)
+- Không key: vẫn chạy, log `warn` "allowed for development and testing... production requires a licensed version"
+- Key là JWT kiểm tra trên máy; khai báo `cfg.LicenseKey = ...` trong `AddAutoMapper`
+- MediatR đổi cùng đợt. Mapster (MIT) và Mapperly (Apache-2.0) **miễn phí cả thương mại**
+"""
+level = "core"
+topics = ["automapper-license"]
+
+[[theory]]
+term = "Project trong truy vấn vs `ToList()` rồi `Map`"
+explain = """
+| | `ProjectTo` / `ProjectToType` / `Select` | `ToList()` rồi `Map` |
+|---|---|---|
+| SQL | Chỉ cột DTO + `JOIN` + subquery (`COUNT`, `MIN`) | **Mọi cột** (cả `Description` dài) |
+| `Include` | Không cần | Bắt buộc cho navigation |
+| Quên `Include` | — | AutoMapper **im lặng** (trống); viết tay `NullReferenceException` |
+| Tracking | Không | Có |
+
+SQL của `ProjectTo` **giống hệt** `Select` viết tay (đã thử). Endpoint danh sách → luôn project.
+"""
+level = "core"
+topics = ["projection-ef"]
+
+[[theory]]
+term = "AutoMapper, Mapster, Mapperly, viết tay"
+explain = """
+| | AutoMapper | Mapster | Mapperly | Viết tay |
+|---|---|---|---|---|
+| License | RPL / thương mại | MIT | Apache-2.0 | — |
+| Cách chạy | Expression lúc khởi động | Expression lúc chạy | **Sinh code lúc build** | Code thường |
+| Thiếu nguồn | Im lặng; Assert bắt | Im lặng; `Compile()` bắt | **Cảnh báo build** RMG012 | Lỗi build (`required`) |
+| Tốc độ (có `Min`) | ~780 ns | ~716 ns | ~53 ns | ~48 ns |
+
+Tốc độ hiếm khi quyết định (DB vài ms). Tiêu chí: **lỗi lộ ra lúc nào**, license, debug. TicketHub: giữ `Select` viết tay; nhiều DTO → Mapperly.
+"""
+level = "core"
+topics = ["choose-mapper", "mapster", "mapperly"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Vì sao API không trả thẳng entity mà map sang DTO?"
+a = """
+- Entity = mô hình nghiệp vụ + lưu trữ (navigation, cột nội bộ như `OrganizerId`, cột nặng như `Description`, quy tắc)
+- DTO = hợp đồng API: chỉ field client cần, đặt tên theo client
+- Trả entity: lộ dữ liệu nội bộ, vòng tham chiếu khi serialize JSON, đổi DB = đổi API (phá client)
+- DTO còn cho phép project trong SQL → chỉ đọc cột cần
+"""
+level = "core"
+topics = ["why-dto-mapping"]
+
+[[qa]]
+q = "Mapping viết tay được gì, mất gì so với AutoMapper?"
+a = """
+**Được**: lỗi **lúc biên dịch** (đổi tên → build đỏ; `required` → quên gán cũng đỏ), F12 / Find References / debug từng dòng, null ném lỗi ngay (không giấu), nhanh nhất, không phụ thuộc thư viện / license.
+
+**Mất**: nhiều dòng lặp lại; thêm field phải nhớ sửa mọi chỗ map.
+
+AutoMapper ngược lại: ít code nhờ quy ước, `ProjectTo`, nhưng lỗi **im lặng lúc chạy** (0 / null), khó debug / tìm usages, license từ v15.
+"""
+level = "core"
+topics = ["manual-mapping"]
+
+[[qa]]
+q = "Mapperly khác AutoMapper / Mapster ở điểm nào, và lợi gì?"
+a = """
+Mapperly là **source generator**: khai báo `partial` method, code map được **sinh lúc biên dịch** (đọc được, F12 tới được).
+
+- Thiếu nguồn cho field đích → cảnh báo build `RMG012`; field nguồn không dùng → `RMG020` (nâng thành lỗi bằng `WarningsAsErrors`)
+- Không reflection / Expression lúc chạy → nhanh như viết tay (~53 ns vs ~48 ns), hợp Native AOT
+- Apache-2.0, miễn phí cả thương mại
+- Projection `IQueryable`: cấu hình đặt ở method map object (đặt lên method `IQueryable` → `RMG065`)
+"""
+level = "core"
+topics = ["mapperly"]
+
+[[qa]]
+q = "Vì sao không nên `ReverseMap` / `Adapt` request DTO thẳng vào entity?"
+a = """
+- Ghi đè thẳng property → **bỏ qua quy tắc domain** (vd. `Publish()` kiểm tra phải có hạng vé, `Event.Create` kiểm tra dữ liệu)
+- **Mass assignment**: client gửi thêm `Status`, `OrganizerId` → thư viện map luôn
+- Logic ẩn trong cấu hình mapping, khó thấy khi review
+
+Phía ghi: gọi method của domain (`Event.Create(...)`, `@event.UpdateDetails(...)`); mapping chỉ dùng cho phía đọc (entity → DTO).
+"""
+level = "core"
+topics = ["why-dto-mapping"]
+pitfall = true
+
+[[qa]]
+q = "Cấu hình Mapster thế nào để có field tính toán và bắt lỗi thiếu nguồn sớm?"
+a = """
+```csharp
+var config = new TypeAdapterConfig { RequireDestinationMemberSource = true };
+config.NewConfig<Event, EventSummaryDto>()
+    .Map(d => d.MinPrice, s => s.TicketTypes.Min(t => t.Price))
+    .Ignore(d => d.InternalNote);
+config.Compile();                       // thiếu nguồn → CompileException
+
+var dto = entity.Adapt<EventSummaryDto>(config);
+var list = db.Events.ProjectToType<EventSummaryDto>(config).ToList();
+```
+
+Gom theo module: class `IRegister` + `TypeAdapterConfig.GlobalSettings.Scan(assembly)`.
+"""
+level = "basic"
+topics = ["mapster"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Chỉ `CreateMap<Event, EventSummaryDto>()`, entity không có property tên `MinPrice`. `mapper.Map<EventSummaryDto>(entity)` cho gì?"
+options = [
+    "Ném `AutoMapperMappingException`",
+    "**`MinPrice = 0`, không báo gì**",
+    "Tự tính `TicketTypes.Min(t => t.Price)`",
+    "Lỗi lúc tạo `MapperConfiguration`",
+]
+answer = "B"
+explain = "Field đích không có nguồn → giá trị mặc định im lặng. Chỉ `AssertConfigurationIsValid()` báo `Unmapped properties: MinPrice`."
+level = "core"
+topics = ["automapper-conventions"]
+pitfall = true
+
+[[quiz]]
+q = "DTO có `OrganizerName`, entity có navigation `Organizer` với property `Name`. AutoMapper map thế nào khi không cấu hình gì?"
+options = [
+    "**Tự lấy `Organizer.Name` (flattening)**",
+    "Để trống vì không cùng tên",
+    "Lấy `Organizer.ToString()`",
+    "Ném lỗi vì `Organizer` là object",
+]
+answer = "A"
+explain = "Flattening: tách `OrganizerName` thành `Organizer` + `Name`. Tương tự `TicketTypesCount` ← `TicketTypes.Count`."
+level = "basic"
+topics = ["automapper-conventions"]
+
+[[quiz]]
+q = "Map `Event → EventSummaryDto` đã đúng và Assert OK. Thêm `CreateMap<Event, EventCapacityDto>()` (`Capacity` không có nguồn). Gọi Assert lại?"
+options = [
+    "OK — map `EventSummaryDto` không đổi",
+    "OK — `Capacity` tự thành 0",
+    "**Lỗi: `Unmapped properties: Capacity`** — Assert kiểm tra mọi map",
+    "Lỗi ở cả hai map",
+]
+answer = "C"
+explain = "Assert duyệt toàn bộ cấu hình → một unit test bảo vệ cả dự án. Sửa: `MapFrom(s => s.TicketTypes.Sum(t => t.Quantity))` hoặc `Ignore()`."
+level = "core"
+topics = ["assert-config"]
+
+[[quiz]]
+q = "Gọi `mapper.Map<EventCapacityDto>(entity)` khi **chưa** có `CreateMap<Event, EventCapacityDto>()`. Kết quả?"
+options = [
+    "Tự map theo tên như Mapster",
+    "Trả `null`",
+    "Trả DTO rỗng",
+    "**`AutoMapperMappingException: Missing type map configuration or unsupported mapping.`**",
+]
+answer = "D"
+explain = "AutoMapper không tự map cặp type chưa khai báo (khác Mapster `Adapt` chạy không cần cấu hình)."
+level = "basic"
+topics = ["automapper-config"]
+
+[[quiz]]
+q = "Chạy AutoMapper 16 không khai báo license key. Chuyện gì xảy ra?"
+options = [
+    "**Chạy bình thường, log `warn` — được phép khi dev / test, production phải có license**",
+    "Ném exception lúc khởi động",
+    "Chỉ map được 100 lần mỗi phút",
+    "Gọi mạng kiểm tra key rồi chặn",
+]
+answer = "A"
+explain = "App vẫn chạy nên dễ không để ý mình vi phạm license ở production. Key là JWT kiểm tra trên máy."
+level = "basic"
+topics = ["automapper-license"]
+pitfall = true
+
+[[quiz]]
+q = "`db.Events.Include(e => e.TicketTypes).ToList()` (quên `Include(Organizer)`), rồi map sang DTO có `OrganizerName`. AutoMapper và viết tay cho gì?"
+options = [
+    "Cả hai ném `NullReferenceException`",
+    "**AutoMapper: `OrganizerName` trống, không lỗi; viết tay: `NullReferenceException`**",
+    "Cả hai tự nạp `Organizer` (lazy loading)",
+    "AutoMapper ném lỗi; viết tay để trống",
+]
+answer = "B"
+explain = "Flattening bỏ qua null → lỗi bị giấu. Không `Include` gì: AutoMapper ném `Sequence contains no elements` (`Min` trên danh sách rỗng). Danh sách → project trong truy vấn."
+level = "core"
+topics = ["projection-ef"]
+pitfall = true
+
+[[quiz]]
+q = "`db.Events.ProjectTo<EventSummaryDto>(config)` — DTO không có `Description` (cột 5.000 ký tự). SQL sinh ra?"
+options = [
+    "`SELECT *` rồi AutoMapper bỏ cột thừa",
+    "Hai câu SQL: một cho Events, một cho Organizers",
+    "**Chỉ cột của DTO + `JOIN Organizers` + subquery `COUNT` / `MIN` — giống hệt `Select` viết tay**",
+    "Lỗi vì `ProjectTo` cần `Include`",
+]
+answer = "C"
+explain = "`ProjectTo` dựng Expression từ cấu hình → EF dịch sang SQL. Không đọc `Description`, không cần `Include`."
+level = "core"
+topics = ["projection-ef"]
+
+[[quiz]]
+q = "Mapster, không cấu hình: `entity.Adapt<EventCapacityDto>()` — `Capacity` không có nguồn. Kết quả?"
+options = [
+    "**`Capacity = 0`, không báo lỗi**",
+    "`CompileException`",
+    "Tự tính tổng `Quantity`",
+    "Không compile được",
+]
+answer = "A"
+explain = "Mapster mặc định không kiểm tra. Bật `RequireDestinationMemberSource = true` + `Compile()` → ném `CompileException` khi có map thiếu nguồn."
+level = "basic"
+topics = ["mapster"]
+pitfall = true
+
+[[quiz]]
+q = "Mapper Mapperly có field đích `MinPrice` không tìm thấy nguồn. Lỗi lộ ra lúc nào?"
+options = [
+    "Lúc chạy — ném exception",
+    "Lúc chạy — để 0 im lặng",
+    "Chỉ khi gọi `AssertConfigurationIsValid`",
+    "**Lúc build — cảnh báo `RMG012`**",
+]
+answer = "D"
+explain = "Source generator phân tích lúc biên dịch. `RMG020` = field nguồn không dùng. Nâng thành lỗi bằng `WarningsAsErrors`."
+level = "basic"
+topics = ["mapperly"]
+
+[[quiz]]
+q = "Đo 1 triệu lần map có field `Min(...)`: viết tay ~48 ns, AutoMapper ~780 ns. Endpoint đọc 20 sự kiện từ DB — có đáng lo không?"
+options = [
+    "Có — chậm hơn 16 lần là đáng kể",
+    "**Không — 20 × 780 ns ≈ 16 µs, còn truy vấn DB vài ms**",
+    "Có — phải chuyển hết sang viết tay",
+    "Không — AutoMapper cache kết quả",
+]
+answer = "B"
+explain = "Tốc độ chỉ quan trọng khi map hàng triệu object trong vòng lặp nóng. Chọn theo lỗi lộ ra lúc nào và license."
+level = "basic"
+topics = ["choose-mapper"]

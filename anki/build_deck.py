@@ -51,6 +51,7 @@ SECTIONS = {
     "16-logging": "16. Logging",
     "17-api-clients": "17. API Clients",
     "18-realtime": "18. Real-Time",
+    "19-object-mapping": "19. Object Mapping",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -73,6 +74,7 @@ TARGETS = {
     "16-logging": (24, 32),
     "17-api-clients": (24, 32),
     "18-realtime": (16, 24),
+    "19-object-mapping": (16, 24),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -148,6 +150,10 @@ EXPECTED_TOPICS = {
     "18-realtime": [
         "push-techniques", "signalr-negotiate", "hub-basics", "groups", "ihubcontext", "js-client", "reconnect",
         "hub-errors", "hub-auth", "backplane", "signalr-vs-broker",
+    ],
+    "19-object-mapping": [
+        "why-dto-mapping", "manual-mapping", "automapper-conventions", "automapper-config", "assert-config",
+        "automapper-license", "mapster", "mapperly", "projection-ef", "choose-mapper",
     ],
 }
 
