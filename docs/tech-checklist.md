@@ -10,9 +10,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 48 | 109 |
-| 🔴 Bắt buộc | 28 | 70 |
-| ⭐ Trọng tâm | 7 | 36 |
+| Tất cả | 48 | 110 |
+| 🔴 Bắt buộc | 28 | 71 |
+| ⭐ Trọng tâm | 7 | 37 |
 
 **Đang học:** #46 — IHostedService và BackgroundService (tiếp theo theo thứ tự)
 
@@ -115,7 +115,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 > |---|---|---|
 > | Identity (project sẵn có) | Đăng nhập, cấp JWT, scope cho từng service | #49, #60–61, #66 |
 > | Event / Catalog | Danh sách sự kiện, hạng vé; đọc nhiều → cache | #32–33 Redis, #38–40 REST / pagination / Swagger, #43–44 |
-> | Booking | Giữ ghế có hạn, chống bán trùng khi nhiều người đặt cùng lúc; nhả ghế quá hạn | #46–47 job nền, #50–53 test, #68 Outbox |
+> | Booking | Giữ ghế có hạn, chống bán trùng khi nhiều người đặt cùng lúc; nhả ghế quá hạn | #46–47 job nền, #110 luồng đặt vé, #50–53 test, #68 Outbox |
 > | Payment (giả lập) | Thanh toán thành công / lỗi → xác nhận hoặc nhả ghế | #69 Saga (compensating transaction) |
 > | Notification | Gửi email / thông báo realtime khi đặt vé xong | #42 SignalR, #62 tách service đầu tiên, #64–65 RabbitMQ |
 > | Gateway | Một cửa vào cho client, xác thực tập trung | #66 YARP |
@@ -130,6 +130,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Solution chạy được, database đã tạo xong
 - [x] **#49** PROJECT: CRUD chính, xác thực bằng JWT từ project Identity (`[Authorize]` cơ bản) và phân quyền theo role · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/14_TicketHub](../src/14_TicketHub/)
   - Kết quả: API có đăng nhập, phân quyền và CRUD đầy đủ
+- [ ] **#110** ⭐ PROJECT: luồng đặt vé — tạo tồn kho khi mở bán sự kiện (Events → Booking), giữ vé có hạn (UC-05) chống bán quá khi nhiều người giữ cùng lúc, thanh toán giả lập qua FakeGateway → xác nhận hoặc nhả vé (UC-06) · 🔴 Bắt buộc · 150′
+  - Kết quả: Khách giữ vé → đơn `Pending` 10 phút; 2 người tranh vé cuối chỉ 1 người được; thanh toán thành công → `Confirmed`, lỗi → `PaymentFailed` + nhả vé; job #46 nhả đơn quá hạn thật (bỏ endpoint dev tạo đơn giả)
+  - Học ngay sau #46 (thứ tự: #46 → #110 → #47). Bổ sung 16/11/2026: lộ trình ban đầu thiếu buổi làm UC-05 / UC-06 — phần cốt lõi của TicketHub
 
 ## Caching
 
