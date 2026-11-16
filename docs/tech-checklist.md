@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 47 | 109 |
+| Tất cả | 48 | 109 |
 | 🔴 Bắt buộc | 28 | 70 |
 | ⭐ Trọng tâm | 7 | 36 |
 
-**Đang học:** #44 — FluentValidation: validate request model (tiếp theo theo thứ tự)
+**Đang học:** #46 — IHostedService và BackgroundService (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -175,7 +175,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Good-to-Know Libraries
 
-- [ ] **#44** FluentValidation: validate request model · 🟡 Nên học · 90′
+- [x] **#44** FluentValidation: validate request model · 🟡 Nên học · 90′ ✅ **xong** → [src/20_Validation](../src/20_Validation/)
   - Kết quả: Request sai trả về lỗi rõ ràng kèm mã lỗi chuẩn
 
 ## Task Scheduling

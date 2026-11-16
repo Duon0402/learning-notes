@@ -52,6 +52,7 @@ SECTIONS = {
     "17-api-clients": "17. API Clients",
     "18-realtime": "18. Real-Time",
     "19-object-mapping": "19. Object Mapping",
+    "20-validation": "20. Validation",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -75,6 +76,7 @@ TARGETS = {
     "17-api-clients": (24, 32),
     "18-realtime": (16, 24),
     "19-object-mapping": (16, 24),
+    "20-validation": (16, 24),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -154,6 +156,10 @@ EXPECTED_TOPICS = {
     "19-object-mapping": [
         "why-dto-mapping", "manual-mapping", "automapper-conventions", "automapper-config", "assert-config",
         "automapper-license", "mapster", "mapperly", "projection-ef", "choose-mapper",
+    ],
+    "20-validation": [
+        "validation-layers", "builtin-rules", "error-codes", "conditions-collections", "shared-rules-time",
+        "async-rules", "minimal-api-filter", "problem-details", "testing-validators", "dataannotations-net10",
     ],
 }
 

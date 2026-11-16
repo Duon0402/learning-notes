@@ -1,0 +1,306 @@
+# 20. Validation — FluentValidation cho request model (buổi #44)
+# Phiên bản tham chiếu: .NET 10, FluentValidation 12.2.0, FluentValidation.DependencyInjectionExtensions 12.2.0
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Các lớp chặn dữ liệu sai"
+explain = """
+| Lớp | Kiểm tra | Lỗi |
+|---|---|---|
+| Binding | JSON hỏng, sai kiểu, thiếu property `required` | 400 "Invalid request", không có `errors` |
+| **Validator** | Hình dạng input không cần dữ liệu: rỗng, quá dài, ngoài khoảng, ngày quá khứ | 400 ValidationProblem: **mọi** lỗi + mã |
+| Domain | Quy tắc theo trạng thái (chỉ sửa khi nháp, tên không trùng) | 400, **một** lỗi |
+| DB | Kiểu / độ dài cột, `UNIQUE`, race condition | **500** nếu không ai bắt |
+
+TicketHub trước validator: `title` 250 ký tự → 500 (`22001`), `price` 100 tỷ → 500 (`22003`), `venue` rỗng → 201 lưu luôn.
+"""
+level = "core"
+topics = ["validation-layers"]
+
+[[theory]]
+term = "Gắn FluentValidation vào Minimal API"
+explain = """
+```csharp
+builder.Services.AddValidatorsFromAssemblyContaining<CreateEventRequestValidator>();   // IValidator<T>, Scoped
+
+public class ValidationFilter<TRequest>(IValidator<TRequest> validator) : IEndpointFilter
+{
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var request = context.Arguments.OfType<TRequest>().Single();
+        var result = await validator.ValidateAsync(request, context.HttpContext.RequestAborted);
+        return result.IsValid ? await next(context) : ToProblem(result.Errors);
+    }
+}
+
+organizer.MapPost("/", ...)
+    .AddEndpointFilter<ValidationFilter<CreateEventRequest>>()   // trước IdempotencyFilter
+    .AddEndpointFilter<IdempotencyFilter<CreateEventRequest>>();
+```
+
+Luôn `ValidateAsync`. MVC có `FluentValidation.AspNetCore` tự validate; Minimal API tự viết filter.
+"""
+level = "core"
+topics = ["minimal-api-filter"]
+
+[[theory]]
+term = "Lỗi rõ ràng kèm mã lỗi chuẩn"
+explain = """
+```json
+{ "title": "One or more validation errors occurred.", "status": 400,
+  "errors":     { "title": ["'Title' must not be empty."], "startsAt": ["Event must start in the future"] },
+  "errorCodes": { "title": ["event.title.required"],       "startsAt": ["event.starts_at.not_in_future"] },
+  "traceId": "00-..." }
+```
+
+- ProblemDetails (RFC 9457), `errors` theo field, key **camelCase** (`JsonNamingPolicy.CamelCase.ConvertName`), mọi lỗi một lần
+- `errorCodes` (extension): `WithErrorCode`, dạng `<đối tượng>.<field>.<lỗi>`, gom trong `EventErrorCodes`
+- `TypedResults.ValidationProblem(errors, extensions: new Dictionary<string, object?> { ["errorCodes"] = codes })`
+"""
+level = "core"
+topics = ["problem-details", "error-codes"]
+
+[[theory]]
+term = "Rule dùng chung và rule theo thời gian"
+explain = """
+```csharp
+public static IRuleBuilderOptions<T, DateTime> EventStartsAt<T>(this IRuleBuilder<T, DateTime> rule, TimeProvider time)
+    => rule.GreaterThan(_ => time.GetUtcNow().UtcDateTime)        // lambda → "bây giờ" lúc VALIDATE
+           .WithMessage("Event must start in the future")
+           .WithErrorCode(EventErrorCodes.StartsAtNotInFuture);
+
+RuleFor(x => x.StartsAt).EventStartsAt(time);   // dùng cho cả Create và Update validator
+```
+
+- Extension trên `IRuleBuilder<T, TProperty>` → viết rule một lần
+- `GreaterThan(DateTime.UtcNow)` chốt giá trị lúc tạo validator
+- `TimeProvider` qua DI → test bằng `FakeTimeProvider`
+"""
+level = "core"
+topics = ["shared-rules-time"]
+
+[[theory]]
+term = "DataAnnotations (.NET 10) và FluentValidation"
+explain = """
+.NET 10: `builder.Services.AddValidation()` → Minimal API **tự** validate attribute (`[Required]`, `[MaxLength]`, `[Range]`), sai → 400 ValidationProblem (key tên C#).
+
+| | DataAnnotations | FluentValidation |
+|---|---|---|
+| Khai báo | Attribute trên DTO | Class riêng |
+| Tự chạy | ✅ | Cần filter |
+| Rule phức tạp, `When`, async, cần service | Hạn chế | ✅ |
+| Mã lỗi riêng | ❌ | ✅ |
+| DTO sạch | ❌ | ✅ |
+
+TicketHub chọn FluentValidation: mã lỗi, rule dùng chung, rule theo `TimeProvider`.
+"""
+level = "core"
+topics = ["dataannotations-net10"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Đã có validator, vì sao domain vẫn giữ kiểm tra của nó?"
+a = """
+- Validator chỉ thấy request, **không biết trạng thái** entity (còn nháp không, tên đã có chưa)
+- **Phòng thủ nhiều lớp**: entity có thể được tạo / sửa từ đường không qua filter — background job, seed, test, endpoint quên gắn filter, consumer message broker → bất biến phải nằm trong entity (`Event.Create`, `Publish`)
+- DB (`UNIQUE`) là lớp cuối cho hai request đồng thời mà mọi lớp trên đều cho qua
+
+Validator lo trải nghiệm (đủ lỗi, có mã); domain lo tính đúng đắn.
+"""
+level = "core"
+topics = ["validation-layers"]
+
+[[qa]]
+q = "Đã có câu báo lỗi, vì sao còn cần mã lỗi?"
+a = """
+- **Đa ngôn ngữ**: client hiện câu theo ngôn ngữ người dùng từ mã
+- **Ổn định**: câu chữ sửa được mà client không vỡ (so chuỗi câu thì vỡ)
+- Client **xử lý theo mã**: gắn vào đúng ô, mở lại date picker khi `event.starts_at.not_in_future`
+- **Thống kê** lỗi theo mã trên log (câu có chứa giá trị nên khó đếm)
+- Tài liệu API liệt kê được danh sách mã
+"""
+level = "core"
+topics = ["error-codes"]
+
+[[qa]]
+q = "Validator có `MustAsync` (kiểm tra tên trùng trong DB) nhưng filter gọi `validator.Validate(request)`. Chuyện gì xảy ra, sửa thế nào?"
+a = """
+`AsyncValidatorInvokedSynchronouslyException: Validator "..." contains asynchronous rules but was invoked synchronously. Please call ValidateAsync rather than Validate.` → **500** (đã thử).
+
+Sửa: luôn `await validator.ValidateAsync(request, context.HttpContext.RequestAborted)` trong filter.
+
+Cân nhắc thêm: kiểm tra cần DB nên để use case / domain / `UNIQUE` (validator chạy trước kiểm quyền, không chặn được hai request đồng thời).
+"""
+level = "core"
+topics = ["async-rules"]
+pitfall = true
+
+[[qa]]
+q = "Unit test một validator có rule theo thời gian thế nào?"
+a = """
+```csharp
+var time = new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
+var result = new CreateEventRequestValidator(time).TestValidate(request);
+result.ShouldHaveValidationErrorFor(x => x.Title).WithErrorCode(EventErrorCodes.TitleRequired);
+result.ShouldNotHaveValidationErrorFor(x => x.Venue);
+time.Advance(TimeSpan.FromDays(200));
+```
+
+- `FluentValidation.TestHelper` có sẵn trong gói chính
+- `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`) chỉ tua tới — `Advance` âm ném `ArgumentOutOfRangeException`
+"""
+level = "core"
+topics = ["testing-validators"]
+
+[[qa]]
+q = "Viết rule chỉ áp khi điều kiện đúng, rule cho từng phần tử danh sách, và dừng ở lỗi đầu của một field?"
+a = """
+```csharp
+RuleFor(x => x.Coupon).NotEmpty().When(x => x.Tier == "VIP");
+RuleForEach(x => x.Lines).SetValidator(new LineValidator());   // key lỗi "Lines[0].Quantity"
+RuleFor(x => x.Customer).Cascade(CascadeMode.Stop).NotEmpty().MinimumLength(3);
+Include(new OrderBaseRules());                                  // gộp rule của validator khác
+```
+
+Mặc định FluentValidation chạy hết mọi rule và gom mọi lỗi.
+"""
+level = "basic"
+topics = ["conditions-collections"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "TicketHub chưa có validator, cột `title` là `varchar(200)`. Tạo sự kiện với `title` 250 ký tự trả gì?"
+options = [
+    "**500 — DB báo `22001: value too long`, không ai bắt `DbUpdateException`**",
+    "400 \"Business rule violated\"",
+    "201, title bị cắt còn 200 ký tự",
+    "400 \"Invalid request\"",
+]
+answer = "A"
+explain = "Domain chỉ kiểm tra rỗng, không kiểm tra độ dài → lỗi rơi xuống DB. Validator `MaximumLength(200)` khớp cột → 400 `event.title.too_long`."
+level = "core"
+topics = ["validation-layers"]
+pitfall = true
+
+[[quiz]]
+q = "Có validator. Body `{\"title\":\"x\",\"startsAt\":\"2030-01-01T00:00:00Z\"}` thiếu hẳn `venue` (property `required`). Ai trả lỗi?"
+options = [
+    "Validator — `'Venue' must not be empty.` kèm mã",
+    "**Binding — 400 \"Invalid request\", không có `errors` / `errorCodes`**",
+    "Domain — `DomainException`",
+    "DB — `NOT NULL` violation",
+]
+answer = "B"
+explain = "System.Text.Json không tạo được object khi thiếu property `required` → `BadHttpRequestException` trước khi filter chạy. Field có mặt nhưng rỗng thì validator mới bắt."
+level = "core"
+topics = ["validation-layers"]
+pitfall = true
+
+[[quiz]]
+q = "Filter trả `TypedResults.ValidationProblem(result.ToDictionary())`. Key trong `errors` cho `CreateEventRequest.Title` là gì?"
+options = [
+    "`title`",
+    "`$.title`",
+    "**`Title` — tên property C#**",
+    "`CreateEventRequest.Title`",
+]
+answer = "C"
+explain = "Lệch với JSON client gửi (`title`). Đổi bằng `JsonNamingPolicy.CamelCase.ConvertName(f.PropertyName)` khi dựng dictionary. DataAnnotations của .NET 10 cũng trả tên C#."
+level = "core"
+topics = ["problem-details"]
+pitfall = true
+
+[[quiz]]
+q = "`RuleFor(x => x.Title).NotEmpty().MaximumLength(200).WithErrorCode(\"event.title.too_long\")` — `title` rỗng thì mã lỗi là gì?"
+options = [
+    "`event.title.too_long`",
+    "Không có mã",
+    "`event.title.required`",
+    "**`NotEmptyValidator` — `WithErrorCode` chỉ gắn cho rule ngay trước nó**",
+]
+answer = "D"
+explain = "Mỗi rule cần `WithErrorCode` riêng ngay sau nó: `.NotEmpty().WithErrorCode(TitleRequired).MaximumLength(200).WithErrorCode(TitleTooLong)`."
+level = "basic"
+topics = ["error-codes"]
+
+[[quiz]]
+q = "Validator đăng ký **Singleton**, rule `RuleFor(x => x.StartsAt).GreaterThan(DateTime.UtcNow)`. Một tháng sau chuyện gì xảy ra?"
+options = [
+    "**Ngày đã qua (nhưng sau lúc khởi động app) vẫn được chấp nhận — `DateTime.UtcNow` chốt lúc tạo validator**",
+    "Không sao — FluentValidation tính lại mỗi lần",
+    "Lỗi biên dịch",
+    "Validator ném exception",
+]
+answer = "A"
+explain = "Dùng lambda `GreaterThan(_ => time.GetUtcNow().UtcDateTime)` để tính lúc validate; tiêm `TimeProvider` để test được."
+level = "basic"
+topics = ["shared-rules-time"]
+pitfall = true
+
+[[quiz]]
+q = "Không cấu hình `LanguageManager`, server chạy culture `vi-VN`. Câu báo lỗi của `NotEmpty` cho `Title`?"
+options = [
+    "`'Title' must not be empty.`",
+    "**`'Title' không được rỗng.`**",
+    "`NotEmptyValidator`",
+    "Lỗi vì thiếu file ngôn ngữ",
+]
+answer = "B"
+explain = "FluentValidation có sẵn bản dịch, chọn theo culture máy chủ (đã thử). API: `ValidatorOptions.Global.LanguageManager.Enabled = false`; client hiển thị theo mã."
+level = "basic"
+topics = ["error-codes"]
+
+[[quiz]]
+q = "Không gọi `WithErrorCode`, rule `NotEmpty()` sai thì `ErrorCode` là gì?"
+options = [
+    "`null`",
+    "`400`",
+    "**`NotEmptyValidator`**",
+    "`required`",
+]
+answer = "C"
+explain = "Mã mặc định = tên validator: `MaximumLengthValidator`, `GreaterThanValidator`, `AsyncPredicateValidator`... → đặt mã riêng ổn định cho client."
+level = "basic"
+topics = ["builtin-rules"]
+
+[[quiz]]
+q = "`ValidationFilter` thêm **trước** `IdempotencyFilter`. Gửi body sai kèm `Idempotency-Key: k1` (400), sửa body đúng rồi gửi lại cùng `k1`. Kết quả?"
+options = [
+    "422 — cùng key khác body",
+    "400 — trả lại response cũ",
+    "409 — đang xử lý",
+    "**201 — request sai bị chặn trước khi chạm kho key, `k1` chưa từng được ghi**",
+]
+answer = "D"
+explain = "Filter thêm trước bọc ngoài, chạy trước (đã thử). Đặt ngược vẫn 201 vì `IdempotencyFilter` xóa key khi kết quả không phải 2xx, nhưng tốn một lần ghi / xóa Redis."
+level = "core"
+topics = ["minimal-api-filter"]
+
+[[quiz]]
+q = "Validator vừa `Include(new BaseRules())` (có `RuleFor(x => x.Customer).NotEmpty()`) vừa tự `RuleFor(x => x.Customer).NotEmpty()`. `Customer` rỗng → bao nhiêu lỗi?"
+options = [
+    "**2 lỗi giống nhau cho `Customer`**",
+    "1 lỗi — FluentValidation gộp trùng",
+    "0 lỗi — rule trùng bị bỏ",
+    "Exception lúc tạo validator",
+]
+answer = "A"
+explain = "Đã thử: hai `ValidationFailure` cho `Customer`. Mỗi rule nên nằm một chỗ."
+level = "basic"
+topics = ["conditions-collections"]
+
+[[quiz]]
+q = "Trong test: `var time = new FakeTimeProvider(...); time.Advance(TimeSpan.FromDays(-10));`. Kết quả?"
+options = [
+    "Thời gian lùi 10 ngày",
+    "**`ArgumentOutOfRangeException` — FakeTimeProvider chỉ tua tới**",
+    "Không đổi gì",
+    "Lỗi biên dịch",
+]
+answer = "B"
+explain = "Đã thử. Muốn mốc thời gian khác thì tạo `FakeTimeProvider` mới với thời điểm đó."
+level = "basic"
+topics = ["testing-validators"]
