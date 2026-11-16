@@ -53,6 +53,7 @@ SECTIONS = {
     "18-realtime": "18. Real-Time",
     "19-object-mapping": "19. Object Mapping",
     "20-validation": "20. Validation",
+    "21-task-scheduling": "21. Task Scheduling",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -77,6 +78,7 @@ TARGETS = {
     "18-realtime": (16, 24),
     "19-object-mapping": (16, 24),
     "20-validation": (16, 24),
+    "21-task-scheduling": (18, 26),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -161,6 +163,11 @@ EXPECTED_TOPICS = {
     "20-validation": [
         "validation-layers", "builtin-rules", "error-codes", "conditions-collections", "shared-rules-time",
         "async-rules", "minimal-api-filter", "problem-details", "testing-validators", "dataannotations-net10",
+    ],
+    "21-task-scheduling": [
+        "hosted-service-basics", "lifecycle-net10", "scope-per-tick", "periodic-job-design", "multi-instance",
+        "hangfire-architecture", "hangfire-job-types", "hangfire-serialization", "hangfire-reliability",
+        "hangfire-dashboard", "choose-scheduler",
     ],
 }
 

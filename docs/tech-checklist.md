@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 50 | 110 |
+| Tất cả | 51 | 110 |
 | 🔴 Bắt buộc | 29 | 71 |
 | ⭐ Trọng tâm | 8 | 37 |
 
-**Đang học:** #47 — Hangfire: cài đặt, dashboard và recurring job (tiếp theo theo thứ tự #46 → #110 → #47)
+**Đang học:** #50 — xUnit: unit test đầu tiên cho Service layer (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -185,7 +185,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#46** IHostedService và BackgroundService · 🟡 Nên học · 60′ ✅ **xong** → [src/21_TaskScheduling](../src/21_TaskScheduling/)
   - Kết quả: 1 job chạy nền dọn dữ liệu hết hạn
-- [ ] **#47** Hangfire: cài đặt, dashboard và recurring job · 🟡 Nên học · 60′
+- [x] **#47** Hangfire: cài đặt, dashboard và recurring job · 🟡 Nên học · 60′ ✅ **xong** → [src/21_TaskScheduling](../src/21_TaskScheduling/)
   - Kết quả: Dashboard chạy được, có 1 job định kỳ
 
 ## Testing

@@ -1,0 +1,322 @@
+# 21. Task Scheduling — BackgroundService và Hangfire (buổi #46–47)
+# Phiên bản tham chiếu: .NET 10, Hangfire.AspNetCore 1.8.25, Hangfire.PostgreSql 1.21.1
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "`IHostedService` và `BackgroundService`"
+explain = """
+```csharp
+public interface IHostedService { Task StartAsync(CancellationToken ct); Task StopAsync(CancellationToken ct); }
+public abstract class BackgroundService : IHostedService { protected abstract Task ExecuteAsync(CancellationToken stoppingToken); }
+builder.Services.AddHostedService<ExpiredOrderReleaseJob>();   // Singleton
+```
+
+- `BackgroundService` **là** một `IHostedService` cài sẵn Start / Stop — chỉ viết `ExecuteAsync`
+- `IHostedService` trực tiếp: việc **một lần** lúc khởi động / tắt; `BackgroundService`: vòng lặp **liên tục / định kỳ**
+- Dùng cho: dọn dữ liệu hết hạn, consumer hàng đợi, worker Outbox
+"""
+level = "core"
+topics = ["hosted-service-basics"]
+
+[[theory]]
+term = "Vòng đời hosted service trên .NET 10"
+explain = """
+- Host gọi `StartAsync` các hosted service rồi mới nhận request; .NET 10 chạy **trọn** `ExecuteAsync` trên thread nền (phần đồng bộ trước `await` không chặn khởi động — đã thử)
+- App tắt → `stoppingToken` hủy, host chờ `ShutdownTimeout` (mặc định 30 giây)
+- Exception **thoát** `ExecuteAsync` → `BackgroundServiceExceptionBehavior = StopHost` (mặc định) → **cả app tắt** (đã thử). `Ignore` → app sống nhưng job chết lặng lẽ
+- → `try / catch` quanh **từng lượt**, log lỗi, không throw
+"""
+level = "core"
+topics = ["lifecycle-net10"]
+
+[[theory]]
+term = "Scope mỗi lượt trong hosted service"
+explain = """
+`AddHostedService` = **Singleton**, `DbContext` = Scoped → tiêm thẳng = captive dependency:
+- Development: `Cannot consume scoped service 'BookingDbContext' from singleton 'IHostedService'` → app không khởi động (đã thử)
+- Production: một DbContext dùng mãi — change tracker phình, đọc dữ liệu cũ, không thread-safe
+
+```csharp
+using var scope = scopeFactory.CreateScope();   // tiêm IServiceScopeFactory
+var releaser = scope.ServiceProvider.GetRequiredService<ExpiredOrderReleaser>();
+```
+"""
+level = "core"
+topics = ["scope-per-tick"]
+
+[[theory]]
+term = "Kiến trúc Hangfire"
+explain = """
+| Thành phần | Vai trò |
+|---|---|
+| **Storage** | PostgreSQL schema `hangfire`, 12 bảng tự tạo lần đầu (job, state, jobqueue, lock, hash...) |
+| **Client** | `IBackgroundJobClient`, `IRecurringJobManager` — ghi job vào storage |
+| **Server** | `AddHangfireServer` — hosted service, 20 worker, hỏi hàng đợi mỗi 15 giây |
+| **Dashboard** | `/hangfire` — xem / chạy lại job, Trigger recurring |
+
+Job lưu là **lời gọi method**: tên class, method, tham số **JSON**. Lúc chạy: class tạo qua DI (scope mới), `CancellationToken.None` thay bằng token thật.
+"""
+level = "core"
+topics = ["hangfire-architecture"]
+
+[[theory]]
+term = "Recurring job theo cron và múi giờ"
+explain = """
+```csharp
+recurring.AddOrUpdate<DailySalesReportJob>(
+    "daily-sales-report",                          // id cố định → khởi động lại chỉ cập nhật
+    job => job.RunAsync(CancellationToken.None),
+    "0 23 * * *",                                  // phút giờ ngày tháng thứ
+    new RecurringJobOptions { TimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh") });
+recurring.Trigger("daily-sales-report");           // chạy ngay
+```
+
+- Không `TimeZone` → UTC → 23:00 UTC = **6:00 sáng VN**; có → `NextExecution` lưu 16:00 UTC (đã thử)
+- Cron nhỏ nhất **1 phút**
+- Khác: `Enqueue` (ngay), `Schedule` (sau N), `ContinueJobWith` (sau job khác)
+"""
+level = "core"
+topics = ["hangfire-job-types"]
+
+[[theory]]
+term = "Hangfire: thử lại, server chết, at-least-once"
+explain = """
+- Job lỗi → `Failed → Scheduled → Enqueued`, chờ tăng dần, mặc định **10 lần** (`[AutomaticRetry(Attempts = n)]`); app **không** tắt
+- Server chết giữa chừng → job kẹt `Processing` tới **`InvisibilityTimeout`** (30 phút với PostgreSQL) rồi chạy lại
+- Nhiều server → mỗi lần hẹn chạy **một lần** (khóa trong storage — đã thử 2 server)
+- → **ít nhất một lần**: job có thể chạy hơn một lần → phải **idempotent**; `[DisableConcurrentExecution]` chặn chạy song song
+"""
+level = "core"
+topics = ["hangfire-reliability"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Một job định kỳ bằng `BackgroundService` \"chắc chắn\" cần những gì?"
+a = """
+- `PeriodicTimer` (nhịp đều, không chồng lượt) + `do / while` (chạy ngay lượt đầu)
+- **Scope mới mỗi lượt** (DbContext sạch)
+- `try / catch` quanh **từng lượt**: lỗi → `LogError(ex, ...)`, chạy lượt sau, **không throw**
+- Dừng êm: truyền `stoppingToken`; `catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)` → `break`
+- Truy vấn có index, **theo lô** (`Take` + `OrderBy`), nạp dữ liệu liên quan một lần, **một `SaveChanges`** / lượt
+- **Idempotent**; bản ghi hỏng → bỏ qua riêng nó + log (không ném cả lô — job kẹt mãi)
+"""
+level = "core"
+topics = ["periodic-job-design"]
+
+[[qa]]
+q = "Chạy nhiều instance thì job `BackgroundService` gặp vấn đề gì? TicketHub được bảo vệ nhờ đâu, có cách nào khác?"
+a = """
+Mỗi instance một bản job → cùng lúc quét **cùng** nhóm đơn, không tự chia việc.
+
+TicketHub: `TicketInventory` có `xmin` + **một transaction** mỗi lượt → instance chậm hơn `DbUpdateConcurrencyException` → rollback cả lượt (đã thử: 40 `Expired`, `reserved = 0`, không nhả hai lần) — đúng nhưng làm thừa công.
+
+Khác: `SELECT ... FOR UPDATE SKIP LOCKED` (chia việc thật), chỉ một instance / worker chạy job, distributed lock (Redis, `pg_advisory_lock`), Hangfire.
+"""
+level = "core"
+topics = ["multi-instance"]
+
+[[qa]]
+q = "Vì sao truyền id thay vì entity / object làm tham số job Hangfire?"
+a = """
+Tham số bị **serialize thành JSON vào DB lúc enqueue** (`hangfire.job.invocationdata`):
+- Job chạy sau (giây → giờ) dùng dữ liệu **cũ** (đơn đã hủy mà JSON vẫn ghi Pending)
+- Object lớn → DB phình
+- Đổi class → JSON cũ không deserialize được → job lỗi
+- Dữ liệu nhạy cảm nằm trong DB / dashboard
+
+Truyền `orderId`, job tự đọc dữ liệu mới nhất.
+"""
+level = "core"
+topics = ["hangfire-serialization"]
+pitfall = true
+
+[[qa]]
+q = "Khi nào dùng `BackgroundService`, khi nào Hangfire? Vì sao TicketHub dùng cả hai?"
+a = """
+| | `BackgroundService` | Hangfire |
+|---|---|---|
+| Sập / deploy | Lượt mất | Job trong DB, chạy lại |
+| Lỗi | Tự `try / catch` | Tự thử lại, chờ tăng dần |
+| Lịch | Tự tính, dưới 1 phút được | Cron + `TimeZone`, nhỏ nhất 1 phút |
+| Nhiều instance | Tự chống trùng | Chạy một lần |
+| Theo dõi | Log | Dashboard |
+
+- Nhả vé (#46): 30 giây, mất một lượt vô hại → `BackgroundService`
+- Báo cáo 23:00 giờ VN: cron + múi giờ, một lần, cần lịch sử → Hangfire
+"""
+level = "core"
+topics = ["choose-scheduler"]
+
+[[qa]]
+q = "Mở Hangfire dashboard ở production cần gì?"
+a = """
+Mặc định chỉ cho request từ chính máy chạy app (`LocalRequestsOnlyAuthorizationFilter`). Dashboard lộ **tham số job** (có thể có dữ liệu khách) và cho **xóa / chạy lại** job.
+
+```csharp
+public class AdminDashboardFilter : IDashboardAuthorizationFilter
+{
+    public bool Authorize(DashboardContext context)
+    {
+        var http = context.GetHttpContext();
+        return http.User.Identity?.IsAuthenticated == true && http.User.IsInRole("admin");
+    }
+}
+app.UseHangfireDashboard("/hangfire", new DashboardOptions { Authorization = [new AdminDashboardFilter()] });
+```
+
+Hoặc không mở (TicketHub: chỉ Development).
+"""
+level = "basic"
+topics = ["hangfire-dashboard"]
+pitfall = true
+
+[[qa]]
+q = "Cài `Hangfire.AspNetCore` 1.8.25, build báo NU1903. Vì sao, xử lý thế nào?"
+a = """
+`Hangfire.Core` phụ thuộc `Newtonsoft.Json >= 11.0.1` → NuGet chọn **11.0.1**, bản có lỗ hổng mức cao.
+
+- Ghi đè: `dotnet add package Newtonsoft.Json --version 13.0.4` (PackageReference trực tiếp thắng bản transitive)
+- Soát: `dotnet list package --vulnerable --include-transitive`
+
+Đã gặp tương tự: SignalR Redis 10.0.14 (#42), AutoMapper 16.2.0 (#43).
+"""
+level = "basic"
+topics = ["hangfire-architecture"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "`BackgroundService` tiêm thẳng `BookingDbContext` vào constructor. Chạy ở Development?"
+options = [
+    "**App không khởi động: `Cannot consume scoped service ... from singleton 'IHostedService'`**",
+    "Chạy bình thường",
+    "Lỗi ở lượt đầu tiên của job",
+    "Cảnh báo trong log nhưng vẫn chạy",
+]
+answer = "A"
+explain = "Development bật ValidateScopes / ValidateOnBuild. Production không kiểm → captive dependency. Dùng `IServiceScopeFactory`."
+level = "core"
+topics = ["scope-per-tick"]
+pitfall = true
+
+[[quiz]]
+q = "Trong vòng lặp `ExecuteAsync`, `catch { logger.LogError(...); throw; }`. DB tạm mất kết nối một lượt. Kết quả?"
+options = [
+    "Job bỏ qua lượt đó, chạy tiếp",
+    "**Exception thoát `ExecuteAsync` → StopHost → cả app tắt**",
+    "Host tự khởi động lại job",
+    "Chỉ job dừng, API vẫn chạy",
+]
+answer = "B"
+explain = "Mặc định `BackgroundServiceExceptionBehavior = StopHost`. Đúng: `catch (Exception ex) { LogError(ex, ...); }` không throw."
+level = "core"
+topics = ["lifecycle-net10"]
+pitfall = true
+
+[[quiz]]
+q = ".NET 10: đầu `ExecuteAsync` có `Thread.Sleep(8000)` trước `await` đầu tiên. App có nhận request trong 8 giây đó?"
+options = [
+    "Không — chặn khởi động 8 giây",
+    "Không — app treo vĩnh viễn",
+    "**Có — .NET 10 chạy cả `ExecuteAsync` trên thread nền**",
+    "Chỉ khi dùng `IHostedService`",
+]
+answer = "C"
+explain = "Đã thử: cổng mở sau ~3 giây, `Now listening` in ra trong lúc job còn ngủ. Bản .NET cũ: phần đồng bộ này chặn khởi động."
+level = "basic"
+topics = ["lifecycle-net10"]
+
+[[quiz]]
+q = "Job viết `while (await timer.WaitForNextTickAsync(ct)) { ... }` với chu kỳ 30 giây. Lượt đầu chạy khi nào?"
+options = [
+    "Ngay khi app khởi động",
+    "Khi có request đầu tiên",
+    "Không bao giờ",
+    "**30 giây sau khi app lên**",
+]
+answer = "D"
+explain = "`do { ... } while (await timer.WaitForNextTickAsync(ct))` → chạy ngay lượt đầu (đã thấy trong log 2 giây sau khởi động)."
+level = "basic"
+topics = ["periodic-job-design"]
+
+[[quiz]]
+q = "2 instance TicketHub, 40 đơn quá hạn, job nhả vé (`xmin` trên tồn kho, một `SaveChanges`/lượt). Kết quả?"
+options = [
+    "**Một instance nhả 40 đơn; instance kia `DbUpdateConcurrencyException`, rollback cả lượt; không nhả hai lần**",
+    "Mỗi instance nhả 20 đơn",
+    "Nhả hai lần, `reserved` âm",
+    "Deadlock",
+]
+answer = "A"
+explain = "Hai instance không tự chia việc — cả hai thấy đủ 40 đơn. Chia việc thật: `FOR UPDATE SKIP LOCKED`."
+level = "core"
+topics = ["multi-instance"]
+
+[[quiz]]
+q = "Recurring job cron `0 23 * * *`, **không** đặt `TimeZone`. Chạy lúc mấy giờ Việt Nam?"
+options = [
+    "23:00",
+    "**06:00 sáng hôm sau**",
+    "16:00",
+    "Giờ của máy chủ",
+]
+answer = "B"
+explain = "Hangfire mặc định UTC: 23:00 UTC + 7 = 06:00. Đặt `RecurringJobOptions.TimeZone = Asia/Ho_Chi_Minh`."
+level = "basic"
+topics = ["hangfire-job-types"]
+pitfall = true
+
+[[quiz]]
+q = "Job Hangfire ném exception (không cấu hình gì thêm). Chuyện gì xảy ra?"
+options = [
+    "App tắt như `BackgroundService`",
+    "Job bị xóa",
+    "**`Failed → Scheduled`, tự thử lại với thời gian chờ tăng dần, tối đa 10 lần; app vẫn chạy**",
+    "Thử lại ngay lập tức vô hạn",
+]
+answer = "C"
+explain = "Đã thử: 25 giây, 20 giây, 101 giây... Hết lượt → tab Failed, Requeue bằng tay."
+level = "core"
+topics = ["hangfire-reliability"]
+
+[[quiz]]
+q = "Tắt cứng app (kill process) khi job Hangfire đang `Processing`. Server khác chạy lại job khi nào?"
+options = [
+    "Ngay lập tức",
+    "Sau 15 giây",
+    "Không bao giờ — job mất",
+    "**Sau `InvisibilityTimeout` (mặc định 30 phút với PostgreSQL)**",
+]
+answer = "D"
+explain = "Đã thử: sau 1 phút job vẫn `Processing`. Tắt êm thì job được trả về hàng đợi. Job có thể chạy hai lần → idempotent."
+level = "basic"
+topics = ["hangfire-reliability"]
+
+[[quiz]]
+q = "2 server Hangfire dùng chung storage, recurring job mỗi phút. Mỗi phút job chạy mấy lần?"
+options = [
+    "**Một lần (lúc server này, lúc server kia)**",
+    "Hai lần",
+    "Không lần nào — xung đột",
+    "Chỉ server khởi động trước chạy",
+]
+answer = "A"
+explain = "Hangfire khóa trong storage (đã thử: 08:52 s1, 08:53 s2, 08:54 s2)."
+level = "basic"
+topics = ["hangfire-reliability"]
+
+[[quiz]]
+q = "`[AutomaticRetry(Attempts = 2)]` trên job luôn ném lỗi. Job chạy tổng cộng mấy lần?"
+options = [
+    "2",
+    "**3 (1 lần đầu + 2 lần thử lại), rồi dừng ở `Failed`**",
+    "10",
+    "1",
+]
+answer = "B"
+explain = "Đã thử: 08:52:00, 08:52:25, 08:52:56 → Failed. Mặc định không có attribute: 10 lần thử lại."
+level = "basic"
+topics = ["hangfire-reliability"]
