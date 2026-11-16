@@ -1,5 +1,6 @@
 // Buổi 41: cổng thanh toán GIẢ để thử resilience — trục trặc theo ý mình qua POST /chaos/{mode}
 // Mode: ok · fail (luôn 500) · flaky (2 lần đầu mỗi key 503, lần 3 ok) · slow (chậm 15 giây) · throttle (lần đầu mỗi key 429 + Retry-After: 3)
+// · decline (402 — thẻ bị từ chối: thất bại RÕ RÀNG, không trừ tiền; thêm ở buổi 110 của TicketHub)
 using System.Collections.Concurrent;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +38,8 @@ app.MapPost("/charges", async (HttpRequest request, ChargeRequest body, ILogger<
     {
         case "fail":
             return Results.StatusCode(500);
+        case "decline":
+            return Results.Json(new { error = "card_declined" }, statusCode: 402);
         case "flaky" when attempt <= 2:
             return Results.StatusCode(503);
         case "slow":

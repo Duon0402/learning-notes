@@ -2,7 +2,7 @@
 
 > Ôn nhanh: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ. Bài học chi tiết và thực hành: [README.md](README.md). Code thật: repo `D:\MyData\MyProjects\TicketHub`.
 >
-> Phiên bản: .NET 10, EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `EFCore.NamingConventions` 10.0.1, PostgreSQL 18, `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14, Identity (OpenIddict) `https://localhost:7026`.
+> Phiên bản: .NET 10, EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `EFCore.NamingConventions` 10.0.1, PostgreSQL 18, `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14, Identity (OpenIddict) `https://localhost:7026`; buổi 110: FakeGateway (learning-notes mục 17, cổng 5118).
 
 ## Mục lục
 
@@ -17,7 +17,11 @@
 - [9. 401, 403, 404 và IDOR](#9-401-403-404-và-idor)
 - [10. Lỗi nghiệp vụ thành ProblemDetails](#10-lỗi-nghiệp-vụ-thành-problemdetails)
 - [11. CQRS nhẹ và phân trang](#11-cqrs-nhẹ-và-phân-trang)
-- [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [12. Module giao tiếp: interface và event](#12-module-giao-tiếp-interface-và-event)
+- [13. Bus event trong process và handler idempotent](#13-bus-event-trong-process-và-handler-idempotent)
+- [14. Giữ vé và chống bán quá](#14-giữ-vé-và-chống-bán-quá)
+- [15. Thanh toán: ba kết quả và idempotent](#15-thanh-toán-ba-kết-quả-và-idempotent)
+- [16. Bẫy hay gặp](#16-bẫy-hay-gặp)
 
 ---
 
@@ -857,7 +861,158 @@ limit 20;
 
 ---
 
-## 12. Bẫy hay gặp
+## 12. Module giao tiếp: interface và event
+
+| Kiểu | Khi nào | TicketHub |
+|---|---|---|
+| **Interface trong `Contracts`** — gọi, chờ kết quả | Cần câu trả lời ngay | Booking → Events: `IEventsModule.GetTicketTypesForBookingAsync`; Booking → Payment: `IPaymentModule.PayAsync` |
+| **Integration event** — báo tin, không chờ | "Vừa xảy ra", không cần biết ai nghe | Events → Booking: `TicketTypeCreated`; Payment → Booking: `PaymentSucceeded` / `PaymentFailed` |
+
+```mermaid
+flowchart LR
+    EV["Events"] -- "TicketTypeCreated" --> BK["Booking"]
+    BK -- "IEventsModule" --> EV
+    BK -- "IPaymentModule" --> PM["Payment"]
+    PM -- "PaymentSucceeded / PaymentFailed" --> BK
+```
+
+Quy tắc: chỉ reference **`Contracts`** của module khác; không đọc bảng của nhau (schema là chuyện nội bộ, quy tắc nghiệp vụ như "đang bán" nằm ở module sở hữu, tách service thì mỗi bên một DB).
+
+```csharp
+// Events.Contracts
+public record TicketTypeCreated(Guid TicketTypeId, Guid EventId, int Quantity) : IIntegrationEvent;
+
+public interface IEventsModule
+{
+    Task<IReadOnlyList<BookableTicketType>> GetTicketTypesForBookingAsync(IReadOnlyCollection<Guid> ticketTypeIds, CancellationToken ct);
+}
+
+public record BookableTicketType(Guid TicketTypeId, Guid EventId, string EventTitle, string Name, decimal Price, bool EventIsOnSale, DateTime EventStartsAt);
+```
+
+---
+
+## 13. Bus event trong process và handler idempotent
+
+```csharp
+// SharedKernel
+public interface IIntegrationEvent;
+public interface IIntegrationEventPublisher
+{
+    Task PublishAsync<TEvent>(TEvent e, CancellationToken ct) where TEvent : IIntegrationEvent;
+}
+public interface IIntegrationEventHandler<in TEvent> where TEvent : IIntegrationEvent
+{
+    Task HandleAsync(TEvent e, CancellationToken ct);
+}
+
+// Api — mọi handler trong DI, gọi lần lượt, cùng request
+public class InProcessIntegrationEventPublisher(IServiceProvider services) : IIntegrationEventPublisher
+{
+    public async Task PublishAsync<TEvent>(TEvent e, CancellationToken ct) where TEvent : IIntegrationEvent
+    {
+        foreach (var handler in services.GetServices<IIntegrationEventHandler<TEvent>>())
+            await handler.HandleAsync(e, ct);
+    }
+}
+
+builder.Services.AddScoped<IIntegrationEventPublisher, InProcessIntegrationEventPublisher>();
+services.AddScoped<IIntegrationEventHandler<TicketTypeCreated>, TicketTypeCreatedHandler>();
+```
+
+```csharp
+// Phát SAU khi lưu
+await _unitOfWork.SaveChangesAsync(ct);
+await _integrationEvents.PublishAsync(new TicketTypeCreated(ticketType.Id, eventId, ticketType.Quantity), ct);
+
+// Handler idempotent — cùng event tới lần 2 không đổi gì
+if (await store.InventoryExistsAsync(e.TicketTypeId, ct)) return;
+store.AddInventory(new TicketInventory(e.TicketTypeId, e.EventId, e.Quantity));
+await store.SaveChangesAsync(ct);
+```
+
+| Giới hạn (đã thử) | Hậu quả | Cách chữa |
+|---|---|---|
+| Event không được lưu; handler chạy sau khi module phát đã lưu | Handler lỗi → 500, hạng vé **có**, tồn kho **không** | Outbox (#68) |
+| Chạy trong request | Handler chậm → API chậm | RabbitMQ (#64–65) |
+| Không thử lại | Lỗi một lần là mất | Outbox / broker |
+
+Event có thể tới **nhiều lần** (phát lại, Outbox gửi lại, broker at-least-once) → handler **idempotent**. Bổ sung dữ liệu cũ = phát lại event cho mọi hạng vé (`POST /api/dev/booking/backfill-inventory`: lần 1 `0 → 7`, lần 2 `7 → 7`).
+
+---
+
+## 14. Giữ vé và chống bán quá
+
+```csharp
+var ticketTypes = (await events.GetTicketTypesForBookingAsync(ids, ct)).ToDictionary(t => t.TicketTypeId);
+var inventories = await store.GetInventoriesAsync(ids, ct);
+var order = Order.Place(customerId, email, now, TimeSpan.FromMinutes(10));   // MỘT đơn cho cả request
+
+foreach (var item in request.Items)
+{
+    // không tồn tại / !EventIsOnSale / EventStartsAt <= now / thiếu tồn kho → DomainException (400)
+    inventories[item.TicketTypeId].Reserve(item.Quantity);                     // hết vé → "Only N tickets left"
+    order.AddItem(item.TicketTypeId, tt.Name, tt.Price, item.Quantity);        // chép tên / giá lúc giữ
+}
+
+store.AddOrder(order);
+await store.SaveChangesAsync(ct);   // một transaction: trừ tồn kho + tạo đơn
+```
+
+Hai khách tranh 2 vé cuối (đã thử):
+
+| Thời điểm | Người thua |
+|---|---|
+| Đọc **sau** khi người thắng đã lưu (thường gặp) | 400 `Only 0 tickets left` |
+| Cả hai **cùng đọc** trước khi ai lưu | 409 — `UPDATE ... WHERE xmin = @cũ` không khớp → `DbUpdateConcurrencyException` |
+
+DB luôn `quantity 2 / reserved 2`, 1 dòng `order_items`.
+
+| Cách chống bán quá | Ưu | Nhược |
+|---|---|---|
+| `xmin` (TicketHub) | Không khóa, quy tắc trong domain | Tranh chấp nhiều → nhiều 409 |
+| `UPDATE ... WHERE quantity - reserved - sold >= n` | Một câu nguyên tử | Quy tắc nằm trong SQL |
+| `SELECT ... FOR UPDATE` | Không lỗi xung đột | Người sau chờ, nghẽn, deadlock |
+| Redis `DECRBY` | Cực nhanh (flash sale) | Hai nơi giữ số liệu |
+
+---
+
+## 15. Thanh toán: ba kết quả và idempotent
+
+```mermaid
+sequenceDiagram
+    participant BK as Booking
+    participant PM as Payment
+    participant GW as Cổng
+    BK->>BK: của tôi? Pending? chưa hết hạn?
+    BK->>PM: PayAsync(orderId, total)
+    PM->>PM: có payment key order-id? trả kết quả cũ
+    PM->>GW: POST /charges, Idempotency-Key order-id
+    GW-->>PM: 200 / 402 / 5xx / timeout
+    PM-->>BK: PaymentSucceeded / PaymentFailed / Unknown
+```
+
+| Cổng trả | Kết quả | Đơn | Tồn kho (quantity/reserved/sold) |
+|---|---|---|---|
+| 200 | `Succeeded` | `Confirmed` | `5/2/0 → 5/0/2` (`ConfirmSale`) |
+| **4xx** (402 thẻ bị từ chối) | `Failed` | `PaymentFailed`, nhả vé ngay | `5/2/0 → 5/0/0` (`Release`) |
+| 5xx sau retry, timeout, mạch mở | `Unknown` → **503** | **vẫn `Pending`** | không đổi |
+
+Không coi 5xx / timeout là thất bại: cổng có thể đã trừ tiền (đã thử: chậm 15 giây → 503 lúc 14 giây, cổng vẫn trừ; thanh toán lại cùng key → Confirmed, `charges` vẫn 1).
+
+| Lớp idempotent | Cơ chế |
+|---|---|
+| Booking | Đơn `Confirmed` → `AlreadyPaid`, không gọi Payment |
+| Payment | Key `order-{orderId}`; có payment → kết quả cũ; `UNIQUE (idempotency_key)` + bắt unique violation cho request đồng thời |
+| Cổng | `Idempotency-Key` cùng giá trị → trả lần trừ cũ |
+
+Key **theo đơn**, không Guid mỗi request (Guid mới = giao dịch mới = trừ thêm).
+
+**Khe hở**: thanh toán 9:59, cổng trả 10:05, job #46 đã `Expired` + nhả vé → tiền trừ, không vé → `LogCritical(... needs refund)` → hoàn tiền / Saga (#69); thu hẹp bằng trạng thái "đang thanh toán".
+
+---
+
+## 16. Bẫy hay gặp
 
 - **Story thiếu "để…"** — không biết giữ bao lâu, bao nhiêu → luôn có vế lý do ([README 4.A](README.md))
 - **Tiêu chí chung chung** — "hoạt động đúng" không test được → số liệu cụ thể + đường lỗi ([README 4.B](README.md))
@@ -878,3 +1033,14 @@ limit 20;
 - **Chỉ kiểm role, quên chủ sở hữu** — IDOR → kiểm `OrganizerId` ở service, trả 404 ([README 4.N](README.md))
 - **500 cho lỗi nghiệp vụ** — client không biết sai gì → `IExceptionHandler`: 400 / 409 ProblemDetails ([README 4.O](README.md))
 - **Kẹp `page` / `pageSize` rồi dùng giá trị thô** — `OFFSET` âm → 500, kéo 1000 dòng → dùng biến đã kẹp + `ThenBy(Id)` ([README 4.P](README.md))
+- **Module đọc bảng của module khác** — đổi schema là vỡ, không tách được → interface trong `Contracts` / event ([README 4.Q](README.md))
+- **Handler không idempotent** — event tới lần 2 → trùng / lỗi khóa chính → kiểm tra "đã xử lý chưa" ([README 4.R](README.md))
+- **Tưởng event trong process luôn tới** — handler lỗi → dữ liệu hai module lệch → Outbox (#68) ([README 4.S](README.md))
+- **Kiểm tra còn vé rồi trừ, không cơ chế đồng thời** — bán quá → `xmin` / UPDATE có điều kiện / khóa ([README 4.T](README.md))
+- **Trừ tồn kho và tạo đơn hai lần lưu** — vé bị giữ không có đơn → một `SaveChanges` ([README 4.U](README.md))
+- **Tạo / lưu đơn trong vòng lặp item** — đơn nhiều hạng vé chỉ xử lý hạng đầu → một đơn, lưu sau vòng lặp ([README 3.D](README.md))
+- **Coi timeout / 5xx là thanh toán thất bại** — trừ tiền hai lần → `Unknown`, giữ `Pending`, thử lại cùng key ([README 4.W](README.md))
+- **Key idempotency ngẫu nhiên mỗi lần bấm** — mỗi lần bấm một lần trừ → key theo đơn ([README 4.X](README.md))
+- **Chỉ `if` kiểm tra payment đã có** — hai request đồng thời → `UNIQUE` + bắt unique violation ([README 4.Y](README.md))
+- **Handler thất bại quên `MarkPaymentFailed`** — vé đã nhả mà đơn còn `Pending` → job nhả lần 2 ([README 3.E](README.md))
+- **Quên khe "đã trả tiền nhưng đơn hết hạn"** — tiền mất, không vé → log critical, hoàn tiền / Saga (#69) ([README 4.Z](README.md))

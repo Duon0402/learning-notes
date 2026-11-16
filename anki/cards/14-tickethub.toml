@@ -285,3 +285,107 @@ answer = "A"
 explain = "Không tin input của client: `page = Math.Max(page, 1)`, `pageSize = Math.Clamp(pageSize, 1, Max)` — và dùng **biến đã kẹp** ở mọi chỗ (Skip / Take / response / key cache)."
 level = "basic"
 topics = ["paging"]
+
+# ================================================================ BUỔI 110 — luồng đặt vé
+
+[[theory]]
+term = "Module giao tiếp: interface trong Contracts và integration event"
+explain = """
+| Kiểu | Khi nào | TicketHub |
+|---|---|---|
+| Interface trong `Contracts` (gọi, chờ kết quả) | Cần câu trả lời ngay | Booking → Events `IEventsModule`; Booking → Payment `IPaymentModule` |
+| Integration event (báo tin, không chờ) | "Vừa xảy ra", không cần biết ai nghe | Events → Booking `TicketTypeCreated`; Payment → Booking `PaymentSucceeded` / `PaymentFailed` |
+
+- Chỉ reference `Contracts` của module khác; **không đọc bảng** của nhau: schema là chuyện nội bộ, quy tắc ("đang bán") nằm ở module sở hữu, tách service thì mỗi bên một DB
+- Tách service: interface → HTTP, event → RabbitMQ; code nghiệp vụ không đổi
+"""
+level = "core"
+topics = ["module-communication"]
+
+[[theory]]
+term = "Bus event trong process và handler idempotent"
+explain = """
+`IIntegrationEventPublisher.PublishAsync(e)` → lấy mọi `IIntegrationEventHandler<T>` trong DI, gọi **lần lượt, cùng request**.
+
+- Phát **sau** `SaveChanges` của module phát → handler lỗi: request 500, hạng vé **đã lưu**, tồn kho **không có** (đã thử) → hai module lệch → Outbox (#68)
+- Không lưu event, không thử lại; handler chậm → API chậm
+- Event có thể tới **nhiều lần** (phát lại / backfill, Outbox gửi lại, broker at-least-once) → handler **idempotent**: `if (đã có tồn kho) return;` + khóa chính chặn cuối
+"""
+level = "core"
+topics = ["integration-events"]
+
+[[qa]]
+q = "Use case giữ vé (US-01) phải làm gì để không bao giờ bán quá, kể cả khi hai khách giữ vé cuối cùng lúc?"
+a = """
+- Hỏi Events qua `IEventsModule` (đang bán? chưa diễn ra?), nạp tồn kho các hạng vé **một lần**
+- **Một** `Order.Place` cho cả request; mỗi item `inventory.Reserve(n)` (hết → `Only N tickets left`) + `order.AddItem` (chép tên / giá)
+- **Một** `SaveChanges`: trừ tồn kho + tạo đơn cùng một transaction (cùng schema `booking`)
+- `TicketInventory.Version` = `xmin`: hai bên cùng đọc rồi cùng lưu → bản sau `UPDATE ... WHERE xmin = @cũ` không khớp → `DbUpdateConcurrencyException` → 409, transaction của người thua rollback (đơn không được tạo)
+- Đã thử: người thua thường nhận 400 `Only 0 tickets left` (đọc sau khi người thắng lưu), hiếm hơn 409; DB luôn `reserved = quantity`, 1 dòng `order_items`
+"""
+level = "core"
+topics = ["hold-concurrency"]
+
+[[qa]]
+q = "Thanh toán đơn: vì sao timeout / 5xx của cổng không được coi là thất bại, và vì sao key idempotency là `order-{id}`?"
+a = """
+- Timeout, mạch mở, 5xx sau khi hết retry → **không biết** cổng đã trừ tiền chưa (đã thử: cổng chậm 15 giây, TicketHub 503 lúc 14 giây, cổng vẫn trừ) → `Unknown`: không lưu payment, đơn **vẫn `Pending`**, trả 503, khách thử lại
+- Chỉ **4xx** (402 thẻ bị từ chối) là thất bại rõ ràng → `PaymentFailed`, nhả vé ngay
+- Key theo **đơn**: mọi lần thử cho cùng đơn (bấm 2 lần, 2 tab, thử lại sau 503, retry của Polly) cùng key → cổng trả lần trừ cũ (`charges` vẫn 1). Guid mới mỗi request = giao dịch mới = trừ thêm
+- Ba lớp: Booking (`Confirmed` → `AlreadyPaid`), Payment (có payment → kết quả cũ + `UNIQUE`), cổng (`Idempotency-Key`)
+"""
+level = "core"
+topics = ["payment-flow"]
+
+[[quiz]]
+q = "`OrganizerEventService` lưu hạng vé rồi phát `TicketTypeCreated`; handler của Booking ném exception. Kết quả?"
+options = [
+    "201, tồn kho được tạo lại sau",
+    "400 — hạng vé không được lưu",
+    "Cả hạng vé và tồn kho đều rollback",
+    "**500 — hạng vé ĐÃ lưu, tồn kho KHÔNG có (hai module lệch nhau)**",
+]
+answer = "D"
+explain = "Bus trong process: Events đã `SaveChanges` trước khi phát. Chữa tạm: phát lại (`backfill-inventory`, handler idempotent); chữa thật: Outbox (#68)."
+level = "core"
+topics = ["integration-events"]
+pitfall = true
+
+[[quiz]]
+q = "Hạng vé còn 2 vé, ba request song song cùng giữ 2 vé (TicketHub dùng `xmin`). Kết quả nào CÓ THỂ xảy ra?"
+options = [
+    "**Một 201; hai request kia 400 `Only 0 tickets left` hoặc 409 tùy thời điểm đọc**",
+    "Ba 201, tồn kho âm",
+    "Ba 409",
+    "Một 201, hai request kia chờ rồi cùng 201",
+]
+answer = "A"
+explain = "Đọc sau khi người thắng lưu → thấy hết vé (400, thường gặp — đã thử `201 400 400`); cùng đọc trước khi ai lưu → `xmin` chặn lúc lưu (409). Không bao giờ bán quá."
+level = "basic"
+topics = ["hold-concurrency"]
+
+[[quiz]]
+q = "Cổng thanh toán luôn trả 500 (Polly retry 3 lần vẫn 500). Khách thanh toán đơn → nhận gì, đơn ra sao?"
+options = [
+    "500, đơn PaymentFailed",
+    "**503 \"Payment result is unknown, please retry\", đơn vẫn `Pending`, vé vẫn giữ**",
+    "502, vé được nhả",
+    "200 Confirmed",
+]
+answer = "B"
+explain = "5xx sau retry = cổng trục trặc, không biết đã trừ tiền chưa → `Unknown`. Chỉ 4xx (402 card_declined) mới là thất bại rõ ràng → `PaymentFailed` + nhả vé."
+level = "core"
+topics = ["payment-flow"]
+
+[[quiz]]
+q = "Hạng vé `quantity 5`, đơn giữ 2 vé (`5/2/0`), thanh toán thành công. `quantity / reserved / sold` sau đó?"
+options = [
+    "`3/0/2`",
+    "`3/2/2`",
+    "**`5/0/2`**",
+    "`5/2/2`",
+]
+answer = "C"
+explain = "`quantity` là số phát hành, không đổi khi bán. `ConfirmSale(2)`: reserved − 2, sold + 2. Còn lại = quantity − reserved − sold = 3 (đã trừ từ lúc giữ)."
+level = "basic"
+topics = ["payment-flow"]

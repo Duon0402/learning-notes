@@ -3,6 +3,9 @@
 ### Đổi chế độ: ok | fail | flaky | slow | throttle
 POST {{gw}}/chaos/flaky
 
+### Thẻ bị từ chối: 402 card_declined (thất bại rõ ràng — TicketHub buổi 110: đơn PaymentFailed, nhả vé)
+POST {{gw}}/chaos/decline
+
 ### Thống kê: số request nhận, số lần trừ tiền
 GET {{gw}}/stats
 

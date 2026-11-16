@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 49 | 110 |
-| 🔴 Bắt buộc | 28 | 71 |
-| ⭐ Trọng tâm | 7 | 37 |
+| Tất cả | 50 | 110 |
+| 🔴 Bắt buộc | 29 | 71 |
+| ⭐ Trọng tâm | 8 | 37 |
 
-**Đang học:** #110 — PROJECT: luồng đặt vé (giữ vé UC-05, thanh toán UC-06) — tiếp theo theo thứ tự #46 → #110 → #47
+**Đang học:** #47 — Hangfire: cài đặt, dashboard và recurring job (tiếp theo theo thứ tự #46 → #110 → #47)
 
 ## Learn the Basics of C#
 
@@ -130,7 +130,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Solution chạy được, database đã tạo xong
 - [x] **#49** PROJECT: CRUD chính, xác thực bằng JWT từ project Identity (`[Authorize]` cơ bản) và phân quyền theo role · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/14_TicketHub](../src/14_TicketHub/)
   - Kết quả: API có đăng nhập, phân quyền và CRUD đầy đủ
-- [ ] **#110** ⭐ PROJECT: luồng đặt vé — tạo tồn kho khi mở bán sự kiện (Events → Booking), giữ vé có hạn (UC-05) chống bán quá khi nhiều người giữ cùng lúc, thanh toán giả lập qua FakeGateway → xác nhận hoặc nhả vé (UC-06) · 🔴 Bắt buộc · 150′ ⏳ **đang học**
+- [x] **#110** ⭐ PROJECT: luồng đặt vé — tạo tồn kho khi mở bán sự kiện (Events → Booking), giữ vé có hạn (UC-05) chống bán quá khi nhiều người giữ cùng lúc, thanh toán giả lập qua FakeGateway → xác nhận hoặc nhả vé (UC-06) · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/14_TicketHub](../src/14_TicketHub/)
   - Kết quả: Khách giữ vé → đơn `Pending` 10 phút; 2 người tranh vé cuối chỉ 1 người được; thanh toán thành công → `Confirmed`, lỗi → `PaymentFailed` + nhả vé; job #46 nhả đơn quá hạn thật (bỏ endpoint dev tạo đơn giả)
   - Học ngay sau #46 (thứ tự: #46 → #110 → #47). Bổ sung 16/11/2026: lộ trình ban đầu thiếu buổi làm UC-05 / UC-06 — phần cốt lõi của TicketHub
 

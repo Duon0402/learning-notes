@@ -135,6 +135,7 @@ EXPECTED_TOPICS = {
         "requirements", "data-ownership", "multi-dbcontext", "rich-entity-mapping", "xmin-concurrency",
         "postgres-utc", "client-generated-keys", "jwt-validation", "claims-mapping", "authn-vs-authz",
         "custom-policy", "status-codes-idor", "domain-errors", "light-cqrs", "paging",
+        "module-communication", "integration-events", "hold-concurrency", "payment-flow",
     ],
     "15-databases": [
         "nosql-families", "consistency", "schema-on-read", "jsonb-gin", "btree-like", "inverted-index",
