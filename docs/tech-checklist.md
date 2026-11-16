@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 48 | 110 |
+| Tất cả | 49 | 110 |
 | 🔴 Bắt buộc | 28 | 71 |
 | ⭐ Trọng tâm | 7 | 37 |
 
-**Đang học:** #46 — IHostedService và BackgroundService (tiếp theo theo thứ tự)
+**Đang học:** #110 — PROJECT: luồng đặt vé (giữ vé UC-05, thanh toán UC-06) — tiếp theo theo thứ tự #46 → #110 → #47
 
 ## Learn the Basics of C#
 
@@ -183,7 +183,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Task Scheduling
 
-- [ ] **#46** IHostedService và BackgroundService · 🟡 Nên học · 60′
+- [x] **#46** IHostedService và BackgroundService · 🟡 Nên học · 60′ ✅ **xong** → [src/21_TaskScheduling](../src/21_TaskScheduling/)
   - Kết quả: 1 job chạy nền dọn dữ liệu hết hạn
 - [ ] **#47** Hangfire: cài đặt, dashboard và recurring job · 🟡 Nên học · 60′
   - Kết quả: Dashboard chạy được, có 1 job định kỳ
