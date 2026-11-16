@@ -1,6 +1,8 @@
 # Mục 14: Project TicketHub — thiết kế, dựng solution, JWT và phân quyền
 
-> Kế hoạch TECH: khối project cá nhân (#45 → #48 → #49), học ngay sau Docker (#31) và Clean Architecture (#79).
+> Kế hoạch TECH: khối project cá nhân (#45 → #48 → #49), học ngay sau Docker (#31) và Clean Architecture (#79); #110 (luồng đặt vé, bổ sung 16/11/2026) học sau #46.
+>
+> **Trạng thái:** buổi 110 đang học — nháp [drafts/buoi-110.md](drafts/buoi-110.md) (phần 1: tồn kho qua event, giữ vé; phần 2: thanh toán).
 >
 > Code và tài liệu thiết kế nằm ở **repo riêng** [Duon0402/TicketHub](https://github.com/Duon0402/TicketHub) (`D:\MyData\MyProjects\TicketHub`, thiết kế: [docs/design.md](https://github.com/Duon0402/TicketHub/blob/main/docs/design.md)). Mục này giữ ghi chép từng buổi học; các buổi ôn sau đó làm trên TicketHub ghi ở mục của chủ đề (vd. Redis #32–33 ở mục 11).
 >
@@ -540,3 +542,4 @@ Gửi `PUT /api/organizer/events/11111111-2222-3333-4444-555555555555` bằng to
 - [x] **Buổi 45:** Chốt ý tưởng TicketHub — use case, user story, ERD, cấu trúc solution *(mục 2.A–E, 3.A, 4.A–E)*
 - [x] **Buổi 48:** Dựng solution, DbContext, migration, các entity chính *(mục 2.F–J, 3.B, 4.F–J)*
 - [x] **Buổi 49:** CRUD chính, xác thực bằng JWT từ Identity và phân quyền theo role *(mục 2.K–O, 3.C, 4.K–P)*
+- [ ] **Buổi 110:** PROJECT — luồng đặt vé: tồn kho qua event, giữ vé (UC-05), thanh toán (UC-06) *(đang học — nháp: [drafts/buoi-110.md](drafts/buoi-110.md))*
