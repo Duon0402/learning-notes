@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 52 | 110 |
-| 🔴 Bắt buộc | 30 | 71 |
+| Tất cả | 53 | 110 |
+| 🔴 Bắt buộc | 31 | 71 |
 | ⭐ Trọng tâm | 8 | 37 |
 
-**Đang học:** #51 — Moq hoặc NSubstitute: mock Repository khi test (tiếp theo theo thứ tự)
+**Đang học:** #52 — WebApplicationFactory: integration test cho endpoint (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -192,7 +192,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#50** xUnit: unit test đầu tiên cho Service layer · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/22_Testing](../src/22_Testing/)
   - Kết quả: Có 5 unit test chạy pass
-- [ ] **#51** Moq hoặc NSubstitute: mock Repository khi test · 🔴 Bắt buộc · 60′
+- [x] **#51** Moq hoặc NSubstitute: mock Repository khi test · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/22_Testing](../src/22_Testing/)
   - Kết quả: Test chạy được mà không cần database
 - [ ] **#52** WebApplicationFactory: integration test cho endpoint · 🔴 Bắt buộc · 90′
   - Kết quả: Có 3 integration test cho endpoint chính
