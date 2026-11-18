@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 55 | 110 |
-| 🔴 Bắt buộc | 33 | 71 |
-| ⭐ Trọng tâm | 8 | 37 |
+| Tất cả | 56 | 110 |
+| 🔴 Bắt buộc | 34 | 71 |
+| ⭐ Trọng tâm | 9 | 37 |
 
-**Đang học:** #54 — ⭐ Microservices: khái niệm, ưu nhược điểm, khi nào KHÔNG nên dùng; so sánh với modular monolith (tiếp theo theo thứ tự)
+**Đang học:** #55 — ⭐ Thiết kế tách service cho project: bounded context (DDD cơ bản), database per service, ranh giới dữ liệu (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -201,7 +201,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Nền tảng
 
-- [ ] **#54** ⭐ Microservices: khái niệm, ưu nhược điểm, khi nào KHÔNG nên dùng; so sánh với modular monolith · 🔴 Bắt buộc · 60′
+- [x] **#54** ⭐ Microservices: khái niệm, ưu nhược điểm, khi nào KHÔNG nên dùng; so sánh với modular monolith · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/23_Microservices](../src/23_Microservices/)
   - Kết quả: Note nêu rõ đánh đổi, tránh trả lời sáo rỗng khi phỏng vấn
 - [ ] **#55** ⭐ Thiết kế tách service cho project: bounded context (DDD cơ bản), database per service, ranh giới dữ liệu · 🔴 Bắt buộc · 90′
   - Kết quả: Sơ đồ các service của project: mỗi service sở hữu dữ liệu nào và vì sao
