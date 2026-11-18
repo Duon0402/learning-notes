@@ -1,0 +1,364 @@
+# 22. Testing — xUnit, mock, integration test (buổi #50–53)
+# Phiên bản tham chiếu: .NET 10, xunit.v3 4.0.2, NSubstitute 6.2.0, Microsoft.AspNetCore.Mvc.Testing 10.0.15, Testcontainers.PostgreSql 4.17.0
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Unit test, integration test, end-to-end"
+explain = """
+| | Unit | Integration | End-to-end |
+|---|---|---|---|
+| Kiểm | Một class / method | Nhiều phần ghép + hạ tầng thật | Cả hệ thống qua UI |
+| Phụ thuộc | Bản giả | Thật (chỉ thay thứ bên ngoài) | Thật hết |
+| Tốc độ | Mili giây | Giây | Phút |
+| Bắt được | Sai logic | Sai route, auth, filter, JSON, SQL, concurrency | Sai luồng người dùng |
+
+Kim tự tháp: nhiều unit → vừa integration → ít e2e. TicketHub: 14 unit ≈ 1 giây; 30 integration ≈ 13 giây + Docker.
+"""
+level = "core"
+topics = ["test-types"]
+
+[[theory]]
+term = "xUnit v3 trên .NET 10"
+explain = """
+```xml
+<OutputType>Exe</OutputType>                      <!-- project test là chương trình chạy được -->
+<PackageReference Include="xunit.v3" Version="4.0.2" />
+<Using Include="Xunit" />                         <!-- thiếu → 'Fact' could not be found -->
+```
+
+```json
+// global.json — thiếu: "Testing with VSTest target is no longer supported"
+{ "test": { "runner": "Microsoft.Testing.Platform" } }
+```
+
+- `dotnet test -- --filter-class "*X"` / `--filter-method "*Y*"` (sau `--` là tham số của Microsoft.Testing.Platform)
+- `TestContext.Current.CancellationToken` cho mọi lời gọi async; analyzer chặn `async void` (xUnit1049), quên `await ThrowsAsync` (xUnit2021)
+"""
+level = "core"
+topics = ["xunit-setup"]
+
+[[theory]]
+term = "Cấu trúc một test: AAA, `[Fact]` / `[Theory]`, vòng đời"
+explain = """
+- **Arrange** (dựng dữ liệu) → **Act** (đúng **một** hành động) → **Assert** (kết quả **và** tác dụng phụ)
+- Tên: hành động + điều kiện + kết quả — `Hold_when_event_is_not_on_sale_throws_and_saves_nothing`
+- `[Fact]` một tình huống; `[Theory]` + `[InlineData]`: mỗi bộ dữ liệu là **một test riêng** → kiểm giá trị biên
+- xUnit tạo **instance mới cho mỗi test** → constructor = chuẩn bị chung, field không bị test khác làm bẩn
+- `Assert.Throws<T>` đúng **kiểu** T (lớp con → fail; `ThrowsAny<T>` nhận lớp con) + kiểm `Message`
+- Chưa xong → `Assert.Skip("TODO")` (hiện skipped), không để thân trống (pass giả)
+"""
+level = "core"
+topics = ["test-structure"]
+
+[[theory]]
+term = "Test double: dummy, stub, fake, spy, mock"
+explain = """
+| Loại | Là gì | TicketHub |
+|---|---|---|
+| Dummy | Truyền cho đủ tham số | `FakePaymentModule` trong test giữ vé |
+| Stub | Trả giá trị cấu hình sẵn | `FakeEventsModule` |
+| Fake | Cài đặt đơn giản chạy được thật | `FakeBookingStore`, `FakeTimeProvider`, `FakeLogger` |
+| Spy | Ghi lại đã được gọi thế nào | `SaveChangesCount`, `CallsFor(orderId)` |
+| Mock | Thư viện tạo, cấu hình + kiểm lời gọi | NSubstitute |
+
+`FakeTimeProvider.Advance(...)` tua đồng hồ (chỉ tiến) — code phải dùng `TimeProvider`, không `DateTime.UtcNow`.
+"""
+level = "core"
+topics = ["test-doubles"]
+
+[[theory]]
+term = "NSubstitute: stub và kiểm lời gọi"
+explain = """
+```csharp
+var payments = Substitute.For<IPaymentModule>();
+payments.PayAsync(id, Arg.Any<decimal>(), Arg.Any<CancellationToken>()).Returns(PaymentOutcome.Failed);
+
+await payments.Received(1).PayAsync(id, 1_000_000, Arg.Any<CancellationToken>());
+await payments.DidNotReceive().PayAsync(Arg.Any<Guid>(), Arg.Any<decimal>(), Arg.Any<CancellationToken>());
+```
+
+- Sinh class lúc chạy (Castle DynamicProxy) — chỉ chặn **interface** và member **`virtual`**
+- Chưa cấu hình → mặc định: class `null`, số / enum `0`, `string` `""`, interface → substitute lồng
+- Moq: `new Mock<IX>()`, `Setup(...).ReturnsAsync(...)`, `Verify(..., Times.Once)`, truyền `mock.Object`
+"""
+level = "core"
+topics = ["nsubstitute"]
+
+[[theory]]
+term = "`WebApplicationFactory<Program>`"
+explain = """
+- Chạy `Program.cs` **thật** (DI, middleware, endpoint) nhưng Kestrel → **TestServer** trong bộ nhớ (không mở cổng, không mạng)
+- Môi trường mặc định **Development**; .NET 10 tự sinh `public partial class Program`
+- `CreateClient()` → `HttpClient` đi thẳng vào pipeline: middleware → auth → filter → handler → EF → DB
+- `ConfigureWebHost`: `UseSetting(...)` ghi đè cấu hình, `ConfigureTestServices(...)` thay service (chạy **sau** Program.cs)
+- Kiểm status **+** body (`ReadFromJsonAsync<T>`, `JsonDocument`) **+** header `Location` **+** tác dụng thật
+"""
+level = "core"
+topics = ["web-app-factory"]
+
+[[theory]]
+term = "Testcontainers cho database test"
+explain = """
+```csharp
+private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18-alpine").Build();
+// InitializeAsync: StartAsync → kiểm connection string là của container → MigrateAsync từng DbContext
+builder.UseSetting("ConnectionStrings:TicketHub", _postgres.GetConnectionString());
+```
+
+- PostgreSQL **đúng image production**, mỗi lần chạy một DB trắng, migration chạy từ đầu
+- Container **Ryuk** dọn container kể cả khi tiến trình test chết
+- Giá: cần **Docker** (tắt → `DockerUnavailableException`), lần đầu ≈ 25 giây, sau ≈ 10 giây
+- EF InMemory / SQLite: không `xmin`, SQL / ràng buộc khác → test xanh, production lỗi
+"""
+level = "core"
+topics = ["testcontainers"]
+
+[[theory]]
+term = "`ConfigureTestServices`: thay gì, giữ thật gì"
+explain = """
+| Thật | Trong test |
+|---|---|
+| JWT của Identity | `TestAuthHandler`: header `X-Test-User` → đã đăng nhập, scope `tickethub.api` |
+| Redis cache + SignalR backplane | `AddDistributedMemoryCache`, `DefaultHubLifetimeManager<>` |
+| Job nền nhả vé | Gỡ (chạy trước migration → `42P01 relation does not exist`) |
+| Cổng thanh toán HTTP | `FakePaymentGateway`, cấu hình **theo đơn** |
+
+**Giữ thật**: route + method, policy phân quyền (401 / 403), `ValidationFilter`, service, EF, migration, PostgreSQL + `xmin`. Thay càng nhiều càng giống unit test.
+"""
+level = "core"
+topics = ["test-services"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Kiểm trạng thái và kiểm tương tác khác nhau thế nào? Trong test `PayAsync`, lời gọi nào đáng kiểm?"
+a = """
+- **Trạng thái**: xem kết quả trả về + object thật đổi thế nào (`order.Status`, `inventory.Sold`) → ưu tiên, không phụ thuộc cách cài đặt
+- **Tương tác**: `Received(n)` / `DidNotReceive()` — dùng khi **lời gọi chính là kết quả** (trừ tiền, lưu, gửi mail)
+- Đáng kiểm: `IPaymentModule.PayAsync` đúng 1 lần, đúng số tiền; **không lần nào** khi đơn của người khác / đã Confirmed / hết hạn
+- Không kiểm lời gọi đọc (`GetOrderAsync` 1 lần), không mock entity → tránh test vỡ khi đổi cài đặt (over-specification)
+"""
+level = "core"
+topics = ["state-vs-interaction"]
+
+[[qa]]
+q = "Vì sao không kiểm log bằng `Substitute.For<ILogger<T>>()`? Dùng gì thay?"
+a = """
+`LogCritical(...)` là **extension method** (static) → NSubstitute không chặn được; thứ thật sự được gọi là `ILogger.Log<TState>(...)` với state nội bộ → không so khớp được (đã thử: `NS1001`, `NS5000`, test fail "Received 1 non-matching call").
+
+`FakeLogger<T>` (`Microsoft.Extensions.Diagnostics.Testing`) ghi lại mọi dòng:
+```csharp
+var log = Assert.Single(logger.Collector.GetSnapshot());
+Assert.Equal(LogLevel.Critical, log.Level);
+Assert.Contains("needs refund", log.Message);
+```
+"""
+level = "core"
+topics = ["fake-logger"]
+
+[[qa]]
+q = "Các integration test dùng chung một app + một database. Làm sao để chúng vẫn độc lập?"
+a = """
+- Mỗi test tự tạo dữ liệu **mới**: người dùng `Scenarios.NewUser("customer")` (sub có Guid), sự kiện / hạng vé mới, từ khóa riêng `?q=<guid>`
+- Chỉ kiểm dữ liệu **của mình** theo id vừa tạo — không đếm cả bảng, không `== 1` cho thứ cả DB dùng chung
+- Bản giả singleton cấu hình theo **khóa riêng** (`order-{id}`), không "chế độ" chung
+- Không dùng sub cố định (`"customer"`) — test khác có thể đổi trạng thái của nó
+- Cách khác: xóa sạch DB giữa các test (Respawn) — chắc hơn, chậm hơn
+"""
+level = "core"
+topics = ["test-isolation"]
+
+[[qa]]
+q = "Coverage 78% của TicketHub nói lên điều gì và KHÔNG nói lên điều gì?"
+a = """
+- **Nói**: gần 4/5 dòng đã được **chạy** bởi ít nhất một test; phần chưa chạy chắc chắn chưa được kiểm (HttpClient tới cổng thật, vòng lặp job, OpenAPI, hub)
+- **Không nói**: test có **kiểm đúng** không (Assert `Quantity` thay vì `Reserved` vẫn tính là phủ); nhánh nào chưa đi (line ≠ branch); trường hợp nghiệp vụ còn thiếu
+- Thử chất lượng: cố ý làm hỏng code (`>= 500` → `>= 503`) → test phải đỏ (mutation testing, Stryker.NET)
+"""
+level = "core"
+topics = ["coverage"]
+
+[[qa]]
+q = "Hạng vé còn 1, 10 khách cùng gửi `POST /api/orders` (integration test, PostgreSQL thật). Kết quả? Viết bằng `FakeBookingStore` thì sao?"
+a = """
+Đã thử 4 lần: **một `201`, chín `409`**, `Reserved = 1`.
+
+- Mười request cùng đọc `Available = 1` → người lưu đầu tiên thắng
+- Chín người sau `UPDATE ... WHERE xmin = <cũ>` không khớp → `DbUpdateConcurrencyException` → `409`
+- `400` ("Only 0 tickets left") chỉ khi đọc **sau** khi người thắng đã lưu
+
+`FakeBookingStore` không có `xmin` / transaction → không bao giờ ra `409` — lý do cần integration test với DB thật.
+"""
+level = "core"
+topics = ["testcontainers"]
+
+[[qa]]
+q = "Chọn NSubstitute hay Moq? Vì sao?"
+a = """
+- Cùng sức mạnh, đều BSD-3
+- NSubstitute gọn: gọi method như code thật rồi `.Returns(...)`, `Received(1)`; không `.Object`, không lambda `Setup` / `Verify`
+- Có analyzer `NSubstitute.Analyzers.CSharp` bắt dùng sai lúc build
+- Moq 4.20.0 (8/2023) nhúng SponsorLink (đọc email git lúc build) → nhiều team chuyển; Moq vẫn phổ biến ở code cũ → đọc được cả hai, dự án dùng gì theo đó
+"""
+level = "basic"
+topics = ["nsubstitute"]
+
+[[qa]]
+q = "Có thư viện mock rồi, khi nào vẫn nên viết fake bằng tay?"
+a = """
+- Bản giả cần **trạng thái / logic chạy thật**: `FakeBookingStore` — thêm rồi đọc lại, nhiều lần giữ vé nối nhau trong một test (substitute không "nhớ" gì)
+- Dùng lại ở rất nhiều test (cấu hình mock lặp đi lặp lại)
+- Phụ thuộc không phải interface / không `virtual`
+- Đã có fake "chính chủ": `FakeTimeProvider`, `FakeLogger`
+"""
+level = "basic"
+topics = ["test-doubles"]
+
+[[qa]]
+q = "`ICollectionFixture` và `IClassFixture` khác nhau thế nào? Integration test TicketHub dùng cái nào, vì sao?"
+a = """
+- `IClassFixture<T>`: một instance T **mỗi class** test
+- `ICollectionFixture<T>` + `[CollectionDefinition]` / `[Collection(Name)]`: một instance T cho **mọi class** trong collection; các class này chạy tuần tự
+
+TicketHub dùng collection: dựng app + container tốn vài giây → một lần; và Program.cs có Serilog bootstrap logger (static) → factory thứ hai lỗi `The logger is already frozen`.
+"""
+level = "basic"
+topics = ["test-isolation"]
+
+[[qa]]
+q = "Line coverage và branch coverage khác nhau thế nào? Vì sao không cố đạt 100%?"
+a = """
+- **Line**: % dòng đã chạy ít nhất một lần. **Branch**: % nhánh đã đi (`if` đúng / sai, `switch`, `??`) — chặt hơn
+- Đo: `dotnet test --coverage --coverage-output-format cobertura` (package `Microsoft.Testing.Extensions.CodeCoverage` trong mỗi project test)
+- Không đuổi 100%: phần cuối thường là ghép hạ tầng (OpenAPI, hub, vòng lặp job, HttpClient tới cổng thật) — test đắt, ít logic; đuổi con số sinh test "chạy qua dòng" không Assert
+- Phải cao: Domain, Application / Service, endpoint chính + phân quyền
+"""
+level = "basic"
+topics = ["coverage"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Substitute `IPaymentModule` **không cấu hình gì**. `PayAsync(...)` trả về gì? (`enum PaymentOutcome { Succeeded, Failed, Unknown }`)"
+options = [
+    "`null`",
+    "**`PaymentOutcome.Succeeded`**",
+    "Ném `NotImplementedException`",
+    "`PaymentOutcome.Unknown`",
+]
+answer = "B"
+explain = "Chưa cấu hình → `default` = 0 = phần tử đầu enum. Test chỉ kiểm \"Succeeded\" sẽ pass nhờ mặc định, không nhờ code đúng → stub giá trị khác mặc định."
+level = "core"
+topics = ["nsubstitute"]
+pitfall = true
+
+[[quiz]]
+q = "Stub `store.GetOrderAsync(id, CancellationToken.None).Returns(order)`, còn service gọi với `TestContext.Current.CancellationToken`. Kết quả?"
+options = [
+    "Vẫn trả `order` — token bị bỏ qua khi so khớp",
+    "Ném exception vì tham số không khớp",
+    "**Không khớp → trả mặc định `null` → service coi như không có đơn**",
+    "Lỗi build từ analyzer",
+]
+answer = "C"
+explain = "Tham số so khớp chính xác. Lỗi hiện ở chỗ khác (\"không có đơn\") nên khó dò. Tham số phụ dùng `Arg.Any<CancellationToken>()`."
+level = "core"
+topics = ["nsubstitute"]
+pitfall = true
+
+[[quiz]]
+q = "Code ném `DomainException`, test viết `Assert.Throws<Exception>(...)`. Kết quả?"
+options = [
+    "**Fail: Exception type was not an exact match**",
+    "Pass — `DomainException` là lớp con của `Exception`",
+    "Lỗi build",
+    "Test bị skip",
+]
+answer = "A"
+explain = "`Throws<T>` đòi đúng kiểu. Nhận lớp con: `ThrowsAny<T>`. Tốt nhất: `Throws<DomainException>` + kiểm `Message`."
+level = "basic"
+topics = ["test-structure"]
+pitfall = true
+
+[[quiz]]
+q = "Project xUnit v3 trên .NET 10 SDK, gốc solution **không có** `global.json`. Chạy `dotnet test`?"
+options = [
+    "Chạy bình thường bằng VSTest",
+    "Chạy nhưng không tìm thấy test nào",
+    "Cảnh báo rồi vẫn chạy",
+    "**Lỗi: Testing with VSTest target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK**",
+]
+answer = "D"
+explain = "Thêm `global.json`: `{ \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } }`."
+level = "core"
+topics = ["xunit-setup"]
+pitfall = true
+
+[[quiz]]
+q = "Mỗi class integration test dùng `IClassFixture<TicketHubApiFactory>` riêng (Program.cs có `Log.Logger = ...CreateBootstrapLogger()`). Chạy cả bộ?"
+options = [
+    "Chạy được, chỉ chậm hơn",
+    "**Class thứ hai fail: The logger is already frozen → The entry point exited without ever building an IHost**",
+    "Hai container cùng dùng một database",
+    "Lỗi build",
+]
+answer = "B"
+explain = "Bootstrap logger là static dùng chung tiến trình, chỉ đóng băng được một lần; `catch` trong Program.cs nuốt lỗi gốc. Dùng một factory chung (collection fixture)."
+level = "core"
+topics = ["test-isolation"]
+pitfall = true
+
+[[quiz]]
+q = "Test \"10 người tranh 1 vé\" kết thúc bằng `Assert.Equal(1, inventory.Quantity)`. Vấn đề?"
+options = [
+    "Không có vấn đề — Quantity phải bằng 1",
+    "Đọc sai DbContext",
+    "Test luôn fail",
+    "**Luôn pass: Quantity là tổng vé lúc tạo — bán quá 10 đơn vẫn xanh; phải kiểm `Reserved`**",
+]
+answer = "D"
+explain = "Coverage vẫn phủ đủ dòng nhưng không bảo vệ gì. Kiểm cột bị ảnh hưởng: `Reserved == 1`, `Available == 0`."
+level = "basic"
+topics = ["coverage"]
+pitfall = true
+
+[[quiz]]
+q = "Integration test gửi `POST /api/events` (route công khai chỉ có GET) để tạo sự kiện. Nhận gì?"
+options = [
+    "**405 Method Not Allowed**",
+    "403 Forbidden",
+    "404 Not Found",
+    "400 Bad Request",
+]
+answer = "A"
+explain = "Route có nhưng không có method POST → 405, request không tới phân quyền. Tạo sự kiện là `POST /api/organizer/events`. Unit test gọi thẳng service không bao giờ thấy lỗi route."
+level = "basic"
+topics = ["web-app-factory"]
+pitfall = true
+
+[[quiz]]
+q = "Xóa đoạn `AddAuthentication(TestAuthHandler...)` trong `ConfigureTestServices`. Client có header `X-Test-User` gọi `/api/dev/organizers/me`?"
+options = [
+    "200 — header vẫn được đọc",
+    "403 — chưa là ban tổ chức",
+    "**401 — scheme mặc định lại là JWT, header bị bỏ qua**",
+    "500 — không có scheme",
+]
+answer = "C"
+explain = "Đã thử: `HttpRequestException ... 401 (Unauthorized)`. `GET /health` vẫn 200 (không cần đăng nhập)."
+level = "core"
+topics = ["test-services"]
+
+[[quiz]]
+q = "Test Idempotency-Key gửi hai lần cùng key, mỗi lần body tạo mới bằng `NewEvent()` (`StartsAt = DateTime.UtcNow.AddDays(30)`). Lần hai nhận gì?"
+options = [
+    "201 với cùng id",
+    "409 — đang xử lý",
+    "201 với id mới",
+    "**422 — cùng key nhưng body khác (StartsAt lệch vài micro giây)**",
+]
+answer = "D"
+explain = "Filter so fingerprint body. Gửi lại phải gửi đúng body cũ → tạo body một lần rồi dùng lại."
+level = "basic"
+topics = ["test-isolation"]

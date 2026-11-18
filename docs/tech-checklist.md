@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 54 | 110 |
-| 🔴 Bắt buộc | 32 | 71 |
+| Tất cả | 55 | 110 |
+| 🔴 Bắt buộc | 33 | 71 |
 | ⭐ Trọng tâm | 8 | 37 |
 
-**Đang học:** #53 — PROJECT: viết test cho toàn bộ endpoint chính, nâng độ bao phủ (tiếp theo theo thứ tự)
+**Đang học:** #54 — ⭐ Microservices: khái niệm, ưu nhược điểm, khi nào KHÔNG nên dùng; so sánh với modular monolith (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -196,7 +196,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Test chạy được mà không cần database
 - [x] **#52** WebApplicationFactory: integration test cho endpoint · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/22_Testing](../src/22_Testing/)
   - Kết quả: Có 3 integration test cho endpoint chính
-- [ ] **#53** PROJECT: viết test cho toàn bộ endpoint chính, nâng độ bao phủ · 🔴 Bắt buộc · 150′
+- [x] **#53** PROJECT: viết test cho toàn bộ endpoint chính, nâng độ bao phủ · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/22_Testing](../src/22_Testing/)
   - Kết quả: Độ bao phủ test tối thiểu 50 phần trăm cho tầng Service
 
 ## Microservices — Nền tảng

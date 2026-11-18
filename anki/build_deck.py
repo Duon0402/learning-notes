@@ -54,6 +54,7 @@ SECTIONS = {
     "19-object-mapping": "19. Object Mapping",
     "20-validation": "20. Validation",
     "21-task-scheduling": "21. Task Scheduling",
+    "22-testing": "22. Testing",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -79,6 +80,7 @@ TARGETS = {
     "19-object-mapping": (16, 24),
     "20-validation": (16, 24),
     "21-task-scheduling": (18, 26),
+    "22-testing": (22, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -168,6 +170,10 @@ EXPECTED_TOPICS = {
         "hosted-service-basics", "lifecycle-net10", "scope-per-tick", "periodic-job-design", "multi-instance",
         "hangfire-architecture", "hangfire-job-types", "hangfire-serialization", "hangfire-reliability",
         "hangfire-dashboard", "choose-scheduler",
+    ],
+    "22-testing": [
+        "test-types", "xunit-setup", "test-structure", "test-doubles", "nsubstitute", "state-vs-interaction",
+        "fake-logger", "web-app-factory", "testcontainers", "test-services", "test-isolation", "coverage",
     ],
 }
 
