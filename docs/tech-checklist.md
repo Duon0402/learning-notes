@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 57 | 110 |
-| 🔴 Bắt buộc | 35 | 71 |
-| ⭐ Trọng tâm | 10 | 37 |
+| Tất cả | 58 | 110 |
+| 🔴 Bắt buộc | 36 | 71 |
+| ⭐ Trọng tâm | 11 | 37 |
 
-**Đang học:** #56 — ⭐ Giao tiếp đồng bộ vs bất đồng bộ. Message Broker (RabbitMQ, Kafka) và API Gateway (Ocelot, YARP) mức khái niệm (tiếp theo theo thứ tự)
+**Đang học:** #57 — ⭐ Viết Dockerfile multi-stage cho ASP.NET Core (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -205,7 +205,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Note nêu rõ đánh đổi, tránh trả lời sáo rỗng khi phỏng vấn
 - [x] **#55** ⭐ Thiết kế tách service cho project: bounded context (DDD cơ bản), database per service, ranh giới dữ liệu · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/23_Microservices](../src/23_Microservices/)
   - Kết quả: Sơ đồ các service của project: mỗi service sở hữu dữ liệu nào và vì sao
-- [ ] **#56** ⭐ Giao tiếp đồng bộ vs bất đồng bộ. Message Broker (RabbitMQ, Kafka) và API Gateway (Ocelot, YARP) mức khái niệm · 🔴 Bắt buộc · 60′
+- [x] **#56** ⭐ Giao tiếp đồng bộ vs bất đồng bộ. Message Broker (RabbitMQ, Kafka) và API Gateway (Ocelot, YARP) mức khái niệm · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/23_Microservices](../src/23_Microservices/)
   - Kết quả: Note mô tả luồng pub-sub và vai trò của gateway
 
 ## Microservices — Containerization

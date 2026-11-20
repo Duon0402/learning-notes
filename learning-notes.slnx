@@ -50,4 +50,8 @@
   <Folder Name="/src/19_ObjectMapping/">
     <Project Path="src/19_ObjectMapping/MappingLab/MappingLab.csproj" />
   </Folder>
+  <Folder Name="/src/23_Microservices/">
+    <Project Path="src/23_Microservices/MessagingLab/MessagingLab.csproj" />
+    <Project Path="src/23_Microservices/NetworkCostLab/NetworkCostLab.csproj" />
+  </Folder>
 </Solution>
