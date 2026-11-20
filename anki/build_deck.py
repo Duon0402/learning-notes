@@ -55,6 +55,7 @@ SECTIONS = {
     "20-validation": "20. Validation",
     "21-task-scheduling": "21. Task Scheduling",
     "22-testing": "22. Testing",
+    "23-microservices": "23. Microservices",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -81,6 +82,7 @@ TARGETS = {
     "20-validation": (16, 24),
     "21-task-scheduling": (18, 26),
     "22-testing": (22, 30),
+    "23-microservices": (22, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -174,6 +176,11 @@ EXPECTED_TOPICS = {
     "22-testing": [
         "test-types", "xunit-setup", "test-structure", "test-doubles", "nsubstitute", "state-vs-interaction",
         "fake-logger", "web-app-factory", "testcontainers", "test-services", "test-isolation", "coverage",
+    ],
+    "23-microservices": [
+        "what-is-microservices", "monolith-comparison", "benefits-costs", "when-not", "bounded-context",
+        "service-boundaries", "database-per-service", "architecture-test", "sync-vs-async", "broker-patterns",
+        "rabbitmq-vs-kafka", "delivery-guarantees", "api-gateway",
     ],
 }
 

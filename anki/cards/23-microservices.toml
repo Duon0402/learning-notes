@@ -1,0 +1,375 @@
+# 23. Microservices — Nền tảng (buổi #54–56)
+# Phiên bản tham chiếu: .NET 10; TicketHub modular monolith; RabbitMQ / Kafka / YARP ở mức khái niệm
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Microservices là gì"
+explain = """
+| Đặc điểm | Nghĩa là | Không phải |
+|---|---|---|
+| Theo **năng lực nghiệp vụ** | Events, Booking, Payment | Tách theo tầng kỹ thuật |
+| **Deploy độc lập** | Sửa Payment chỉ deploy Payment | Nhiều project nhưng luôn deploy cùng lúc |
+| **Sở hữu dữ liệu riêng** | Service khác hỏi qua API / event | Dùng chung một database |
+| Giao tiếp **qua mạng** | HTTP / gRPC, message broker | Gọi method trong process |
+| Một **team** sở hữu | Từ code tới vận hành | Một team ôm 15 service |
+
+Cốt lõi là **độc lập** (deploy, dữ liệu, team); "nhỏ" chỉ là hệ quả.
+"""
+level = "core"
+topics = ["what-is-microservices"]
+
+[[theory]]
+term = "Monolith, modular monolith, microservices"
+explain = """
+| | Monolith | Modular monolith | Microservices |
+|---|---|---|---|
+| Deploy | Một | **Một** | Nhiều |
+| Ranh giới | Lỏng | **Chặt** — qua contract / event | Chặt — qua mạng |
+| Database | Một, bảng dùng chung | Một DB, **mỗi module một schema** | Mỗi service một DB |
+| Gọi nhau | Method | Method qua `*.Contracts` | HTTP / gRPC / message |
+| Transaction chung | Có | Có | **Không** |
+
+TicketHub = modular monolith: schema `events` / `booking` / `payment`, `IEventsModule`, `IPaymentModule`, event trong process → tách sau này chủ yếu là **đổi cách vận chuyển**.
+"""
+level = "core"
+topics = ["monolith-comparison"]
+
+[[theory]]
+term = "Lợi ích (kèm điều kiện) và cái giá của microservices"
+explain = """
+| Lợi ích | Chỉ có khi |
+|---|---|
+| Deploy độc lập | API có version, tương thích ngược |
+| Scale riêng phần nóng | Phần nóng không phải hỏi service khác mỗi request |
+| Cô lập lỗi | Có timeout, circuit breaker, fallback |
+| Team tự chủ | Có nhiều team |
+
+Cái giá:
+- **Mạng**: chậm hơn hàng nghìn lần, có thể lỗi (`actively refused`)
+- **Dữ liệu phân tán**: không transaction chung → eventual consistency, Outbox, saga; không `JOIN`
+- **Vận hành**: N pipeline, log tập trung, tracing, contract test
+- **Tổ chức**: Conway's law — ranh giới service phải khớp ranh giới team
+"""
+level = "core"
+topics = ["benefits-costs"]
+
+[[theory]]
+term = "Bounded context, ubiquitous language, context map"
+explain = """
+- **Ubiquitous language**: team + chuyên gia nghiệp vụ dùng chung bộ từ, code đặt tên theo đúng từ đó — chỉ "chung" **trong** một context
+- **Bounded context**: vùng mà một từ có **một nghĩa, một model**; sang context khác → model khác, nối bằng **id**
+- "Hạng vé": Events = `TicketType` (tên, giá, số phát hành); Booking = `TicketInventory` (`Reserved`, `Sold`) + snapshot giá trong `OrderItem`
+
+| Context map | TicketHub |
+|---|---|
+| Upstream / downstream | Events → Booking (Events không biết Booking) |
+| Published language | `*.Contracts` |
+| Anti-corruption layer | `TicketTypeCreatedHandler` dịch sang `TicketInventory` |
+| Shared kernel (giữ rất nhỏ) | `TicketHub.SharedKernel` |
+"""
+level = "core"
+topics = ["bounded-context"]
+
+[[theory]]
+term = "Database per service và cách lấy dữ liệu của service khác"
+explain = """
+Dữ liệu **riêng tư**: service khác chỉ qua API / event. Mức cô lập: bảng riêng → **schema riêng** (TicketHub) → DB riêng → máy chủ riêng. Chéo ranh giới chỉ giữ **id**, không FK.
+
+| Cách | Được | Mất |
+|---|---|---|
+| Gọi API | Luôn mới | Phụ thuộc lúc chạy, thêm trễ |
+| Bản sao qua event | Tự chủ, nhanh | Dữ liệu trễ, event trùng / sai thứ tự |
+| Snapshot | Đúng lịch sử | Chỉ cho dữ liệu "chụp tại thời điểm" |
+| Ghép ở gateway / BFF | Client gọi một lần | Chỉ để hiển thị |
+"""
+level = "core"
+topics = ["database-per-service"]
+
+[[theory]]
+term = "Đồng bộ và bất đồng bộ; command / event / query"
+explain = """
+| | Đồng bộ | Bất đồng bộ |
+|---|---|---|
+| Cách | Gọi và **chờ** trả lời | Gửi message cho broker rồi **đi tiếp** |
+| Bên kia phải chạy? | Có | Không — message chờ trong queue |
+| Nhất quán | Ngay | Sau |
+
+- Chuỗi đồng bộ: độ sẵn sàng **nhân**, độ trễ **cộng**
+- Chọn: cần câu trả lời **ngay** → đồng bộ (giá khi giữ vé, thanh toán); báo "**đã xảy ra**" / việc chậm → bất đồng bộ
+- **Command** "hãy làm X" (một nơi, `SendEmail`) · **Event** "X đã xảy ra" (ai quan tâm nghe, `OrderConfirmed`) · **Query** "cho biết X"
+"""
+level = "core"
+topics = ["sync-vs-async"]
+
+[[theory]]
+term = "Work queue và pub-sub"
+explain = """
+| | Work queue | Pub-sub |
+|---|---|---|
+| Cấu trúc | Nhiều consumer **một** queue | Mỗi service **một queue riêng** gắn cùng exchange |
+| Mỗi message tới | **Một** consumer | **Mỗi service một bản** |
+| Dùng để | Scale một service | Nhiều bên phản ứng một event |
+
+- Thực tế kết hợp: pub-sub giữa **service**, work queue giữa **instance** của một service
+- Consumer tắt → message nằm chờ trong queue, bật lại nhận đủ; ack xong mới xóa
+- Bên phát không biết ai nghe → thêm service nghe = thêm queue + binding
+"""
+level = "core"
+topics = ["broker-patterns"]
+
+[[theory]]
+term = "RabbitMQ và Kafka"
+explain = """
+| | RabbitMQ | Kafka |
+|---|---|---|
+| Mô hình | Queue — broker đẩy, theo dõi ack | Log chỉ ghi thêm — consumer kéo theo offset |
+| Sau khi xử lý | **Xóa** | **Giữ** tới hết retention |
+| Đọc lại | Không | Có — group mới đọc từ đầu |
+| Định tuyến | Exchange `fanout` / `direct` / `topic` | Topic + partition theo key |
+| Thứ tự | Theo queue | Chỉ trong một partition |
+| Hợp với | Command / event nghiệp vụ, retry / DLQ | Luồng sự kiện lớn, phân tích, replay |
+
+TicketHub chọn RabbitMQ + MassTransit (#64).
+"""
+level = "core"
+topics = ["rabbitmq-vs-kafka"]
+
+[[theory]]
+term = "API Gateway; Ocelot và YARP"
+explain = """
+- **Làm** (việc chung): một cửa vào, định tuyến, ẩn cấu trúc bên trong; kiểm token, CORS, rate limit, TLS; aggregation / BFF; correlation id
+- **Không làm**: nghiệp vụ (giá, tồn kho, thanh toán) → thành "monolith mới ở cửa"; không thay việc service tự kiểm scope; không chạy một instance
+
+| | Ocelot | YARP |
+|---|---|---|
+| Là gì | Gateway cộng đồng | Reverse proxy của Microsoft |
+| Cấu hình | `ocelot.json` Upstream → Downstream | `ReverseProxy`: Routes / Clusters |
+| Chọn | Dự án cũ | Dự án mới — TicketHub #66 |
+"""
+level = "core"
+topics = ["api-gateway"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Khi nào KHÔNG nên dùng microservices? Distributed monolith là gì, nhận ra thế nào?"
+a = """
+- Không nên: team nhỏ; domain chưa rõ (MVP — tách sai sửa qua mạng rất đắt); chưa có CI/CD, container, log tập trung, tracing; không có nhu cầu scale / deploy riêng đo được
+- **Distributed monolith**: nhiều service nhưng **chung DB**, gọi đồng bộ dây chuyền, **phải deploy cùng lúc** → chịu cái giá mạng mà không có lợi ích độc lập
+- Kiểm tra: sửa một service có phải deploy service khác không? Service có đọc bảng của service khác không?
+"""
+level = "core"
+topics = ["when-not"]
+pitfall = true
+
+[[qa]]
+q = "Phỏng vấn hỏi \"vì sao project của bạn dùng microservices?\" — trả lời thế nào cho không sáo rỗng?"
+a = """
+- Khung: **lợi ích + điều kiện + cái giá + quyết định**
+- Thật thà: ở quy mô này không *cần* microservices — dùng để luyện vấn đề hệ phân tán
+- Giảm rủi ro: bắt đầu **modular monolith** (schema riêng, chỉ gọi qua contract, architecture test), tách dần bằng strangler fig — Notification trước
+- Kể cái giá đã gặp: HTTP chậm ~4000× gọi method; không transaction chung → eventual consistency, Outbox; cần tracing
+- Dự án thật: chỉ tách khi có lý do đo được (scale riêng, nhiều team)
+"""
+level = "core"
+topics = ["when-not"]
+
+[[qa]]
+q = "Vì sao `TicketInventory` (số vé còn) thuộc Booking chứ không thuộc Events? Rút ra nguyên tắc chọn ranh giới."
+a = """
+- Giữ vé = kiểm số còn + tăng `Reserved` + tạo đơn — phải thành công **cùng nhau trong một transaction** (`xmin` chống bán quá)
+- Tồn kho ở Events, đơn ở Booking → sửa hai service, không transaction chung → bán quá hoặc phải saga cho việc đơn giản
+- Events vẫn biết "còn / hết vé" qua event hoặc hỏi Booking — hiển thị trễ vài giây không sao
+- Nguyên tắc: dữ liệu phải **nhất quán ngay cùng nhau** → cùng service; chỉ cắt ở chỗ chấp nhận **nhất quán sau**; không chia một aggregate cho hai service
+"""
+level = "core"
+topics = ["service-boundaries"]
+
+[[qa]]
+q = "Bản sao (qua event) và snapshot khác nhau thế nào? Ví dụ trên TicketHub."
+a = """
+- **Bản sao**: dữ liệu của service khác giữ lại để đọc nhanh, **phải cập nhật theo nguồn** (Booking giữ giá / trạng thái bán, cập nhật khi nghe event) → có thể trễ
+- **Snapshot**: chụp lại **tại thời điểm** xảy ra, **cố ý không cập nhật** — `OrderItem` chép tên + giá lúc giữ vé
+- Ban tổ chức đổi giá VIP 500.000 → 700.000: đơn đã giữ vẫn 500.000 — đúng nghiệp vụ (khách giữ ở giá nào trả giá đó)
+"""
+level = "basic"
+topics = ["database-per-service"]
+
+[[qa]]
+q = "Architecture test giải quyết vấn đề gì? Hai luật TicketHub kiểm là gì, kiểm bằng cách nào?"
+a = """
+- Luật ranh giới trong tài liệu không ai kiểm → một `ProjectReference` "cho nhanh" là vỡ; architecture test biến luật thành test đỏ / xanh
+- Module chỉ dùng module khác qua `*.Contracts` (Events không biết ai): duyệt `assembly.GetReferencedAssemblies()`
+- Mỗi DbContext chỉ map schema của mình: dựng model EF với `UseNpgsql("Host=unused")`, đọc `GetSchema()` của mọi entity — không cần DB thật
+- Có sẵn thư viện: NetArchTest, ArchUnitNET
+"""
+level = "basic"
+topics = ["architecture-test"]
+
+[[qa]]
+q = "`IIntegrationEventPublisher` của TicketHub hiện chạy trong process. Vì sao nói nó \"bất đồng bộ về hình thức, đồng bộ khi chạy\"? Hệ quả?"
+a = """
+- Bên phát không biết ai nhận (đúng tinh thần pub-sub), nhưng publisher gọi các handler **lần lượt trong cùng request** và chờ xong
+- Handler `PaymentSucceeded` lỗi → request **500**, nhưng payment `Succeeded` **đã lưu** → đơn vẫn Pending: tiền trừ mà đơn chưa xác nhận
+- Process sập giữa chừng → event mất, không ai giao lại; chỉ chạy được khi mọi module cùng process
+- Hướng sửa: RabbitMQ + MassTransit (#64, giữ nguyên interface), Outbox (#68)
+"""
+level = "core"
+topics = ["sync-vs-async"]
+pitfall = true
+
+[[qa]]
+q = "At-least-once delivery là gì, vì sao consumer phải idempotent? Outbox giải quyết lỗi nào?"
+a = """
+- At-least-once: consumer chưa ack (lỗi, sập) → broker **giao lại** → message có thể đến **hai lần**
+- Exactly-once giữa các hệ thật gần như không có → thực tế là at-least-once + **consumer idempotent** (xử lý trùng không tạo dữ liệu lặp — #65)
+- Phía producer: lưu DB xong, sập trước khi publish → mất event. **Outbox**: lưu event vào bảng cùng transaction với dữ liệu, tiến trình nền gửi sau (#68)
+"""
+level = "core"
+topics = ["delivery-guarantees"]
+
+[[qa]]
+q = "Strangler fig là gì? Nếu tách TicketHub thì thứ tự nào, vì sao?"
+a = """
+- **Strangler fig**: tách dần từng phần — dựng service mới, chuyển dần traffic qua gateway, phần cũ teo dần — thay vì viết lại toàn bộ một lần
+- Thứ tự: **Notification → Payment → Events / Booking**
+- Notification chỉ nghe event, không ai gọi nó → ít rủi ro nhất (#62)
+- Events / Booking sau cùng: Booking gọi đồng bộ Events mỗi lần giữ vé — tách sớm là trả giá mạng cho luồng nóng nhất
+"""
+level = "basic"
+topics = ["monolith-comparison"]
+
+[[qa]]
+q = "Ban tổ chức hủy sự kiện đang có đơn Pending: TicketHub hiện làm gì, đúng ra nên làm gì?"
+a = """
+- Hiện: `OrganizerEventService.CancelAsync` chỉ đổi trạng thái sự kiện + báo SignalR — **không** báo Booking; đơn Pending nằm đó tới khi job nhả vé cho hết hạn
+- Đúng ra: Events phát event **`EventCancelled`**; Booking nghe → hủy đơn Pending, nhả vé; Payment nghe → hoàn tiền đơn đã Confirmed; Notification báo khách
+- Events **không** tự sửa đơn của Booking — mỗi service chỉ sửa dữ liệu của mình
+"""
+level = "basic"
+topics = ["broker-patterns"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Lab `NetworkCostLab` (Release, cùng máy): gọi HTTP + JSON qua localhost chậm hơn gọi method trong process khoảng bao nhiêu?"
+options = [
+    "**Hàng nghìn lần (~0,05 µs so với ~200–290 µs)**",
+    "Khoảng 2 lần — cùng máy nên gần như không tốn",
+    "Khoảng 50 lần",
+    "Bằng nhau vì loopback không qua card mạng",
+]
+answer = "A"
+explain = "Thời gian đi vào serialize JSON, network stack của hệ điều hành, Kestrel parse + routing, deserialize. Giữa hai máy thật còn cộng ~0,5–1 ms."
+level = "basic"
+topics = ["benefits-costs"]
+
+[[quiz]]
+q = "Thêm `<ProjectReference>` từ `Booking.Application` sang `Events.Domain` nhưng **không dùng** kiểu nào. Test kiểm `GetReferencedAssemblies()` thế nào?"
+options = [
+    "Đỏ — reference có trong `.csproj`",
+    "**Xanh — compiler bỏ reference không dùng khỏi metadata**",
+    "Lỗi build vì vòng tham chiếu",
+    "Đỏ ở test Events vì phụ thuộc hai chiều",
+]
+answer = "B"
+explain = "`GetReferencedAssemblies()` chỉ thấy phụ thuộc **thực sự dùng** trong code đã biên dịch. Muốn chặn cả reference thừa phải kiểm file `.csproj`."
+level = "basic"
+topics = ["architecture-test"]
+pitfall = true
+
+[[quiz]]
+q = "Trong `BookingDbContext` thêm `modelBuilder.Entity<Event>().ToTable(\"events\", \"events\")` để Booking đọc thẳng bảng sự kiện. Architecture test nào đỏ?"
+options = [
+    "Chỉ `Events_does_not_depend_on_any_other_module`",
+    "Không test nào — EF map thêm bảng là hợp lệ",
+    "**Test ranh giới Booking (`Booking.Infrastructure -> Events.Domain`) và test schema (`Expected \"booking\"`, `Actual \"booking,events\"`)**",
+    "Chỉ test schema",
+]
+answer = "C"
+explain = "Phụ thuộc mới đi chiều Booking → Events nên test của Events vẫn xanh. Test schema bắt kiểu \"lách qua database\": không gọi module nhưng vẫn đọc bảng của nó."
+level = "basic"
+topics = ["architecture-test"]
+pitfall = true
+
+[[quiz]]
+q = "2 worker cùng nghe **một** queue `send-email`, publish 4 email. Kết quả?"
+options = [
+    "Mỗi worker gửi cả 4 email",
+    "Worker đăng ký trước gửi hết, worker sau không nhận gì",
+    "Email bị nhân đôi ngẫu nhiên",
+    "**Mỗi email gửi đúng một lần, chia vòng tròn (A: 1, 3; B: 2, 4)**",
+]
+answer = "D"
+explain = "Work queue (competing consumers): mỗi message chỉ một consumer xử lý → thêm worker là chia nhỏ việc, không nhân bản. Muốn mỗi bên một bản → pub-sub, mỗi service một queue."
+level = "core"
+topics = ["broker-patterns"]
+
+[[quiz]]
+q = "RabbitMQ: publish vào exchange **chưa có binding nào**. Message đi đâu?"
+options = [
+    "**Bị bỏ — không queue nào nhận**",
+    "Nằm chờ trong exchange tới khi có queue bind",
+    "Vào queue mặc định của consumer đầu tiên",
+    "Broker trả lỗi và producer tự thử lại",
+]
+answer = "A"
+explain = "Exchange chỉ chép message vào queue đang bind **lúc publish** (trừ khi bật `mandatory` / alternate exchange). Vì vậy consumer phải khai báo queue + binding trước khi producer gửi; queue bind sau không nhận message cũ."
+level = "core"
+topics = ["rabbitmq-vs-kafka"]
+pitfall = true
+
+[[quiz]]
+q = "Kafka: topic có 4 message, group `notification` đã đọc hết. Một group **mới** `analytics` đọc (offset bắt đầu từ đầu) — được gì?"
+options = [
+    "Không có gì — message đã bị group trước xóa",
+    "**Cả 4 message**",
+    "Chỉ message mới ghi sau khi group tạo",
+    "Chỉ message group trước chưa ack",
+]
+answer = "B"
+explain = "Kafka đọc không xóa; mỗi group tự lưu offset → group mới đọc lại từ đầu (replay) trong thời gian retention. RabbitMQ thì ack xong là xóa."
+level = "basic"
+topics = ["rabbitmq-vs-kafka"]
+
+[[quiz]]
+q = "Luồng mua vé gọi đồng bộ qua 3 service, mỗi service sẵn sàng 99,9%. Cả luồng sẵn sàng khoảng bao nhiêu?"
+options = [
+    "99,9% — bằng service yếu nhất",
+    "99,97%",
+    "**≈ 99,7% (0,999³) — chết thêm ~86 phút / tháng**",
+    "97%",
+]
+answer = "C"
+explain = "Chuỗi đồng bộ cần mọi service cùng chạy → xác suất nhân lại; độ trễ thì cộng dồn. Chỉ gọi đồng bộ khi thật sự cần câu trả lời ngay."
+level = "core"
+topics = ["sync-vs-async"]
+
+[[quiz]]
+q = "Việc nào **không** nên đặt ở API Gateway?"
+options = [
+    "Định tuyến `/api/orders/**` sang Booking",
+    "Kiểm JWT và rate limit endpoint giữ vé",
+    "Gắn correlation id cho request",
+    "**Kiểm tồn kho và tính giá trước khi chuyển request**",
+]
+answer = "D"
+explain = "Gateway chỉ làm việc chung, không nghiệp vụ — nếu không nó thành \"monolith mới ở cửa\", mọi đội phải sửa và deploy chung. Luật nghiệp vụ ở service."
+level = "core"
+topics = ["api-gateway"]
+pitfall = true
+
+[[quiz]]
+q = "Consumer Kafka **lưu offset trước** rồi mới xử lý message, và sập giữa lúc xử lý. Bật lại thì message đó?"
+options = [
+    "Được đọc lại — at-least-once",
+    "**Bị bỏ qua — at-most-once**",
+    "Được đọc lại đúng một lần — exactly-once",
+    "Kafka tự phát hiện và giao lại",
+]
+answer = "B"
+explain = "Offset đã ghi nhận \"đã đọc\" nên lần sau đọc từ sau nó. Xử lý xong mới lưu offset → sập thì đọc lại (at-least-once) → cần consumer idempotent."
+level = "basic"
+topics = ["delivery-guarantees"]
+pitfall = true
