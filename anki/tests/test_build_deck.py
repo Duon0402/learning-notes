@@ -89,6 +89,18 @@ class MarkdownTests(unittest.TestCase):
     def test_code_span_protects_markup(self):
         self.assertEqual(build_deck.md_to_html("`a || **b**`"), "<code>a || **b**</code>")
 
+    def test_table_with_header(self):
+        html = build_deck.md_to_html("Bảng:\n\n| A | **B** |\n|---|---|\n| `x \\| y` | 2 |")
+        self.assertEqual(
+            html,
+            "<p>Bảng:</p><table><thead><tr><th>A</th><th><b>B</b></th></tr></thead>"
+            "<tbody><tr><td><code>x \\| y</code></td><td>2</td></tr></tbody></table>",
+        )
+
+    def test_table_keeps_pipe_inside_code(self):
+        html = build_deck.md_to_html("| `a || b` | c |")
+        self.assertEqual(html, "<table><tbody><tr><td><code>a || b</code></td><td>c</td></tr></tbody></table>")
+
 
 class LoadCardsTests(BuildDeckTestCase):
     def test_theory_qa_quiz_loaded(self):

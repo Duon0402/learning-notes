@@ -61,6 +61,9 @@ code { font-family: "Cascadia Code", Consolas, "SF Mono", Menlo, "Courier New", 
        color: var(--code-text); background: var(--code-bg); padding: 1px 6px; border-radius: 5px; }
 pre { font-family: "Cascadia Code", Consolas, "SF Mono", Menlo, "Courier New", monospace; font-size: .85em;
       white-space: pre; overflow-x: auto; background: var(--code-bg); padding: 10px 12px; border-radius: 8px; }
+table { border-collapse: collapse; margin: 8px 0; font-size: .92em; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--border); padding: 5px 9px; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
 .options { list-style: none; padding: 0; margin: 16px 0 0; }
 .options li { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 8px 0; padding: 8px 14px;
               border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }

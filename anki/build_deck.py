@@ -237,6 +237,38 @@ def inline(text: str) -> str:
     return "".join(out)
 
 
+TABLE_SEPARATOR = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
+
+
+def table_cells(row: str) -> list[str]:
+    # Tách theo | nhưng bỏ qua | nằm trong `code`
+    cells, current, in_code = [], [], False
+    for ch in row.strip().strip("|"):
+        if ch == "`":
+            in_code = not in_code
+        if ch == "|" and not in_code:
+            cells.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    cells.append("".join(current).strip())
+    return cells
+
+
+def table_html(rows: list[str]) -> str:
+    header = None
+    if len(rows) >= 2 and TABLE_SEPARATOR.match(rows[1]):
+        header, rows = rows[0], rows[2:]
+    out = ['<table>']
+    if header is not None:
+        out.append("<thead><tr>" + "".join(f"<th>{inline(c)}</th>" for c in table_cells(header)) + "</tr></thead>")
+    out.append("<tbody>")
+    for row in rows:
+        out.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in table_cells(row)) + "</tr>")
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
 def md_to_html(text: str) -> str:
     blocks = []  # (loại, danh sách dòng)
     fence = None
@@ -255,6 +287,12 @@ def md_to_html(text: str) -> str:
         stripped = line.strip()
         if not stripped:
             blocks.append(("gap", []))
+            continue
+        if stripped.startswith("|"):
+            if blocks and blocks[-1][0] == "table":
+                blocks[-1][1].append(stripped)
+            else:
+                blocks.append(("table", [stripped]))
             continue
         for kind, pattern in (("ul", BULLET), ("ol", NUMBERED)):
             match = pattern.match(stripped)
@@ -280,6 +318,8 @@ def md_to_html(text: str) -> str:
             out.append("<p>" + "<br>".join(inline(line) for line in lines) + "</p>")
         elif kind == "pre":
             out.append("<pre>" + html.escape("\n".join(lines), quote=False) + "</pre>")
+        elif kind == "table":
+            out.append(table_html(lines))
         else:
             out.append(f"<{kind}>" + "".join(f"<li>{inline(line)}</li>" for line in lines) + f"</{kind}>")
     return "".join(out)

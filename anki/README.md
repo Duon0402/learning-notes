@@ -73,6 +73,7 @@ Nội dung là **Markdown rút gọn**, không viết HTML. Ký tự `<` viết 
 - Chữ đậm: `**đậm**`
 - Gạch đầu dòng: dòng bắt đầu bằng `- `; danh sách đánh số: `1. `
 - Đoạn mới: cách bằng một dòng trống
+- Bảng: các dòng bắt đầu bằng `|`; dòng thứ hai `|---|---|` thì dòng đầu là tiêu đề
 
 Quy tắc:
 - Thuật ngữ chuyên ngành giữ tiếng Anh (Class, Interface, Index, Transaction...). Chỉ diễn giải bằng tiếng Việt.
