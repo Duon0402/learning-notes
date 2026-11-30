@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 59 | 110 |
-| 🔴 Bắt buộc | 37 | 71 |
-| ⭐ Trọng tâm | 12 | 37 |
+| Tất cả | 60 | 110 |
+| 🔴 Bắt buộc | 38 | 71 |
+| ⭐ Trọng tâm | 13 | 37 |
 
-**Đang học:** #58 — ⭐ docker-compose: API cùng database và Redis (tiếp theo theo thứ tự)
+**Đang học:** #59 — ⭐ PROJECT: chạy toàn hệ thống bằng docker-compose, xử lý biến môi trường và secrets (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -212,7 +212,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#57** ⭐ Viết Dockerfile multi-stage cho ASP.NET Core · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/24_Containerization](../src/24_Containerization/)
   - Kết quả: Image build được, kích thước dưới 250MB
-- [ ] **#58** ⭐ docker-compose: API cùng database và Redis · 🔴 Bắt buộc · 90′
+- [x] **#58** ⭐ docker-compose: API cùng database và Redis · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/24_Containerization](../src/24_Containerization/)
   - Kết quả: Lệnh docker-compose up dựng đủ 3 service
 - [ ] **#59** ⭐ PROJECT: chạy toàn hệ thống bằng docker-compose, xử lý biến môi trường và secrets · 🔴 Bắt buộc · 150′
   - Kết quả: Toàn bộ project chạy được chỉ bằng 1 lệnh
