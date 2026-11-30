@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 58 | 110 |
-| 🔴 Bắt buộc | 36 | 71 |
-| ⭐ Trọng tâm | 11 | 37 |
+| Tất cả | 59 | 110 |
+| 🔴 Bắt buộc | 37 | 71 |
+| ⭐ Trọng tâm | 12 | 37 |
 
-**Đang học:** #57 — ⭐ Viết Dockerfile multi-stage cho ASP.NET Core (tiếp theo theo thứ tự)
+**Đang học:** #58 — ⭐ docker-compose: API cùng database và Redis (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -210,7 +210,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Containerization
 
-- [ ] **#57** ⭐ Viết Dockerfile multi-stage cho ASP.NET Core · 🔴 Bắt buộc · 60′
+- [x] **#57** ⭐ Viết Dockerfile multi-stage cho ASP.NET Core · 🔴 Bắt buộc · 60′ ✅ **xong** → [src/24_Containerization](../src/24_Containerization/)
   - Kết quả: Image build được, kích thước dưới 250MB
 - [ ] **#58** ⭐ docker-compose: API cùng database và Redis · 🔴 Bắt buộc · 90′
   - Kết quả: Lệnh docker-compose up dựng đủ 3 service
