@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 60 | 110 |
-| 🔴 Bắt buộc | 38 | 71 |
-| ⭐ Trọng tâm | 13 | 37 |
+| Tất cả | 61 | 110 |
+| 🔴 Bắt buộc | 39 | 71 |
+| ⭐ Trọng tâm | 14 | 37 |
 
-**Đang học:** #59 — ⭐ PROJECT: chạy toàn hệ thống bằng docker-compose, xử lý biến môi trường và secrets (tiếp theo theo thứ tự)
+**Đang học:** #60 — ⭐ Ôn OAuth2 / OpenID Connect trên project Identity: Authorization Code + PKCE, Client Credentials, cấu trúc JWT, access / refresh token (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -214,7 +214,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Image build được, kích thước dưới 250MB
 - [x] **#58** ⭐ docker-compose: API cùng database và Redis · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/24_Containerization](../src/24_Containerization/)
   - Kết quả: Lệnh docker-compose up dựng đủ 3 service
-- [ ] **#59** ⭐ PROJECT: chạy toàn hệ thống bằng docker-compose, xử lý biến môi trường và secrets · 🔴 Bắt buộc · 150′
+- [x] **#59** ⭐ PROJECT: chạy toàn hệ thống bằng docker-compose, xử lý biến môi trường và secrets · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/24_Containerization](../src/24_Containerization/)
   - Kết quả: Toàn bộ project chạy được chỉ bằng 1 lệnh
 
 ## Microservices — Auth (ôn project Identity)
