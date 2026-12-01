@@ -1,0 +1,371 @@
+# 24. Containerization — Docker cho ASP.NET Core (buổi #57–59)
+# Phiên bản tham chiếu: .NET 10, Docker Desktop 29.7, Docker Compose v5.3.1; TicketHub: Dockerfile + compose.yaml
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Dockerfile và layer cache"
+explain = """
+Dockerfile = công thức tạo image; mỗi lệnh thay đổi file tạo một **layer**.
+
+| Lệnh | Chạy lúc |
+|---|---|
+| `FROM`, `WORKDIR`, `COPY`, `RUN`, `ENV`, `USER` | **Build** — kết quả lưu trong image |
+| `ENTRYPOINT ["dotnet", "App.dll"]` | **Start container** |
+
+Build lại: lệnh giống lần trước + input không đổi → `CACHED`; gặp lệnh **đầu tiên** thay đổi → nó và mọi lệnh sau chạy lại. → **Ít đổi lên trên, hay đổi xuống dưới**: chép `.csproj` → `restore` → chép code → `publish --no-restore`.
+"""
+level = "core"
+topics = ["layer-cache"]
+
+[[theory]]
+term = "Multi-stage build"
+explain = """
+Một Dockerfile nhiều `FROM`; stage sau chỉ nhặt kết quả của stage trước bằng `COPY --from=build /app .`. Image cuối = **stage cuối** (hoặc stage chọn bằng `--target` / `target:`).
+
+- Stage `build`: `sdk:10.0` → restore, publish
+- Stage `final`: `aspnet:10.0-alpine` → chỉ thư mục publish
+
+Lợi ích: nhỏ (TicketHub 2,12GB một stage → 205MB), không có SDK / source trong image (ít bề mặt tấn công), build như nhau trên mọi máy.
+"""
+level = "core"
+topics = ["multi-stage"]
+
+[[theory]]
+term = "Image .NET: loại và biến thể"
+explain = """
+| Image | Dùng cho |
+|---|---|
+| `sdk` | Stage build |
+| `aspnet` | Chạy web app |
+| `runtime` | Console / worker |
+| `runtime-deps` | App self-contained |
+
+| Tag `aspnet:` | Kích thước | Thiếu |
+|---|---|---|
+| `10.0` (Ubuntu) | 342MB | — |
+| `10.0-alpine` | 178MB | tzdata, ICU; libc là musl |
+| `10.0-noble-chiseled` | 182MB | tzdata, ICU, **shell** |
+
+Image nhỏ đổi lấy thứ app có thể cần — đổi nền thì phải **chạy thử**, không chỉ build.
+"""
+level = "core"
+topics = ["dotnet-images"]
+
+[[theory]]
+term = "App trong container khác `dotnet run` ở đâu"
+explain = """
+| | `dotnet run` | Container `aspnet` |
+|---|---|---|
+| Môi trường | Development | **Production** |
+| Cấu hình | `appsettings.json` + `.Development.json` | `appsettings.json` + **biến môi trường** (`__` = `:`) |
+| Cổng | 5200 | **8080** |
+| User | Bạn | `app` (uid 1654, `$APP_UID`) |
+| `localhost` | Máy bạn | **Chính container** → máy host: `host.docker.internal` |
+"""
+level = "core"
+topics = ["container-vs-local"]
+
+[[theory]]
+term = "Docker Compose: project, network, tên service"
+explain = """
+`compose.yaml` mô tả cả hệ thống; `docker compose up` tạo cho khớp, chỉ tạo lại container có cấu hình **thay đổi**.
+
+- **Project name** = tên thư mục viết thường → `tickethub-db-1`, network `tickethub_default`, volume `tickethub_pgdata`
+- Mọi service vào network của project; **tên service** (`db`, `redis`) là hostname
+- `ports: "5432:5432"` chỉ để **máy host** vào được; service trong compose gọi nhau không cần
+"""
+level = "core"
+topics = ["compose-network"]
+
+[[theory]]
+term = "depends_on, healthcheck, restart"
+explain = """
+| | Giải quyết |
+|---|---|
+| `depends_on` | Thứ tự **start** — không chờ "sẵn sàng" |
+| `healthcheck` | Lệnh chạy định kỳ trong container, exit 0 = khỏe |
+| `condition: service_healthy` | Chờ dependency khỏe |
+| `condition: service_completed_successfully` | Chờ job chạy xong, exit 0 |
+| `restart: on-failure` | Bật lại khi process **thoát với exit ≠ 0** |
+
+`Up` ≠ app chạy được. Docker không tự bật lại container `unhealthy`.
+"""
+level = "core"
+topics = ["startup-health-restart"]
+
+[[theory]]
+term = "EF Core migration bundle"
+explain = """
+`dotnet ef migrations bundle` → file chạy được chứa sẵn migration + code app của **một** DbContext; chạy là áp dụng migration còn thiếu, chạy lại an toàn.
+
+Trong compose: service `migrate` (image runtime chứa bundle) chạy **một lần**, xong thì thoát `0`; API chờ bằng `condition: service_completed_successfully`.
+
+- Bundle chạy `Program.cs` để dựng `DbContext` → cần đủ cấu hình như API
+- Chạy trên Alpine → build với `-r linux-musl-x64`
+"""
+level = "core"
+topics = ["migration-bundle"]
+
+[[theory]]
+term = "Docker secrets và AddKeyPerFile"
+explain = """
+Secret = file ngoài repo, compose gắn vào `/run/secrets/<tên>` trong container; `docker inspect` / `compose config` chỉ thấy đường dẫn.
+
+```yaml
+secrets:
+  - source: tickethub_connection
+    target: ConnectionStrings__TicketHub
+```
+
+`builder.Configuration.AddKeyPerFile("/run/secrets", optional: true)`: **tên file = key** (`__` = `:`), **nội dung = value**; thêm sau biến môi trường nên thắng. Postgres đọc mật khẩu qua `POSTGRES_PASSWORD_FILE`.
+"""
+level = "core"
+topics = ["secrets"]
+
+[[theory]]
+term = "Issuer và metadata khi API chạy trong container"
+explain = """
+JwtBearer tải metadata (`/.well-known/openid-configuration` → `issuer`, `jwks_uri`) rồi kiểm chữ ký + `iss`.
+
+| Cấu hình | Giá trị | Vai trò |
+|---|---|---|
+| `Authority` | `https://localhost:7026/` | Phải khớp `iss` trong token |
+| `MetadataAddress` | `https://host.docker.internal:7026/.well-known/openid-configuration` | Địa chỉ container gọi được |
+
+Tách **giá trị để so** khỏi **địa chỉ để gọi**. Chứng chỉ dev không hợp lệ từ container → cờ bỏ qua kiểm chứng chỉ, **chỉ máy dev**.
+"""
+level = "core"
+topics = ["identity-in-container"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Vì sao Dockerfile .NET chép các file `.csproj` và chạy `restore` **trước** khi chép code, thay vì `COPY . .` rồi build?"
+a = """
+- `restore` chậm (tải package) và chỉ phụ thuộc `.csproj`; code `.cs` đổi liên tục
+- Docker dùng lại cache tới lệnh đầu tiên thay đổi → sửa `.cs` chỉ chạy lại từ `COPY src/` (TicketHub: 16 giây thay vì 40)
+- `COPY . .` trước → sửa một dòng code cũng tải lại toàn bộ package
+- Cái giá: thêm project phải thêm dòng `COPY .csproj` (quên → `NETSDK1004 ... project.assets.json not found`)
+"""
+level = "core"
+topics = ["layer-cache"]
+
+[[qa]]
+q = "Image build xanh, `dotnet run` vẫn ổn, nhưng container TicketHub sập hoặc chạy sai. Kể các khác biệt môi trường gặp ở buổi #57 và cách xử lý."
+a = """
+- **Production** → không đọc `appsettings.Development.json` → thiếu connection string: truyền `-e ConnectionStrings__TicketHub=...`
+- Image Alpine **thiếu tzdata** → `FindSystemTimeZoneById` ném lỗi: `RUN apk add --no-cache tzdata`
+- User **không phải root** → không tạo được `logs/` (lỗi im lặng): `mkdir` + `chown $APP_UID` trước `USER`
+- **`localhost`** là container → dùng `host.docker.internal` / tên service
+- Cổng **8080** → `-p 5280:8080`
+"""
+level = "core"
+topics = ["container-vs-local"]
+pitfall = true
+
+[[qa]]
+q = "Chọn `aspnet:10.0`, `10.0-alpine` hay `10.0-noble-chiseled` cho TicketHub? Đánh đổi là gì?"
+a = """
+- `10.0`: đủ mọi thứ, ít bất ngờ — 367MB, quá 250MB
+- `10.0-alpine` (chọn): 205MB, **có shell** để `docker exec` gỡ lỗi; mất tzdata (cài thêm), ICU (invariant), libc là musl (thư viện native cho glibc có thể không chạy)
+- `noble-chiseled`: 211MB, ít lỗ hổng nhất, **không shell** → khó gỡ lỗi; múi giờ phải chép `/usr/share/zoneinfo` từ stage build
+"""
+level = "basic"
+topics = ["dotnet-images"]
+
+[[qa]]
+q = "Container `api` trong compose gọi Postgres bằng địa chỉ nào? `dotnet run` trên máy gọi bằng gì? `ports: \"5432:5432\"` dùng cho ai?"
+a = """
+- `api`: tên service **`db:5432`** — cổng trong container, cùng network compose, không cần `ports`
+- `dotnet run`: **`localhost:5432`** — cổng máy host, có nhờ `ports: "5432:5432"`
+- `ports` chỉ cho máy host (dotnet run, DBeaver); không ai cần thì bỏ → DB không lộ ra ngoài
+"""
+level = "core"
+topics = ["compose-network"]
+
+[[qa]]
+q = "Vì sao TicketHub phải sửa `Program.cs` thì `restart: on-failure` mới có tác dụng? Sửa thế nào?"
+a = """
+- `catch` quanh `app.Run()` ghi `Log.Fatal` rồi để chương trình kết thúc êm → exit **0**
+- `on-failure` chỉ bật lại khi exit ≠ 0 → Docker coi là tắt bình thường (`Exited (0)`, `restarts=0`)
+- Sửa: `Environment.ExitCode = 1;` trong `catch` → `restarts` tăng
+- Không `return 1;`: top-level statements có một `return` giá trị thì mọi nhánh phải trả → `CS0161`
+"""
+level = "core"
+topics = ["startup-health-restart"]
+pitfall = true
+
+[[qa]]
+q = "Dùng lại dữ liệu Postgres đang có trong `compose.yaml` thế nào cho khỏi mất? `down` và `down -v` khác gì với volume đó?"
+a = """
+- `volumes: pgdata: { name: tickethub-pgdata, external: true }` — dùng volume có sẵn, không tạo `tickethub_pgdata` rỗng
+- `down`: xóa container + network, giữ mọi volume
+- `down -v`: xóa thêm volume compose **tạo**; volume `external` compose không sở hữu → vẫn giữ
+- Đừng chạy container Postgres cũ cùng lúc trên volume đó — Postgres thứ hai vẫn khởi động được
+"""
+level = "core"
+topics = ["compose-volumes"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao chạy migration bằng service `migrate` riêng (bundle) thay vì `Database.Migrate()` trong `Program.cs`?"
+a = """
+- Nhiều instance API cùng migrate một lúc; `migrate` chạy **một lần** trước tất cả
+- API không cần giữ quyền sửa schema suốt lúc chạy
+- Migration hỏng → `migrate` `Exited (1)`, API không start trên schema dở dang
+- Image runtime, không cần SDK / `dotnet-ef` / source
+- API chờ bằng `condition: service_completed_successfully` (không phải `service_healthy` — `migrate` thoát, không bao giờ healthy)
+"""
+level = "core"
+topics = ["migration-bundle"]
+
+[[qa]]
+q = "Mật khẩu DB để ở `environment`, `.env` hay Docker secret? Mỗi cách lộ ở đâu?"
+a = """
+| Cách | Lộ ở đâu |
+|---|---|
+| `environment:` trong compose | Git, `docker inspect`, `docker compose config` |
+| `.env` + `${...}` | Không lên git, nhưng vẫn là biến môi trường → `inspect`, process con, log |
+| Docker secret | Chỉ file `/run/secrets/...` trong container |
+
+Chọn secret; `secrets/` vào `.gitignore` **trước** khi tạo file, commit `*.example`.
+"""
+level = "core"
+topics = ["secrets"]
+pitfall = true
+
+[[qa]]
+q = "API trong container trả 401 với token đúng, log `IDX10204: Unable to validate issuer`. Nguyên nhân và cách sửa?"
+a = """
+- Thường **không tải được metadata**, không phải sai issuer: JwtBearer không có issuer để so → báo "null"
+- Chỉ `Authority` → metadata ở `localhost:7026` = chính container
+- Thêm `MetadataAddress` (`host.docker.internal`) → `certificate verify failed`: chứng chỉ dev cấp cho `localhost`, container không tin
+- Sửa: `MetadataAddress` + cờ chấp nhận chứng chỉ (chỉ máy dev); giữ `Authority` = `https://localhost:7026/` để khớp `iss`
+- Kiểm tra: `wget -qO- https://host.docker.internal:7026/.well-known/openid-configuration` từ trong container
+"""
+level = "basic"
+topics = ["identity-in-container"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "`.dockerignore` có dòng `logs/`. Thư mục `src/TicketHub.Api/logs` có bị loại khỏi build context không?"
+options = [
+    "**Không — mẫu tính từ gốc context, phải viết `**/logs/`**",
+    "Có — giống `.gitignore`, khớp mọi cấp",
+    "Có, nhưng chỉ khi build bằng BuildKit",
+    "Không, `.dockerignore` không loại được thư mục",
+]
+answer = "A"
+explain = "Khác `.gitignore` (mẫu không có `/` khớp mọi cấp), `.dockerignore` so mẫu từ gốc context. Đã thử: `logs/`, `*.user` lọt vào image."
+level = "core"
+topics = ["dockerignore"]
+pitfall = true
+
+[[quiz]]
+q = "Build TicketHub **không có** `.dockerignore` trên máy Windows đã từng `dotnet build`. Lỗi gì?"
+options = [
+    "Không lỗi, chỉ chậm hơn",
+    "**`MSB4018 ... Unable to find fallback package folder 'C:\\Program Files (x86)\\...'`**",
+    "`NETSDK1004: Assets file not found`",
+    "`COPY failed: file not found in build context`",
+]
+answer = "B"
+explain = "`COPY src/` chép cả `obj/` của Windows đè lên `obj/` vừa restore trên Linux; `project.assets.json` chứa đường dẫn `C:\\...` → `publish --no-restore` gãy. Context 52,83MB thay vì 12kB."
+level = "basic"
+topics = ["dockerignore"]
+
+[[quiz]]
+q = "`RUN dotnet publish x.csproj \\ -c Release \\ -o /app` viết **trên một dòng**. Kết quả?"
+options = [
+    "Chạy bình thường — `\\` bị bỏ qua",
+    "Docker báo lỗi cú pháp Dockerfile",
+    "**`MSB1008: Only one project can be specified`**",
+    "Publish ra thư mục `/ -o /app`",
+]
+answer = "C"
+explain = "`\\` chỉ nối dòng khi là ký tự cuối dòng. Giữa dòng, `\\ ` thành dấu cách thật dính vào tham số sau → `\" -c\"` bị hiểu là project thứ hai."
+level = "basic"
+topics = ["dockerfile-basics"]
+
+[[quiz]]
+q = "Đổi stage final sang `aspnet:10.0-alpine`, build xanh. TicketHub (job báo cáo dùng múi giờ `Asia/Ho_Chi_Minh`) chạy thế nào?"
+options = [
+    "Chạy bình thường, giờ tính theo UTC",
+    "Chạy, nhưng job báo cáo lỗi lúc 23:00",
+    "Không build được vì thiếu ICU",
+    "**Sập ngay khi khởi động: `TimeZoneNotFoundException`**",
+]
+answer = "D"
+explain = "Alpine không có tzdata → `/usr/share/zoneinfo/Asia/Ho_Chi_Minh` không tồn tại; `FindSystemTimeZoneById` chạy trong static constructor lúc đăng ký job. Sửa: `RUN apk add --no-cache tzdata` (image 203 → 205MB)."
+level = "basic"
+topics = ["dotnet-images"]
+pitfall = true
+
+[[quiz]]
+q = "`compose.yaml` khai báo `volumes: { pgdata: }` (không gì thêm), project `tickethub`. `docker compose up` dùng volume nào?"
+options = [
+    "`tickethub-pgdata` có sẵn",
+    "**Volume mới `tickethub_pgdata` — rỗng**",
+    "`pgdata` không tiền tố",
+    "Báo lỗi vì volume chưa tồn tại",
+]
+answer = "B"
+explain = "Compose tạo volume tên `<project>_<tên>`. DB mới rỗng → `relation \"events.events\" does not exist`. Muốn dùng volume có sẵn: `name: tickethub-pgdata` + `external: true`."
+level = "basic"
+topics = ["compose-volumes"]
+
+[[quiz]]
+q = "API trong compose có connection string `Host=localhost;...`, `depends_on: [db]`. `docker compose ps` ngay sau `up` và sau ~1 phút?"
+options = [
+    "`Restarting` liên tục ngay từ đầu",
+    "`Exited (1)` ngay lập tức",
+    "**`Up` (curl: Empty reply), ~1 phút sau `Exited (0)`**",
+    "`Up (healthy)` vì Postgres đã chạy",
+]
+answer = "C"
+explain = "`localhost` là chính container `api`. Hangfire thử kết nối DB đi thử lại ~1 phút (app chưa mở cổng nhưng process vẫn `Up`), rồi `Failed to connect to 127.0.0.1:5432` → `catch` nuốt lỗi → exit 0."
+level = "basic"
+topics = ["compose-network"]
+
+[[quiz]]
+q = "`compose.yaml` có service `migrate` (`build.target: migrate`). Dockerfile thêm stage `migrate` ở **cuối file**; service `api` có `build: .` không ghi `target`. Container `api` chạy gì?"
+options = [
+    "API — Docker chọn stage có `ENTRYPOINT dotnet`",
+    "API — stage đầu tiên có `AS final`",
+    "Báo lỗi vì có nhiều stage",
+    "**Migration — không ghi `target` thì build stage cuối cùng**",
+]
+answer = "D"
+explain = "Image `api` có `Entrypoint [\"sh\",\"-c\",\"./events && ./booking && ./payment\"]`. Thêm stage vào Dockerfile thì mọi chỗ build ghi rõ `target: final`."
+level = "basic"
+topics = ["multi-stage"]
+pitfall = true
+
+[[quiz]]
+q = "Bundle build trên image `sdk:10.0` (Debian) không ghi `-r`, chạy trong `aspnet:10.0-alpine`. `ls` thấy file `./events`. Chạy `./events` ra gì?"
+options = [
+    "**`sh: ./events: not found`**",
+    "`Permission denied`",
+    "Chạy bình thường vì cùng .NET 10",
+    "`Unable to create a 'DbContext'`",
+]
+answer = "A"
+explain = "Bundle mặc định build cho glibc; Alpine dùng musl, thiếu trình nạp của glibc → shell báo \"not found\" dù file có. Sửa: `-r linux-musl-x64` (không cần `--self-contained` → 352MB thay vì 630MB)."
+level = "basic"
+topics = ["migration-bundle"]
+
+[[quiz]]
+q = "Đặt `Serilog__WriteTo__2__Args__serverUrl` trong `x-app-env` dùng chung cho cả `api` lẫn `migrate` (bundle). Điều gì xảy ra?"
+options = [
+    "Cả hai gửi log về Seq",
+    "**`migrate` lỗi `No Serilog:Using configuration section ... published as single-file`, `api` không start**",
+    "Compose báo khóa trùng",
+    "`api` ghi đè nhầm sink Console",
+]
+answer = "B"
+explain = "Bundle là file đơn, không mang `appsettings.json` → section Serilog chỉ có một giá trị từ env → Serilog đi tìm sink trong assembly, không tìm được. Cấu hình chung chỉ để thứ cả hai cần; biến Serilog thêm riêng cho `api` (`<<: *app-env`)."
+level = "basic"
+topics = ["compose-config"]

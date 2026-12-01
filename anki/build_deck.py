@@ -56,6 +56,7 @@ SECTIONS = {
     "21-task-scheduling": "21. Task Scheduling",
     "22-testing": "22. Testing",
     "23-microservices": "23. Microservices",
+    "24-containerization": "24. Containerization",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -83,6 +84,7 @@ TARGETS = {
     "21-task-scheduling": (18, 26),
     "22-testing": (22, 30),
     "23-microservices": (22, 30),
+    "24-containerization": (22, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -181,6 +183,11 @@ EXPECTED_TOPICS = {
         "what-is-microservices", "monolith-comparison", "benefits-costs", "when-not", "bounded-context",
         "service-boundaries", "database-per-service", "architecture-test", "sync-vs-async", "broker-patterns",
         "rabbitmq-vs-kafka", "delivery-guarantees", "api-gateway",
+    ],
+    "24-containerization": [
+        "dockerfile-basics", "dockerignore", "layer-cache", "multi-stage", "dotnet-images", "container-vs-local",
+        "compose-network", "compose-volumes", "startup-health-restart", "migration-bundle", "compose-config",
+        "secrets", "identity-in-container",
     ],
 }
 
