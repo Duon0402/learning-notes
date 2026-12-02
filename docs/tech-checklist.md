@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 64 | 110 |
+| Tất cả | 65 | 110 |
 | 🔴 Bắt buộc | 42 | 71 |
-| ⭐ Trọng tâm | 17 | 37 |
+| ⭐ Trọng tâm | 18 | 37 |
 
-**Đang học:** #63 — ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST (tiếp theo theo thứ tự)
+**Đang học:** #64 — ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -228,7 +228,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#62** ⭐ Tách 1 service nhỏ (ví dụ Notification) khỏi dự án, 2 service gọi nhau qua HTTP · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: 2 service chạy bằng docker-compose, gọi nhau qua HTTP
-- [ ] **#63** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST · 🟡 Nên học · 90′
+- [x] **#63** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST · 🟡 Nên học · 90′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: 1 lời gọi gRPC chạy được giữa 2 service + note khi nào chọn gRPC
 - [ ] **#64** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event · 🔴 Bắt buộc · 150′
   - Kết quả: Service A publish event, service B consume, chạy trong docker-compose
