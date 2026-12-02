@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 63 | 110 |
-| 🔴 Bắt buộc | 41 | 71 |
-| ⭐ Trọng tâm | 16 | 37 |
+| Tất cả | 64 | 110 |
+| 🔴 Bắt buộc | 42 | 71 |
+| ⭐ Trọng tâm | 17 | 37 |
 
-**Đang học:** #62 — ⭐ Tách 1 service nhỏ (ví dụ Notification) khỏi dự án, 2 service gọi nhau qua HTTP (tiếp theo theo thứ tự)
+**Đang học:** #63 — ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -226,7 +226,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Giao tiếp giữa các service
 
-- [ ] **#62** ⭐ Tách 1 service nhỏ (ví dụ Notification) khỏi dự án, 2 service gọi nhau qua HTTP · 🔴 Bắt buộc · 150′
+- [x] **#62** ⭐ Tách 1 service nhỏ (ví dụ Notification) khỏi dự án, 2 service gọi nhau qua HTTP · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: 2 service chạy bằng docker-compose, gọi nhau qua HTTP
 - [ ] **#63** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST · 🟡 Nên học · 90′
   - Kết quả: 1 lời gọi gRPC chạy được giữa 2 service + note khi nào chọn gRPC

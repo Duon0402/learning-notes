@@ -1,0 +1,16 @@
+# Mục 26: Microservices — Giao tiếp giữa các service
+
+> Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Microservices · Communication · Kế hoạch TECH: buổi #62–67
+>
+> **Trạng thái:** đang học. Buổi 62 xong — nháp [drafts/buoi-62.md](drafts/buoi-62.md); tiếp theo buổi 63.
+
+---
+
+## 6. Các buổi trong mục
+
+- [x] **Buổi 62:** ⭐ Tách 1 service nhỏ (Notification) khỏi TicketHub, 2 service gọi nhau qua HTTP *(xong — nháp: [drafts/buoi-62.md](drafts/buoi-62.md))*
+- [ ] **Buổi 63:** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST
+- [ ] **Buổi 64:** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8: publish event, consume event
+- [ ] **Buổi 65:** ⭐ Messaging tin cậy: retry, dead-letter queue, idempotent consumer, at-least-once delivery
+- [ ] **Buổi 66:** ⭐ API Gateway bằng YARP + xác thực tập trung bằng Identity Server
+- [ ] **Buổi 67:** ⭐ Resilience giữa các service: retry, circuit breaker, timeout
