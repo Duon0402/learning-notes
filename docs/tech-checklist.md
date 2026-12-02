@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 62 | 110 |
-| 🔴 Bắt buộc | 40 | 71 |
-| ⭐ Trọng tâm | 15 | 37 |
+| Tất cả | 63 | 110 |
+| 🔴 Bắt buộc | 41 | 71 |
+| ⭐ Trọng tâm | 16 | 37 |
 
-**Đang học:** #61 — ⭐ Nâng cấp xác thực của #49: AddJwtBearer chi tiết, kiểm tra audience / scope, policy-based authorization (tiếp theo theo thứ tự)
+**Đang học:** #62 — ⭐ Tách 1 service nhỏ (ví dụ Notification) khỏi dự án, 2 service gọi nhau qua HTTP (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -221,7 +221,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#60** ⭐ Ôn OAuth2 / OpenID Connect trên project Identity: Authorization Code + PKCE, Client Credentials, cấu trúc JWT, access / refresh token · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/25_AuthOAuth](../src/25_AuthOAuth/)
   - Kết quả: Note sơ đồ từng flow lấy từ chính project Identity, giải thích được từng claim trong access token
-- [ ] **#61** ⭐ Nâng cấp xác thực của #49: AddJwtBearer chi tiết, kiểm tra audience / scope, policy-based authorization · 🔴 Bắt buộc · 90′
+- [x] **#61** ⭐ Nâng cấp xác thực của #49: AddJwtBearer chi tiết, kiểm tra audience / scope, policy-based authorization · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/25_AuthOAuth](../src/25_AuthOAuth/)
   - Kết quả: Endpoint trả 401 khi thiếu token, 403 khi thiếu scope, 200 với token hợp lệ
 
 ## Microservices — Giao tiếp giữa các service
