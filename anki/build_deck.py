@@ -57,6 +57,7 @@ SECTIONS = {
     "22-testing": "22. Testing",
     "23-microservices": "23. Microservices",
     "24-containerization": "24. Containerization",
+    "25-auth-oauth": "25. Auth OAuth",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -85,6 +86,7 @@ TARGETS = {
     "22-testing": (22, 30),
     "23-microservices": (22, 30),
     "24-containerization": (22, 30),
+    "25-auth-oauth": (22, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -188,6 +190,11 @@ EXPECTED_TOPICS = {
         "dockerfile-basics", "dockerignore", "layer-cache", "multi-stage", "dotnet-images", "container-vs-local",
         "compose-network", "compose-volumes", "startup-health-restart", "migration-bundle", "compose-config",
         "secrets", "identity-in-container",
+    ],
+    "25-auth-oauth": [
+        "oauth-vs-oidc", "client-types", "auth-code-pkce", "client-credentials", "discovery-jwks", "jwt-structure",
+        "token-types", "claims", "refresh-rotation", "revocation", "jwtbearer-validation", "token-validation-params",
+        "rejection-diagnostics", "scope-policy", "fallback-policy", "jwt-testing",
     ],
 }
 

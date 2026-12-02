@@ -1,0 +1,344 @@
+# 25. Auth — OAuth2 / OpenID Connect (buổi #60–61)
+# Phiên bản tham chiếu: Identity (OpenIddict 7.7.1, .NET 9, https://localhost:7026); TicketHub .NET 10, JwtBearer 10.0.14
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "OAuth2 và OpenID Connect"
+explain = """
+| | OAuth2 | OpenID Connect |
+|---|---|---|
+| Trả lời | Client **được làm gì** với API (ủy quyền) | Người dùng **là ai** (xác thực) |
+| Kết quả | **Access token** → gửi API | **ID token** → client đọc |
+| Bật bằng | Mọi request token | Scope `openid` |
+
+Bốn vai trò: resource owner (người dùng), client (`spa-demo`, `tickethub-tests`), authorization server (**Identity**), resource server (API kiểm token — TicketHub).
+"""
+level = "core"
+topics = ["oauth-vs-oidc"]
+
+[[theory]]
+term = "Client public và confidential"
+explain = """
+| | Public | Confidential |
+|---|---|---|
+| Giữ được secret? | **Không** (SPA, mobile, Postman) | **Có** (chạy trên server) |
+| Chứng minh mình | **PKCE** (bí mật dùng một lần mỗi lần đăng nhập) | `client_secret` |
+| Flow | Authorization Code + PKCE, Refresh | Client Credentials |
+
+Identity từ chối lúc khởi động: client public có secret hoặc client_credentials; `offline_access` mà không có grant refresh_token.
+"""
+level = "core"
+topics = ["client-types"]
+
+[[theory]]
+term = "Authorization Code + PKCE"
+explain = """
+1. Client sinh `code_verifier` ngẫu nhiên, gửi `code_challenge = BASE64URL(SHA256(verifier))` + `state` + `nonce` tới `/connect/authorize`
+2. Người dùng đăng nhập, đồng ý → Identity redirect `redirect_uri?code=...&state=...`
+3. Client kiểm `state`, POST `/connect/token` với `code` + `code_verifier`
+4. Identity băm verifier so với challenge đã lưu → access / id / refresh token
+
+Identity: PKCE bắt buộc mọi client, chỉ `S256`; code sống **5 phút**, dùng **một lần**.
+"""
+level = "core"
+topics = ["auth-code-pkce"]
+
+[[theory]]
+term = "Ba loại token"
+explain = """
+| | Access token | ID token | Refresh token |
+|---|---|---|---|
+| Cho ai | **API** | **Client** | **Identity** |
+| Định dạng (Identity) | JWT ký, `typ at+jwt` | JWT ký, `typ JWT` | JWE mã hóa (5 phần) |
+| `aud` | API (`tickethub-api`) | `client_id` | — |
+| Sống | 15 phút | 15 phút | 14 ngày |
+| Có khi | Luôn | Scope `openid` | `offline_access` |
+
+JWT = `header.payload.signature`, Base64url → **ai cầm cũng đọc được** header + payload.
+"""
+level = "core"
+topics = ["token-types", "jwt-structure"]
+
+[[theory]]
+term = "Claim trong access token của Identity"
+explain = """
+| Claim | Nghĩa |
+|---|---|
+| `iss` | Ai phát hành (`https://localhost:7026/`) |
+| `iat` / `exp` | Phát hành / hết hạn, giây Unix (`exp - iat = 900`) |
+| `aud` | API nào — từ **scope → resource** (`tickethub.api` → `tickethub-api`) |
+| `scope` | Quyền đã cấp — **một chuỗi** cách dấu cách |
+| `sub` | **Ai** — Guid người dùng, hoặc `client_id` nếu client credentials |
+| `client_id`, `jti` | App xin token; id riêng của token |
+| `oi_au_id`, `oi_tkn_id` | Id lần đồng ý (cả chuỗi refresh chung); id bản ghi token trong DB |
+
+Không có `name` / `email` / `role` — chỉ id token / userinfo có `name`, `email`.
+"""
+level = "core"
+topics = ["claims"]
+
+[[theory]]
+term = "Refresh token xoay vòng"
+explain = """
+- Mỗi lần refresh → access token **và** refresh token **mới**; token cũ đánh dấu đã dùng; `oi_au_id` giữ nguyên
+- Dùng lại refresh token cũ → `invalid_grant: already redeemed` **và** thu hồi **cả chuỗi** → refresh mới nhất: `no longer valid`
+- Lý do: hai bên cùng cầm một token = có kẻ đánh cắp, không biết ai là chủ → khóa hết, người dùng đăng nhập lại
+- Leeway 30 giây: hai tab refresh cùng lúc không bị coi là tấn công
+- Đổi cùng code lần hai → thu hồi token cấp từ code đó
+"""
+level = "core"
+topics = ["refresh-rotation"]
+
+[[theory]]
+term = "JwtBearer chi tiết: thứ tự kiểm và nguồn khóa"
+explain = """
+Lần đầu: tải `Authority/.well-known/openid-configuration` → `jwks_uri` (khóa công khai), **cache**. Mỗi request kiểm **cục bộ**, không gọi Identity:
+
+`typ` (nếu đặt `ValidTypes`) → **chữ ký** (khóa có `kid` trùng) → `iss` → `aud` → hạn (`nbf`..`exp` ± `ClockSkew`)
+
+Sai → 401 `invalid_token`. Đúng → `HttpContext.User` có claim; **policy / scope** do authorization chạy sau → 403.
+"""
+level = "core"
+topics = ["jwtbearer-validation"]
+
+[[theory]]
+term = "Default policy và fallback policy"
+explain = """
+| Policy | Áp dụng cho | Mặc định |
+|---|---|---|
+| Default | `RequireAuthorization()` / `[Authorize]` **không tên** | Chỉ cần đăng nhập |
+| Fallback | Endpoint **không** có metadata authorize + request **không khớp endpoint** | `null` = cho qua |
+| `AllowAnonymous()` | Bỏ qua mọi policy | — |
+
+Bật fallback = **mặc định đóng**: quên `RequireAuthorization` → 401 thay vì mở toàn bộ; chỗ công khai phải ghi rõ `AllowAnonymous()`.
+"""
+level = "core"
+topics = ["fallback-policy"]
+
+[[theory]]
+term = "Test xác thực bằng token tự ký"
+explain = """
+- `TestTokens`: khóa RSA sinh lúc chạy test, ký token giống Identity (RS256, `typ at+jwt`, `iss`, `aud`, `scope`, `sub`, `exp` tùy chọn)
+- Factory: `JwtBearerOptions.Configuration = new OpenIdConnectConfiguration { Issuer }` + `SigningKeys.Add(khóa công khai)` → `StaticConfigurationManager`, không gọi Identity
+- Chỉ **nguồn khóa** bị thay → Audience, ClockSkew, ValidTypes, policy, `AllowAnonymous`, thứ tự middleware đều là cấu hình **thật**
+- `SetDefaultTimesOnTokenCreation = false` → tạo được token đã hết hạn
+"""
+level = "core"
+topics = ["jwt-testing"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Vì sao client public (SPA) phải dùng PKCE? Code bị lộ thì kẻ gian làm được gì? `state` và `nonce` chống cái gì?"
+a = """
+- Client public không giữ được secret → không chứng minh được "bên đổi code là bên đã xin code"
+- PKCE: client giữ `code_verifier`, chỉ gửi `SHA256` của nó lúc authorize; lúc đổi code mới gửi verifier → Identity băm lại so
+- Code lộ (log, lịch sử, app khác chiếm redirect): **không** đổi được ra token vì thiếu verifier (verifier không bao giờ qua URL); đổi sau chủ thật → replay → token bị thu hồi
+- `state`: chống **CSRF / login injection** (nhận code không phải do mình xin)
+- `nonce`: nằm trong id token → chống **phát lại id token**
+"""
+level = "core"
+topics = ["auth-code-pkce"]
+
+[[qa]]
+q = "Client Credentials: response có những token nào, `sub` và `aud` của access token là gì? Vì sao không có refresh token?"
+a = """
+- Chỉ `access_token`, `token_type`, `expires_in` — không id token (không có người dùng), không refresh token
+- `sub` = `client_id` (`tickethub-tests`), `name` = tên hiển thị client, không có `oi_au_id`
+- `aud` = `tickethub-api` — từ scope `tickethub.api` → resource
+- Không cần refresh: client có secret, hết hạn thì xin lại
+- Lỗi: secret sai → `401 invalid_client`; scope không được phép → `400 invalid_request`
+"""
+level = "basic"
+topics = ["client-credentials"]
+
+[[qa]]
+q = "`aud` trong access token của Identity từ đâu mà ra, và API dùng nó để làm gì?"
+a = """
+- Client chỉ xin **scope**; mỗi API scope trong DB của Identity gắn một **resource** (`api.read` → `demo-api`, `tickethub.api` → `tickethub-api`)
+- `PrincipalFactory` tra resource của các scope được cấp rồi `SetResources` → thành `aud`
+- Không xin scope API nào → access token **không có** `aud`
+- API đặt `options.Audience = "tickethub-api"` → token xin cho API khác (cùng issuer) bị 401 — thiếu `Audience` thì token của mọi API đều lọt
+"""
+level = "basic"
+topics = ["claims"]
+
+[[qa]]
+q = "Vì sao access token sống 15 phút còn refresh token 14 ngày? Identity thu hồi token thì API có biết không?"
+a = """
+- API kiểm access token **cục bộ** (chữ ký + `exp`), không gọi Identity → Identity thu hồi, API **vẫn nhận** tới khi hết hạn
+- → access token **ngắn**: lộ thì thiệt hại nhỏ
+- Refresh token chỉ gửi cho Identity; mỗi lần dùng Identity kiểm DB: thu hồi có hiệu lực ngay, phát hiện reuse, kiểm người dùng bị khóa, dựng lại claim → để **dài** cho tiện
+- Cần thu hồi tức thì ở API → introspection / reference token
+"""
+level = "core"
+topics = ["revocation", "refresh-rotation"]
+
+[[qa]]
+q = "Hai giá trị mặc định nào của `TokenValidationParameters` nên siết cho TicketHub, vì sao?"
+a = """
+- `ClockSkew` mặc định **5 phút** → token hết hạn vẫn được nhận thêm 5 phút (thêm 1/3 đời token 15 phút); test "hết hạn 1 phút" xanh giả → đặt **30 giây** (đủ bù lệch đồng hồ NTP)
+- `ValidTypes` mặc định **không kiểm** → token `typ: JWT` (id token) được nhận nếu aud khớp → đặt `["at+jwt"]` (Identity ký access token với `typ at+jwt`)
+- Sửa **từng thuộc tính** trên `options.TokenValidationParameters`, không gán `new` (mất `NameClaimType`)
+"""
+level = "core"
+topics = ["token-validation-params"]
+pitfall = true
+
+[[qa]]
+q = "Token bị từ chối, response chỉ có `401` — tìm lý do ở đâu? Vì sao log của TicketHub ban đầu không có?"
+a = """
+- Header `WWW-Authenticate: Bearer error="invalid_token", error_description="..."` — có mô tả cho hết hạn / issuer / audience / chữ ký; `typ` sai hay token rác chỉ có `invalid_token`
+- JwtBearer tự log ở mức **Information**; `appsettings` đặt `Microsoft.AspNetCore: Warning` → bị lọc
+- `JwtBearerEvents.OnAuthenticationFailed` → log Warning `context.Exception.Message` (`IDX10223` hết hạn, `IDX10257` typ, `IDX10214` audience, `IDX10511` chữ ký)
+- Giá trị `[PII is hidden]` → `ShowPII = true` chỉ khi debug trên máy
+"""
+level = "basic"
+topics = ["rejection-diagnostics"]
+
+[[qa]]
+q = "Bật fallback policy cho TicketHub rồi thì phải xử lý thêm những chỗ nào?"
+a = """
+- `.AllowAnonymous()` cho mọi chỗ công khai: `/`, `/health`, nhóm `/api/events`, hub SignalR, `MapOpenApi()`
+- **Middleware** đứng sau `UseAuthorization` (Swagger UI, Hangfire dashboard, `UseStaticFiles`) bị 401 — không gắn `AllowAnonymous` được → dời lên **trước** `UseAuthentication`
+- OpenAPI transformer suy "cần token" từ `IAuthorizeData` → đổi thành "không có `IAllowAnonymous`"
+- Đường dẫn không tồn tại → 401 thay vì 404
+"""
+level = "core"
+topics = ["fallback-policy"]
+pitfall = true
+
+[[qa]]
+q = "Vì sao test xác thực không nên dùng `TestAuthHandler` (header giả → coi như đăng nhập)?"
+a = """
+- Nó **thay hẳn** scheme JwtBearer → audience, issuer, chữ ký, hạn, `ClockSkew`, `ValidTypes` không bao giờ chạy trong test
+- Cấu hình sai vẫn **xanh giả**: TicketHub có 3 lỗ hổng thật (token hết hạn 1 phút, id token, endpoint quên policy) mà bộ test cũ không thấy
+- Thay bằng token tự ký + `options.Configuration` → test đi qua JwtBearer thật; `TestAuthHandler` chỉ hợp test nghiệp vụ thuần
+"""
+level = "basic"
+topics = ["jwt-testing"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "`/.well-known/openid-configuration` của Identity: `scopes_supported` có `tickethub.api` không?"
+options = [
+    "Có — mọi scope dùng được đều liệt kê ở đây",
+    "**Không — chỉ `openid offline_access profile email`; scope API lưu trong DB nên không liệt kê (vẫn dùng được)**",
+    "Không — `tickethub.api` chưa đăng ký nên xin sẽ lỗi",
+    "Có, nhưng chỉ khi gửi kèm `client_id`",
+]
+answer = "B"
+explain = "Discovery chỉ liệt kê scope khai báo ở cấp server. Đã thử: `grant_types_supported` = authorization_code, refresh_token, client_credentials; `code_challenge_methods_supported` = S256."
+level = "basic"
+topics = ["discovery-jwks"]
+
+[[quiz]]
+q = "Access token và id token cùng một lần đăng nhập (`spa-demo`, scope `openid profile email offline_access api.read`). Claim `email` nằm ở đâu?"
+options = [
+    "Cả hai token",
+    "Chỉ access token",
+    "**Chỉ id token**",
+    "Không token nào — chỉ ở `/connect/userinfo`",
+]
+answer = "C"
+explain = "`PrincipalFactory.SetDestinations`: `name`, `email`, `email_verified` chỉ vào id token (và userinfo). Access token chỉ có `sub` để nói \"ai\" — API cần email thì tra theo `sub` hoặc gọi userinfo."
+level = "core"
+topics = ["claims", "token-types"]
+pitfall = true
+
+[[quiz]]
+q = "Refresh R1 → nhận R2. Hơn 30 giây sau dùng lại **R1**, rồi dùng **R2**. Hai lần ra gì?"
+options = [
+    "**R1: `already redeemed`; R2: `no longer valid` — cả chuỗi bị thu hồi**",
+    "R1: `already redeemed`; R2: thành công",
+    "R1: thành công (trong 14 ngày); R2: thành công",
+    "R1: thành công; R2: `already redeemed`",
+]
+answer = "A"
+explain = "Dùng lại refresh token cũ = dấu hiệu bị đánh cắp → OpenIddict thu hồi mọi token cùng `oi_au_id`. Trong 30 giây đầu (leeway) dùng lại R1 có thể vẫn được."
+level = "basic"
+topics = ["refresh-rotation"]
+
+[[quiz]]
+q = "Đổi một authorization code lấy `$t3`, rồi đổi **cùng code đó** lần nữa. Gọi `/connect/userinfo` bằng `$t3.access_token` ra gì?"
+options = [
+    "200 — access token còn hạn 15 phút",
+    "**401 — Identity thu hồi token cấp từ code bị dùng lại**",
+    "400 `invalid_grant`",
+    "200, nhưng TicketHub thì 401",
+]
+answer = "B"
+explain = "Code dùng lại = bị đánh cắp → thu hồi; Identity kiểm token trong DB nên userinfo 401. Ngược lại TicketHub kiểm JWT cục bộ bằng JWKS → **vẫn nhận** tới khi hết hạn."
+level = "basic"
+topics = ["revocation"]
+pitfall = true
+
+[[quiz]]
+q = "TicketHub để `ClockSkew` mặc định. Gửi token hết hạn **1 phút** trước. Kết quả?"
+options = [
+    "401 `The token expired at ...`",
+    "403",
+    "**200 — ClockSkew mặc định 5 phút**",
+    "401 không có mô tả",
+]
+answer = "C"
+explain = "Mặc định nhận token tới `exp + 5 phút`. Hết hạn 6 phút mới 401. Đặt `ClockSkew = TimeSpan.FromSeconds(30)` → 401."
+level = "core"
+topics = ["token-validation-params"]
+pitfall = true
+
+[[quiz]]
+q = "Policy viết `RequireClaim(\"scope\", \"tickethub.api\")`. Token có `\"scope\": \"openid profile tickethub.api\"`. Kết quả?"
+options = [
+    "200 — `RequireClaim` tách chuỗi theo dấu cách",
+    "401 — token không hợp lệ",
+    "200 — vì có `openid`",
+    "**403 — so nguyên chuỗi `\"openid profile tickethub.api\"` ≠ `\"tickethub.api\"`**",
+]
+answer = "D"
+explain = "Token client_credentials chỉ một scope nên lúc thử vẫn chạy — lỗi chỉ lộ khi người dùng thật đăng nhập. Viết `RequireScope`: `FindAll(\"scope\")` → `Split(' ')` → `Contains`."
+level = "core"
+topics = ["scope-policy"]
+pitfall = true
+
+[[quiz]]
+q = "Đã `SetFallbackPolicy` và gắn `AllowAnonymous()` cho `MapOpenApi()`. Mở `/swagger/index.html` ra gì, vì sao?"
+options = [
+    "200 — Swagger UI dùng chung `AllowAnonymous` của OpenAPI",
+    "404 — Swagger UI chỉ chạy ở Production",
+    "**401 — Swagger UI là middleware sau `UseAuthorization`, không phải endpoint → fallback áp dụng**",
+    "403 — thiếu scope",
+]
+answer = "C"
+explain = "Fallback áp dụng cả cho request không khớp endpoint nào. Sửa: đặt `UseSwaggerUI`, `UseHangfireDashboard`, `UseStaticFiles` trước `UseAuthentication`."
+level = "core"
+topics = ["fallback-policy"]
+
+[[quiz]]
+q = "Trong `AddJwtBearer`, sau dòng `options.TokenValidationParameters.NameClaimType = \"sub\";` viết `options.TokenValidationParameters = new TokenValidationParameters { ClockSkew = ..., ValidTypes = [\"at+jwt\"] };`. Hậu quả?"
+options = [
+    "**`NameClaimType` bị mất — `new` thay cả đối tượng; `User.Identity.Name` thành null**",
+    "Lỗi biên dịch — thuộc tính chỉ đọc",
+    "Không sao — JwtBearer gộp hai đối tượng",
+    "Audience bị bỏ qua — mọi token đều qua",
+]
+answer = "A"
+explain = "Test thường không bắt được. Sửa từng thuộc tính trên đối tượng có sẵn. (`options.Audience` vẫn được JwtBearer điền vào `ValidAudience` lúc PostConfigure.)"
+level = "basic"
+topics = ["token-validation-params"]
+
+[[quiz]]
+q = "Test TicketHub không chạy Identity. JwtBearer lấy khóa ở đâu để kiểm chữ ký token tự ký?"
+options = [
+    "Tải JWKS từ `https://localhost:7026` như khi chạy thật",
+    "Tắt kiểm chữ ký trong test (`ValidateIssuerSigningKey = false`)",
+    "Từ `TestAuthHandler`",
+    "**`options.Configuration` = issuer + khóa công khai của `TestTokens` → `StaticConfigurationManager`**",
+]
+answer = "D"
+explain = "Có `options.Configuration` thì JwtBearer không tải discovery. Token ký bằng khóa riêng cặp với khóa công khai đó → chữ ký hợp lệ; mọi kiểm tra khác là cấu hình thật."
+level = "basic"
+topics = ["jwt-testing"]
