@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 65 | 110 |
-| 🔴 Bắt buộc | 42 | 71 |
-| ⭐ Trọng tâm | 18 | 37 |
+| Tất cả | 66 | 110 |
+| 🔴 Bắt buộc | 43 | 71 |
+| ⭐ Trọng tâm | 19 | 37 |
 
-**Đang học:** #64 — ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event (tiếp theo theo thứ tự)
+**Đang học:** #65 — ⭐ Messaging tin cậy: retry, dead-letter queue, idempotent consumer, at-least-once delivery (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -230,7 +230,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: 2 service chạy bằng docker-compose, gọi nhau qua HTTP
 - [x] **#63** ⭐ gRPC: định nghĩa .proto, gọi đồng bộ giữa 2 service, so sánh với REST · 🟡 Nên học · 90′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: 1 lời gọi gRPC chạy được giữa 2 service + note khi nào chọn gRPC
-- [ ] **#64** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event · 🔴 Bắt buộc · 150′
+- [x] **#64** ⭐ Giao tiếp bất đồng bộ qua RabbitMQ bằng MassTransit v8 (mã nguồn mở; v9 chuyển sang license thương mại): publish event, consume event · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: Service A publish event, service B consume, chạy trong docker-compose
 - [ ] **#65** ⭐ Messaging tin cậy: retry, dead-letter queue, idempotent consumer, at-least-once delivery · 🔴 Bắt buộc · 90′
   - Kết quả: Consumer lỗi được retry rồi vào DLQ; nhận trùng message không tạo dữ liệu lặp
