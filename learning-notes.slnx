@@ -54,4 +54,10 @@
     <Project Path="src/23_Microservices/MessagingLab/MessagingLab.csproj" />
     <Project Path="src/23_Microservices/NetworkCostLab/NetworkCostLab.csproj" />
   </Folder>
+  <Folder Name="/src/27_DataConsistency/">
+    <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Contracts/SagaLab.Contracts.csproj" />
+    <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Inventory/SagaLab.Inventory.csproj" />
+    <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Orders/SagaLab.Orders.csproj" />
+    <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Payment/SagaLab.Payment.csproj" />
+  </Folder>
 </Solution>

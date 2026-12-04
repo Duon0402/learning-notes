@@ -59,6 +59,7 @@ SECTIONS = {
     "24-containerization": "24. Containerization",
     "25-auth-oauth": "25. Auth OAuth",
     "26-service-communication": "26. Service Communication",
+    "27-data-consistency": "27. Data Consistency",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -89,6 +90,7 @@ TARGETS = {
     "24-containerization": (22, 30),
     "25-auth-oauth": (22, 30),
     "26-service-communication": (30, 40),
+    "27-data-consistency": (16, 24),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -204,6 +206,10 @@ EXPECTED_TOPICS = {
         "at-least-once", "consumer-retry", "dead-letter", "idempotent-concurrency", "api-gateway", "yarp-routing",
         "gateway-auth", "gateway-rate-limit", "forwarded-headers", "retry-layers", "standard-resilience",
         "gateway-timeout-health", "compose-networking",
+    ],
+    "27-data-consistency": [
+        "dual-write", "transactional-outbox", "outbox-guarantees", "masstransit-outbox-setup", "publish-before-save",
+        "saga-basics", "compensation", "choreography", "orchestration-state-machine", "saga-comparison", "saga-persistence",
     ],
 }
 

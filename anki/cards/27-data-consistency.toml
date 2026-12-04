@@ -1,0 +1,264 @@
+# 27. Microservices — Nhất quán dữ liệu (buổi #68–69)
+# Phiên bản tham chiếu: TicketHub .NET 10; MassTransit / MassTransit.EntityFrameworkCore 8.5.12; RabbitMQ 4.4.1; SagaLab (Orders / Inventory / Payment)
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Dual write"
+explain = """
+Một thao tác nghiệp vụ ghi vào **hai hệ thống** (PostgreSQL + RabbitMQ) không có transaction chung:
+
+| Thứ tự | Hỏng ở giữa | Hậu quả |
+|---|---|---|
+| Lưu → gửi | RabbitMQ tắt / sập sau commit | Đơn `Confirmed`, **event mất** |
+| Gửi → lưu | Lưu lỗi | Event đã đi → email cho đơn không tồn tại |
+
+2PC không dùng được: RabbitMQ không tham gia; 2PC chậm, khóa lâu, bên điều phối chết là kẹt.
+"""
+level = "core"
+topics = ["dual-write"]
+
+[[theory]]
+term = "Transactional Outbox"
+explain = """
+- Message thành **một dòng dữ liệu** (`outbox_message`) lưu **cùng transaction** với nghiệp vụ → cả hai hoặc không gì
+- **Dịch vụ nền** đọc bảng, gửi lên broker, xóa dòng đã gửi → request không chạm broker
+- Giao **ít nhất một lần** (sập giữa gửi và xóa → gửi lại) → consumer idempotent; có **độ trễ**
+- Phía consumer: **Inbox** ghi `MessageId` đã xử lý để bỏ bản trùng
+"""
+level = "core"
+topics = ["transactional-outbox", "outbox-guarantees"]
+
+[[theory]]
+term = "MassTransit EF Outbox (bus outbox)"
+explain = """
+```csharp
+// DbContext.OnModelCreating
+modelBuilder.AddInboxStateEntity();
+modelBuilder.AddOutboxMessageEntity();
+modelBuilder.AddOutboxStateEntity();
+
+// AddMassTransit
+x.AddEntityFrameworkOutbox<BookingDbContext>(o =>
+{
+    o.UsePostgres();
+    o.UseBusOutbox();   // IPublishEndpoint trong scope → ghi vào DbContext
+});
+```
+Ba bảng nằm **cùng database / schema** với dữ liệu (`booking.outbox_message`…) → migration `AddMassTransitOutbox`.
+"""
+level = "core"
+topics = ["masstransit-outbox-setup"]
+
+[[theory]]
+term = "Saga và bước bù trừ"
+explain = """
+**Saga**: giao dịch nghiệp vụ qua nhiều service = chuỗi **transaction cục bộ** nối bằng message; bước sau hỏng → chạy **bước bù trừ** cho các bước đã xong.
+
+| | Rollback | Bù trừ |
+|---|---|---|
+| Khi nào | Trước commit | **Sau** commit |
+| Người khác thấy | Không | **Đã thấy** trạng thái trung gian |
+| Bản chất | DB tự xóa | **Nghiệp vụ mới** (trả hàng, hoàn tiền) — idempotent, có retry |
+
+API của saga trả `202 Accepted`, kết quả đến sau.
+"""
+level = "core"
+topics = ["saga-basics", "compensation"]
+
+[[theory]]
+term = "Saga kiểu choreography"
+explain = """
+- Không ai điều phối: mỗi service **nghe event** của service khác và tự quyết bước sau
+- SagaLab: Inventory nghe `OrderSubmitted`, Payment nghe `StockReserved`, Inventory nghe `PaymentFailed` để **trả hàng**
+- Event phải **mang đủ dữ liệu** cho bên sau (`StockReserved` có `Amount`, `CardNumber`)
+- Luồng nằm rải trong các subscription — không chỗ nào có toàn bộ; trạng thái cuối do Orders suy ra
+"""
+level = "core"
+topics = ["choreography"]
+
+[[theory]]
+term = "Saga kiểu orchestration (MassTransit state machine)"
+explain = """
+- Một **state machine** biết cả luồng, giữ trạng thái từng đơn (`OrderState`, khóa `CorrelationId` = `OrderId`)
+- Nhận event → **`Send` lệnh** tới đúng queue (`ReserveStock`, `ChargePayment`, `ReleaseStock`) → `TransitionTo`
+- `Event(() => X, e => e.CorrelateById(m => m.Message.OrderId))`; `Initially(When(...))` tạo saga; `During(State, When(...))`
+- Kết thúc: `Publish(OrderConfirmed / OrderCancelled)` → `Finalize()` + `SetCompletedWhenFinalized()`
+"""
+level = "core"
+topics = ["orchestration-state-machine"]
+
+[[theory]]
+term = "Choreography và orchestration — chọn kiểu nào"
+explain = """
+| | Choreography | Orchestration |
+|---|---|---|
+| Ai biết cả luồng | Không ai | Saga |
+| Giao tiếp | Event | Lệnh + event kết quả |
+| Thêm / đổi bước | Sửa nhiều service | Sửa một state machine |
+| Theo dõi đơn | Ghép event | Đọc trạng thái saga |
+| Hợp với | Luồng ngắn, ít nhánh lỗi | Luồng dài, nhiều bù trừ / timeout |
+"""
+level = "core"
+topics = ["saga-comparison"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Bật MassTransit bus outbox nhưng handler vẫn `SaveChangesAsync` rồi mới `Publish`. Chuyện gì xảy ra, vì sao không có lỗi?"
+a = """
+- Thanh toán 200, nhưng `outbox_message` **0 dòng**, broker không nhận gì, **không email** (đã thử)
+- Bus outbox: `Publish` không gửi mà thêm `OutboxMessage` vào change tracker; chỉ `SaveChanges` **sau đó** mới ghi xuống
+- Lần `SaveChanges` duy nhất đã chạy trước → hết scope, entity chưa lưu bị bỏ
+- Không lỗi vì không bước nào thất bại: thêm entity hợp lệ, EF không cảnh báo thay đổi chưa lưu, dịch vụ nền chỉ thấy bảng rỗng → **mất im lặng**
+- Sửa: `Publish` trước, `SaveChanges` sau, cùng scope / `DbContext`
+"""
+level = "core"
+topics = ["publish-before-save"]
+pitfall = true
+
+[[qa]]
+q = "Có outbox, RabbitMQ tắt lúc khách thanh toán. Request trả gì, event ở đâu, bật RabbitMQ lại thì sao? So với khi chưa có outbox?"
+a = """
+- Request **200 trong ~46 ms** — không chạm RabbitMQ (chưa outbox: treo 198 giây → 499)
+- Event nằm trong `booking.outbox_message`, `outbox_state.delivered` trống; log lặp `BrokerUnreachableException` là của **dịch vụ nền**
+- Bật RabbitMQ → ~12 giây sau dịch vụ nền gửi, xóa dòng, Notification gửi email — **không mất** (chưa outbox: mất hẳn)
+"""
+level = "core"
+topics = ["transactional-outbox", "outbox-guarantees"]
+
+[[qa]]
+q = "Outbox bảo đảm gì và không bảo đảm gì?"
+a = """
+- **Bảo đảm**: dữ liệu và event cùng còn / cùng mất; event không mất khi broker tắt hay process sập sau commit; request không phụ thuộc broker
+- **Không bảo đảm**: đúng một lần (trùng khi sập giữa gửi và xóa → consumer idempotent); gửi ngay (có độ trễ quét bảng); thứ tự giữa các outbox
+- **Chi phí**: thêm bảng, thêm ghi DB mỗi lần publish, thêm tiến trình nền cần theo dõi (bảng phình nếu gửi mãi không được)
+"""
+level = "basic"
+topics = ["outbox-guarantees"]
+
+[[qa]]
+q = "Saga là gì, vì sao cần? Cho ví dụ bước bù trừ trong luồng đặt vé."
+a = """
+- Giao dịch nghiệp vụ qua nhiều service / database không có transaction chung → chia thành transaction cục bộ nối bằng message; lỗi giữa chừng → chạy bước bù trừ cho các bước đã commit
+- Bù trừ là **nghiệp vụ mới**, không phải rollback: người khác đã thấy trạng thái trung gian, email đã gửi không rút lại được
+- Ví dụ: giữ vé → trừ tiền lỗi → **nhả vé**; trừ tiền → xuất vé lỗi → **hoàn tiền**; sự kiện hủy → hoàn tiền + email xin lỗi
+"""
+level = "core"
+topics = ["saga-basics", "compensation"]
+
+[[qa]]
+q = "Choreography: muốn biết toàn bộ luồng đặt đơn và thêm bước \"gửi email khi đơn Confirmed\" thì làm thế nào?"
+a = """
+- Luồng không nằm ở đâu: phải ghép các subscription — `saga-lab-order-submitted` (Inventory nghe Orders), `-stock-reserved` (Payment nghe Inventory), `-payment-failed` (Inventory nghe Payment, bù trừ)
+- Không có event "đơn Confirmed" — Orders **suy ra** từ `PaymentCompleted` → phải sửa Orders để phát `OrderConfirmed` rồi thêm service nghe nó
+- Một bước mới đụng nhiều chỗ — điểm yếu của choreography khi luồng dài
+"""
+level = "basic"
+topics = ["choreography"]
+
+[[qa]]
+q = "Orchestration với saga trong bộ nhớ: Payment tắt, đặt đơn, khởi động lại Orders rồi bật Payment. Kết quả và bài học?"
+a = """
+- Payment tắt: saga ở `Charging`, lệnh `ChargePayment` chờ trong queue, đơn `Pending`
+- Khởi động lại Orders: saga mất; bật Payment → **vẫn trừ tiền** (lệnh còn trong queue); `PaymentCompleted` không tìm thấy saga → **bỏ im lặng** (không `_error`, không `_skipped`); đơn 404, hàng giữ mãi
+- Bài học: repository saga phải **bền** (EF, Redis, MongoDB), và lưu **cùng outbox** để trạng thái mới + lệnh tiếp theo chung transaction
+"""
+level = "core"
+topics = ["saga-persistence"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Vì sao không bọc \"lưu đơn\" (PostgreSQL) và \"publish event\" (RabbitMQ) trong một transaction cho xong?"
+options = [
+    "EF Core không cho mở transaction trong handler",
+    "**PostgreSQL và RabbitMQ là hai hệ thống; transaction của EF chỉ bao DB, còn 2PC thì RabbitMQ không hỗ trợ (và 2PC chậm, khóa lâu)**",
+    "Vì MassTransit tự mở transaction riêng",
+    "Vì publish là bất đồng bộ nên không nằm trong transaction được",
+]
+answer = "B"
+explain = "Đổi thứ tự (publish trước rồi lưu) cũng không hết: lưu lỗi thì event đã đi. Outbox đưa message vào chính PostgreSQL → chỉ còn một transaction."
+level = "core"
+topics = ["dual-write"]
+
+[[quiz]]
+q = "Migration `AddMassTransitOutbox` cho `BookingDbContext` (có `HasDefaultSchema(\"booking\")`, `UseSnakeCaseNamingConvention`) tạo gì?"
+options = [
+    "Một bảng `OutboxMessage` ở schema `public`",
+    "Hai bảng `outbox_message`, `outbox_state` ở database riêng của MassTransit",
+    "Không tạo gì — MassTransit tự tạo bảng lúc chạy",
+    "**Ba bảng `booking.inbox_state`, `booking.outbox_state`, `booking.outbox_message`**",
+]
+answer = "D"
+explain = "Cùng schema / database với `orders` → một `SaveChanges` bao cả hai. Tên FK / index dài bị cắt ở 63 ký tự (giới hạn của PostgreSQL) — vô hại."
+level = "basic"
+topics = ["masstransit-outbox-setup"]
+
+[[quiz]]
+q = "Có outbox, thứ tự đúng. Trong log SQL của lần thanh toán, `UPDATE booking.orders` và `INSERT INTO booking.outbox_message` ở đâu?"
+options = [
+    "**Cùng một lệnh `DbCommand` của cùng một `SaveChanges` — cùng transaction**",
+    "Hai `SaveChanges` liên tiếp",
+    "`INSERT outbox_message` chạy sau, trong dịch vụ nền",
+    "`INSERT` chạy trước khi `Publish` được gọi",
+]
+answer = "A"
+explain = "Đã thấy một `Executed DbCommand` chứa `UPDATE orders`, `INSERT outbox_state`, `UPDATE ticket_inventory`, `INSERT outbox_message`. Dịch vụ nền chỉ đọc và xóa dòng sau khi gửi."
+level = "basic"
+topics = ["publish-before-save"]
+
+[[quiz]]
+q = "Gửi xong một message qua outbox, `booking.outbox_message` còn gì?"
+options = [
+    "Dòng còn, cột `delivered` = true",
+    "Dòng còn mãi để audit",
+    "**0 dòng — dịch vụ nền xóa sau khi RabbitMQ xác nhận đã nhận**",
+    "Dòng chuyển sang `inbox_state`",
+]
+answer = "C"
+explain = "Dòng chỉ nằm lại khi chưa gửi được (RabbitMQ tắt). `outbox_state.delivered` trống trong lúc chờ."
+level = "basic"
+topics = ["outbox-guarantees"]
+
+[[quiz]]
+q = "SagaLab, thẻ kết thúc `0000` (Payment từ chối). Kho VIP ban đầu 5, đơn đặt 2. Sau khi luồng xong, kho VIP là bao nhiêu và đơn ra sao?"
+options = [
+    "3 — hàng giữ cho đến khi khách thử lại",
+    "**5 — bước bù trừ trả 2 vé về kho; đơn `Cancelled`, `card_declined`**",
+    "5 — Inventory không giữ hàng khi thẻ sai",
+    "3 — đơn `Pending` chờ thanh toán lại",
+]
+answer = "B"
+explain = "Timeline: `OrderSubmitted → StockReserved → PaymentFailed → StockReleased` (orchestration thêm `OrderCancelled (saga)`). Inventory đã giữ thật rồi mới trả — người khác đã thấy kho còn 3 trong ~50 ms đó."
+level = "core"
+topics = ["compensation"]
+
+[[quiz]]
+q = "Đổi SagaLab từ Choreography sang Orchestration (cùng RabbitMQ). Các queue cũ `saga-lab-order-submitted`, `-stock-reserved`, `-payment-failed` thế nào?"
+options = [
+    "Tự bị xóa khi service khởi động lại",
+    "Vẫn còn và vẫn có consumer",
+    "MassTransit chuyển chúng sang `_skipped`",
+    "**Vẫn còn, 0 consumer, và tích message — binding cũ vẫn bind vào exchange của event**",
+]
+answer = "D"
+explain = "Queue durable không tự mất; event `OrderSubmitted`, `StockReserved`, `PaymentFailed` vẫn được publish trong orchestration → chép vào queue cũ. Xóa queue không dùng."
+level = "basic"
+topics = ["choreography", "orchestration-state-machine"]
+pitfall = true
+
+[[quiz]]
+q = "State machine MassTransit tìm đúng saga cho event `PaymentFailed` bằng gì?"
+options = [
+    "**`Event(() => PaymentFailedEvent, x => x.CorrelateById(m => m.Message.OrderId))` — `OrderId` = `CorrelationId` của saga**",
+    "MassTransit so `MessageId`",
+    "Mỗi đơn một queue riêng",
+    "Saga duyệt mọi instance và so nội dung",
+]
+answer = "A"
+explain = "`OrderSubmitted` trong `Initially` tạo saga với `CorrelationId` = `OrderId`; các event sau cùng `OrderId` nạp đúng instance. Không tìm thấy (saga mất) → event bị bỏ."
+level = "basic"
+topics = ["orchestration-state-machine"]
+pitfall = true

@@ -1,0 +1,32 @@
+# SagaLab (buổi #69) — Orders 5410, Inventory 5411, Payment 5412; RabbitMQ của TicketHub (localhost:5672)
+# Saga:Mode trong appsettings.json của CẢ BA project phải giống nhau (Choreography / Orchestration)
+
+@orders = http://localhost:5410
+
+### Đặt đơn thành công → 202, lấy orderId
+POST {{orders}}/orders
+Content-Type: application/json
+
+{ "sku": "VIP", "quantity": 2, "amount": 500000, "cardNumber": "4111-1111" }
+
+### Thẻ kết thúc 0000 → Payment từ chối → bù trừ trả hàng
+POST {{orders}}/orders
+Content-Type: application/json
+
+{ "sku": "VIP", "quantity": 2, "amount": 500000, "cardNumber": "4000-0000" }
+
+### Hết hàng (VIP chỉ có 5)
+POST {{orders}}/orders
+Content-Type: application/json
+
+{ "sku": "VIP", "quantity": 9, "amount": 500000, "cardNumber": "4111-1111" }
+
+### Xem đơn: status, reason, timeline (dán orderId)
+@orderId = 00000000-0000-0000-0000-000000000000
+GET {{orders}}/orders/{{orderId}}
+
+### Kho và các lần trừ tiền
+GET http://localhost:5411/stock
+
+###
+GET http://localhost:5412/charges
