@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 69 | 110 |
-| 🔴 Bắt buộc | 45 | 71 |
-| ⭐ Trọng tâm | 22 | 37 |
+| Tất cả | 70 | 110 |
+| 🔴 Bắt buộc | 46 | 71 |
+| ⭐ Trọng tâm | 23 | 37 |
 
-**Đang học:** #68 — ⭐ Outbox pattern: lưu event cùng transaction với dữ liệu rồi mới gửi qua RabbitMQ (MassTransit Outbox) (tiếp theo theo thứ tự)
+**Đang học:** #69 — ⭐ Saga: choreography vs orchestration, compensating transaction (MassTransit state machine) (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -241,7 +241,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Nhất quán dữ liệu
 
-- [ ] **#68** ⭐ Outbox pattern: lưu event cùng transaction với dữ liệu rồi mới gửi qua RabbitMQ (MassTransit Outbox) · 🔴 Bắt buộc · 90′
+- [x] **#68** ⭐ Outbox pattern: lưu event cùng transaction với dữ liệu rồi mới gửi qua RabbitMQ (MassTransit Outbox) · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/27_DataConsistency](../src/27_DataConsistency/)
   - Kết quả: Tắt RabbitMQ khi đang tạo dữ liệu, bật lại thì event vẫn được gửi, không mất
 - [ ] **#69** ⭐ Saga: choreography vs orchestration, compensating transaction (MassTransit state machine) · 🟡 Nên học · 150′
   - Kết quả: 1 luồng nghiệp vụ qua 2–3 service có bước bù trừ khi lỗi + note so sánh 2 kiểu
