@@ -1,0 +1,431 @@
+# 26. Microservices — Giao tiếp giữa các service (buổi #62–67)
+# Phiên bản tham chiếu: TicketHub .NET 10; Grpc.AspNetCore 2.85.0; MassTransit.RabbitMQ 8.5.12; RabbitMQ 4.4.1; YARP 2.3.0; Microsoft.Extensions.Http.Resilience 10.11.0
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Tách một module thành service"
+explain = """
+| | Module (trong monolith) | Service |
+|---|---|---|
+| Process | Chung | **Riêng** — chết / deploy độc lập |
+| Database | Chung, schema riêng | **Riêng** (`tickethub_notification`) |
+| Gọi nhau | Hàm / event trong process | **Qua mạng** — chậm, lỗi, trùng |
+| Hợp đồng | Interface C# | JSON / `.proto` / message — mỗi bên một bản |
+
+Tách **Notification trước**: chỉ nhận dữ liệu, không ai chờ nó trả lời, lỗi không làm hỏng đơn.
+"""
+level = "core"
+topics = ["service-vs-module"]
+
+[[theory]]
+term = "Temporal coupling và job nền gọi service khác"
+explain = """
+Gọi Notification **ngay trong** request thanh toán → Notification chết thì thanh toán lỗi theo (dính nhau theo **thời gian**).
+
+TicketHub #62: handler `OrderConfirmed` chỉ `Enqueue` job Hangfire → request trả ngay; job gọi REST, lỗi thì `[AutomaticRetry(Attempts = 10)]` thử lại giãn dần. Đổi lại: email tới **sau** (eventual consistency) và có thể bị gọi **nhiều lần** → bên nhận phải idempotent.
+"""
+level = "core"
+topics = ["sync-vs-async", "hangfire-http"]
+
+[[theory]]
+term = "File `.proto` và field number"
+explain = """
+- Hợp đồng gRPC: `service` (các `rpc`) + `message` (các trường `kiểu tên = số;`)
+- **Số** mới lên đường truyền, tên chỉ có trong code sinh ra → đổi tên an toàn, **đổi / dùng lại số** = bên kia đọc sai im lặng; bỏ trường → `reserved`
+- Không có `Guid`, `decimal` → chuỗi, `int64`
+- `Grpc.Tools` sinh code lúc build: `<Protobuf Include="..." GrpcServices="Server|Client" />`
+"""
+level = "core"
+topics = ["grpc-proto"]
+
+[[theory]]
+term = "gRPC không TLS cần endpoint chỉ HTTP/2"
+explain = """
+gRPC bắt buộc HTTP/2. Endpoint Kestrel `Http1AndHttp2` chọn giao thức bằng **ALPN** — nằm trong bắt tay **TLS**. Không TLS (compose, dev) → cổng chỉ nói HTTP/1.1 → gRPC hỏng.
+
+Giải pháp: hai endpoint — `Protocols: Http1` (REST, health, `wget`) và `Protocols: Http2` (gRPC, h2c). `Kestrel:Endpoints` thắng `ASPNETCORE_HTTP_PORTS` / `applicationUrl`.
+"""
+level = "core"
+topics = ["grpc-transport"]
+
+[[theory]]
+term = "RabbitMQ: exchange, queue, binding, ack"
+explain = """
+| Thành phần | Vai trò |
+|---|---|
+| Exchange | Nhận message, **chép** sang queue đã bind; **không lưu** — không binding thì message mất |
+| Queue | Message nằm chờ tới khi consumer **ack** |
+| Binding | Dây nối exchange → queue / exchange |
+
+Loại exchange: fanout (mọi queue — MassTransit dùng), direct, topic. Cổng 5672 (AMQP), 15672 (giao diện quản lý). Durable queue + message persistent → sống qua khởi động lại.
+"""
+level = "core"
+topics = ["rabbitmq-basics"]
+
+[[theory]]
+term = "`Publish` và `Send` trong MassTransit"
+explain = """
+| | `Publish` | `Send` |
+|---|---|---|
+| Ý nghĩa | **Event** — đã xảy ra (`OrderConfirmed`) | **Command** — hãy làm |
+| Bên nhận | 0 / 1 / nhiều, bên phát **không biết** | Đúng một queue, bên gửi **phải biết** |
+| Đích | Exchange theo **kiểu message** | Queue cụ thể |
+
+`Publish` xong khi RabbitMQ xác nhận **đã nhận** — không chờ consumer.
+"""
+level = "core"
+topics = ["masstransit-publish-consume"]
+
+[[theory]]
+term = "Topology MassTransit tự tạo trên RabbitMQ"
+explain = """
+Exchange `TicketHub.Contracts:OrderConfirmedEvent` (theo **namespace:TênLớp**) → exchange `order-confirmed` → queue `order-confirmed` → consumer.
+
+- `SetKebabCaseEndpointNameFormatter`: `OrderConfirmedConsumer` → `order-confirmed`
+- `ConfigureEndpoints(context)`: tạo queue cho mọi consumer + bind exchange của message
+- Queue phụ: `_error` (consumer lỗi), `_skipped` (không consumer nào nhận kiểu đó)
+- Envelope JSON: `messageId`, `messageType: ["urn:message:…"]`, `message`, `host`… (~1,2 KB)
+"""
+level = "core"
+topics = ["masstransit-publish-consume", "message-contract"]
+
+[[theory]]
+term = "At-least-once và consumer idempotent"
+explain = """
+RabbitMQ chỉ xóa message khi nhận **ack**; xử lý và ack là **hai việc** không nguyên tử → đứt ở giữa thì **giao lại** (thà trùng còn hơn mất).
+
+Trùng xảy ra khi: process sập sau xử lý trước ack; mất kết nối lúc ack; bên phát publish lại; chuyển message từ `_error` về.
+
+Exactly-once giữa các hệ thống khác nhau không có → **at-least-once + consumer idempotent**, khóa theo **nghiệp vụ** (`orderId`), không theo `MessageId`.
+"""
+level = "core"
+topics = ["at-least-once"]
+
+[[theory]]
+term = "`UseMessageRetry` và queue `_error`"
+explain = """
+```csharp
+x.AddConsumer<OrderConfirmedConsumer>(c => c.UseMessageRetry(r =>
+{
+    r.Intervals(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15));
+    r.Ignore<SmtpCommandException>(ex => ex.ErrorCode == SmtpErrorCode.RecipientNotAccepted);
+}));
+```
+- Không cấu hình → **không retry**, lỗi là vào `<queue>_error`
+- Retry **trong bộ nhớ** (message chưa ack); lỗi kéo dài → redelivery
+- `_error` giữ nguyên body + header `MT-Fault-ExceptionType`, `-Message`, `-StackTrace`, `-RetryCount`
+"""
+level = "core"
+topics = ["consumer-retry", "dead-letter"]
+
+[[theory]]
+term = "YARP: route, cluster, destination"
+explain = """
+- **Route**: điều kiện khớp (`Path`, `Methods`) + chính sách (`AuthorizationPolicy`, `RateLimiterPolicy`) + `ClusterId`
+- **Cluster**: nhóm server cùng service; nhiều **destination** → chia tải, health check
+- `{**rest}` giữ nguyên phần còn lại của path; nhiều route khớp → route **cụ thể hơn** thắng
+- Đọc từ cấu hình → ghi đè bằng biến môi trường `ReverseProxy__Clusters__tickethub__Destinations__api__Address`
+- Không route nào khớp → **404** (gateway chọn đường nào mở ra ngoài)
+"""
+level = "core"
+topics = ["yarp-routing", "api-gateway"]
+
+[[theory]]
+term = "`AddStandardResilienceHandler`"
+explain = """
+Năm lớp, ngoài → trong: rate limiter → **tổng thời gian** (`TotalRequestTimeout`, 30 giây) → **retry** (3, exponential + jitter, lỗi tạm thời) → **circuit breaker** → **mỗi lần** (`AttemptTimeout`, 10 giây).
+
+- Đặt `HttpClient.Timeout` thành **vô hạn** → giới hạn bằng `TotalRequestTimeout`
+- `SamplingDuration` ≥ 2 × `AttemptTimeout`, sai → `OptionsValidationException`, app không khởi động
+- Retry chỉ khi bên nhận idempotent
+"""
+level = "core"
+topics = ["standard-resilience"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Vì sao TicketHub không gọi Notification ngay trong request thanh toán? Gọi qua job thì Notification phải làm gì thêm?"
+a = """
+- Gọi đồng bộ = **temporal coupling**: Notification chết / chậm → thanh toán lỗi / chậm theo; tiền đã trừ mà request báo lỗi, hoặc nuốt lỗi thì mất email
+- Job Hangfire (hay message) tách theo thời gian: request trả ngay, job tự thử lại khi Notification sống
+- Thử lại ⇒ cùng đơn có thể tới nhiều lần → Notification phải **idempotent** (bảng `email_log` khóa `order_id`, gọi lại trả `alreadySent: true`)
+"""
+level = "core"
+topics = ["sync-vs-async", "idempotent-receiver"]
+
+[[qa]]
+q = "gRPC khác REST ở đâu? Trong TicketHub, lời gọi nào hợp gRPC, lời gọi nào giữ REST?"
+a = """
+- gRPC: hợp đồng `.proto` bắt buộc, sinh code hai đầu (sai kiểu = lỗi biên dịch); protobuf nhị phân (93 byte vs JSON 213); HTTP/2; status code gRPC; streaming; trình duyệt không gọi thẳng
+- Hợp gRPC: service ↔ service **nội bộ** (TicketHub → Notification)
+- Giữ REST: API cho trình duyệt / bên ngoài (`/api/events`, `/api/orders`), webhook, Swagger — dễ thử, dễ cache
+"""
+level = "core"
+topics = ["grpc-vs-rest"]
+
+[[qa]]
+q = "Notification đổi namespace của lớp `OrderConfirmedEvent` (TicketHub giữ `TicketHub.Contracts`). Build có lỗi không, message đi đâu?"
+a = """
+- Build qua, thanh toán 200, **không email, không log lỗi**
+- MassTransit khớp theo `urn:message:<namespace>:<TênLớp>` — namespace khác = kiểu khác, exchange khác
+- Binding cũ còn → message vẫn tới queue nhưng không consumer nào nhận kiểu đó → `order-confirmed_skipped`
+- Broker mới → exchange của TicketHub không có binding → message **bị bỏ**
+- Giữ khớp: cùng namespace, gói Contracts chung, hoặc `[MessageUrn]`
+"""
+level = "core"
+topics = ["message-contract"]
+pitfall = true
+
+[[qa]]
+q = "Competing consumers và fan-out khác nhau thế nào? Trong MassTransit có mỗi kiểu bằng cách nào?"
+a = """
+- **Competing consumers**: nhiều instance **cùng** service → `ConfigureEndpoints` đặt **cùng** tên queue → RabbitMQ chia lần lượt, mỗi message một instance (đã thử 4 đơn → 2 / 2) — để scale
+- **Fan-out**: service **khác** có consumer riêng cho cùng kiểu message → queue **khác** tên, cùng bind vào exchange của message → mỗi queue một bản — thêm bên nhận mà bên phát không đổi
+"""
+level = "core"
+topics = ["competing-vs-fanout"]
+
+[[qa]]
+q = "Vì sao \"SELECT kiểm tra → gửi email → INSERT `email_log`\" vẫn gửi trùng? Sửa thế nào?"
+a = """
+- SELECT chỉ đọc, không giữ gì: hai bản cùng `orderId` tới **cùng lúc** cùng thấy "chưa có" → cùng gửi; khóa chính chỉ chặn INSERT **sau** khi email đã đi (đã thử: 5 / 1 / 1 email tùy lần)
+- Sửa: **giữ chỗ trước** trong transaction — `INSERT … ON CONFLICT (order_id) DO NOTHING` → 0 dòng thì dừng; 1 dòng thì gửi rồi `COMMIT`
+- Bản 2 **chờ** ở câu INSERT tới khi bản 1 commit (→ 0 dòng) hoặc rollback (→ bản 2 gửi)
+- Còn trùng khi sập sau gửi, trước commit — chấp nhận
+"""
+level = "core"
+topics = ["idempotent-concurrency"]
+pitfall = true
+
+[[qa]]
+q = "Message nằm trong `order-confirmed_error`. Xử lý lại thế nào, và lúc nào thì không nên chuyển về?"
+a = """
+- Đọc header `MT-Fault-*` để biết lỗi gì, ở consumer nào
+- Sửa nguyên nhân (SMTP sống lại) → giao diện RabbitMQ, trang queue `_error` → **Move messages** về `order-confirmed` (cần plugin `rabbitmq_shovel` + `rabbitmq_shovel_management`)
+- Lỗi do chính message (địa chỉ bị từ chối) chuyển về sẽ **quay lại** `_error` → sửa dữ liệu / Purge
+- Consumer idempotent nên chuyển lại message đã xử lý cũng không gửi trùng
+"""
+level = "basic"
+topics = ["dead-letter"]
+
+[[qa]]
+q = "Gateway đã kiểm JWT, sao TicketHub vẫn phải kiểm? Route YARP không ghi `AuthorizationPolicy` thì sao?"
+a = """
+- Phòng thủ nhiều lớp: ai vào được network nội bộ gọi thẳng service (đã thử: gọi thẳng `api:8080` không token → 401 nhờ TicketHub tự kiểm); cấu hình gateway có thể sai
+- Service cần **danh tính** trong token (`sub`) để kiểm ban tổ chức, gắn đơn — gateway không làm thay
+- Route không ghi policy → YARP **cho qua** (không có fallback policy) → chỉ còn service chặn; nên ghi policy cho mọi route, kể cả `anonymous`
+"""
+level = "core"
+topics = ["gateway-auth"]
+
+[[qa]]
+q = "Sau gateway, TicketHub thấy IP và Host gì? Sửa thế nào cho đúng mà không bị giả mạo?"
+a = """
+- Thấy IP **gateway** và `Host: api:8080` → log sai người, rate limit theo IP gộp mọi khách, URL tuyệt đối ra địa chỉ nội bộ
+- Sửa: `app.UseForwardedHeaders` đọc `X-Forwarded-For` / `-Proto` / `-Host`, **chỉ** tin proxy khai báo (`KnownIPNetworks` = subnet cố định của compose), `ForwardLimit = 1`
+- Không khai báo → header bị **lặng lẽ bỏ qua** (mặc định chỉ tin loopback)
+- YARP ghi đè `X-Forwarded-*` client tự gửi → header giả không lọt
+"""
+level = "core"
+topics = ["forwarded-headers"]
+pitfall = true
+
+[[qa]]
+q = "Retry chồng nhiều lớp gây ra gì? Gọi Notification bằng HTTP qua job Hangfire thì đặt retry ở đâu?"
+a = """
+- Số lần gọi **nhân** lên: Hangfire 10 lượt × Polly (1 + 3) = **40** lời gọi cho một email lỗi; nhiều tầng (3 × 3 × 3) → **retry storm** dội đúng lúc service yếu
+- Lớp ngoài, bền (Hangfire, queue) lo lỗi **kéo dài**, sống qua khởi động lại
+- Lớp trong (Polly) **ít lần, tổng thời gian ngắn** (retry 2, tổng 15 giây) — xử lý lỗi thoáng qua trong vài giây thay vì chờ lượt Hangfire sau
+"""
+level = "core"
+topics = ["retry-layers"]
+
+[[qa]]
+q = "Gateway nên làm gì khi service phía sau treo / chết? Phân biệt 502, 503, 504."
+a = """
+- Đặt **timeout** cluster (`HttpRequest.ActivityTimeout` 10 giây — mặc định 100 giây)
+- **Active health check** `/health` + `AvailableDestinationsPolicy: HealthyAndUnknown` → service chết thì trả lỗi **ngay**
+- **502**: service từ chối kết nối / phản hồi hỏng; **504**: kết nối được, không trả lời kịp; **503**: gateway biết trước không còn destination dùng được
+- Không retry `POST` ở gateway: request có thể đã xử lý rồi mới timeout
+"""
+level = "core"
+topics = ["gateway-timeout-health"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "gRPC trả `SendResult { already_sent = false }`. grpcurl in ra gì?"
+options = [
+    "`{ \"already_sent\": false }`",
+    "**`{}` — proto3 không gửi giá trị mặc định, message dài 0 byte**",
+    "Lỗi `Unknown` vì thiếu trường",
+    "`null`",
+]
+answer = "B"
+explain = "Proto3 bỏ qua `false`, `0`, `\"\"`, danh sách rỗng khi ghi → bên nhận không phân biệt \"gửi false\" với \"không gửi\". Cần phân biệt thì `optional` / `google.protobuf.BoolValue`. Lần hai (đã gửi) in `{ \"already_sent\": true }`."
+level = "basic"
+topics = ["grpc-proto"]
+pitfall = true
+
+[[quiz]]
+q = "Notification chạy `dotnet run` cổng `http://localhost:5300` (Kestrel mặc định `Http1AndHttp2`, không TLS). `grpcurl -plaintext … :5300 list` ra gì?"
+options = [
+    "Danh sách service bình thường",
+    "`404 Not Found`",
+    "**`Failed to dial target host …: context deadline exceeded`**",
+    "`Unimplemented`",
+]
+answer = "C"
+explain = "Không TLS thì không có ALPN → cổng chỉ nói HTTP/1.1; grpcurl mở thẳng HTTP/2 (h2c) không được trả lời tới hết hạn. Client .NET báo `StatusCode.Internal … HTTP_1_1_REQUIRED`. Sửa: endpoint `Protocols: Http2` riêng."
+level = "core"
+topics = ["grpc-transport"]
+pitfall = true
+
+[[quiz]]
+q = "`Notification:Transport = Bus`. RabbitMQ tắt, khách bấm thanh toán. Chuyện gì xảy ra?"
+options = [
+    "Thanh toán 500 ngay, đơn quay về Pending",
+    "Thanh toán 200, email tới khi RabbitMQ bật lại",
+    "Thanh toán 200, MassTransit lưu message vào DB tự gửi sau",
+    "**Request treo (`Publish` chờ kết nối), đơn đã `Confirmed`, client hủy thì event mất hẳn**",
+]
+answer = "D"
+explain = "Đã thử: 499 sau 198 giây, đơn Confirmed (lưu trước khi publish), bật RabbitMQ lại cũng không có email. RabbitMQ chỉ giữ hộ message **đã nhận được**. Sửa: Outbox (#68) — lưu event cùng transaction với đơn."
+level = "core"
+topics = ["masstransit-publish-consume"]
+pitfall = true
+
+[[quiz]]
+q = "`Transport = Bus`, Notification tắt, khách thanh toán rồi 1 phút sau bật Notification. Kết quả?"
+options = [
+    "**Thanh toán 200; message nằm chờ trong queue `order-confirmed`, Notification bật lên là nhận ngay**",
+    "Thanh toán lỗi vì không có consumer",
+    "Message vào `_error` ngay vì không có consumer",
+    "Message mất vì exchange không lưu",
+]
+answer = "A"
+explain = "Queue durable đã bind từ lần Notification chạy trước → message chờ (Ready 1). Không có lịch retry như Hangfire — RabbitMQ đẩy cho consumer vừa kết nối. Exchange không lưu chỉ đúng khi **chưa có binding** (broker mới)."
+level = "basic"
+topics = ["masstransit-publish-consume"]
+
+[[quiz]]
+q = "Compose có service `rabbitmq` + volume nhưng **không** đặt `hostname`. `docker compose up -d --force-recreate rabbitmq` thì queue cũ còn không?"
+options = [
+    "Còn — volume giữ dữ liệu",
+    "Còn nhưng message chờ bị xóa",
+    "**Như mất: dữ liệu lưu theo tên node `rabbit@<hostname>`, container mới hostname khác (ID container) → node mới không thấy**",
+    "Container không khởi động được",
+]
+answer = "C"
+explain = "Đã thử: volume có cả `rabbit@rabbitmq` lẫn `rabbit@8409e233481f`; đặt lại đúng hostname → queue quay lại. Luôn `hostname: rabbitmq` từ đầu."
+level = "basic"
+topics = ["rabbitmq-basics"]
+pitfall = true
+
+[[quiz]]
+q = "Consumer cấu hình `retry.Intervals(1, 5, 15)`. SMTP tắt 8 giây rồi bật lại. Email có gửi được không?"
+options = [
+    "Có — thử lại sau 1, 5, 15 giây",
+    "**Không — overload `int` tính bằng mili-giây: 3 lần thử trong ~21 ms, hết lượt trước khi SMTP sống lại → `_error`**",
+    "Có — MassTransit tự đổi sang giây",
+    "Không build được",
+]
+answer = "B"
+explain = "`Intervals(params int[])` = mili-giây; `Intervals(params TimeSpan[])` mới là khoảng thời gian. Viết `TimeSpan.FromSeconds(1), …(5), …(15)`."
+level = "basic"
+topics = ["consumer-retry"]
+pitfall = true
+
+[[quiz]]
+q = "Message có `customerEmail = \"khong-phai-email\"` cứ retry 3 lần vô ích. `Ignore` exception nào để nó vào `_error` ngay?"
+options = [
+    "`MimeKit.ParseException`",
+    "`FormatException`",
+    "`ArgumentException`",
+    "**`SmtpCommandException` với `ErrorCode == SmtpErrorCode.RecipientNotAccepted`**",
+]
+answer = "D"
+explain = "MimeKit **chấp nhận** địa chỉ không có tên miền; máy chủ SMTP (Mailpit) mới từ chối ở `RCPT TO`: `5.1.3 The address is not a valid RFC 5321 address`. Lọc theo `ErrorCode` để vẫn retry lỗi SMTP tạm thời (4xx). Đọc `MT-Fault-ExceptionType` thật trước khi viết `Ignore`."
+level = "basic"
+topics = ["consumer-retry"]
+
+[[quiz]]
+q = "Code \"SELECT kiểm tra → gửi → INSERT\", có retry. Phát 5 message cùng `orderId` liền nhau, chạy 3 lần. Kết quả đo được?"
+options = [
+    "**5, 1, 1 email — tùy thời điểm, lần đầu (process vừa khởi động) khe hở rộng**",
+    "Luôn 1 email nhờ khóa chính",
+    "Luôn 5 email",
+    "0 email vì lỗi trùng khóa",
+]
+answer = "A"
+explain = "Race phụ thuộc thời điểm: test vài lần thấy đúng không có nghĩa là đúng. Bản thua race lỗi trùng khóa → retry → `alreadySent`. Sửa bằng giữ chỗ (`INSERT … ON CONFLICT DO NOTHING` trong transaction) → luôn 1."
+level = "basic"
+topics = ["idempotent-concurrency"]
+
+[[quiz]]
+q = "Route YARP ghi `\"AuthorizationPolicy\": \"tickethub-api\"` nhưng code chỉ đăng ký policy `tickethub.api`. Chuyện gì xảy ra?"
+options = [
+    "Route cho qua như `anonymous`",
+    "Mọi request qua route đó nhận 403",
+    "**Gateway không khởi động: `Authorization policy 'tickethub-api' not found for route 'api'`**",
+    "YARP dùng default policy thay thế",
+]
+answer = "C"
+explain = "YARP kiểm cấu hình lúc khởi động (và lúc nạp lại `appsettings.json` khi đang chạy: `Failed to apply the new config`, giữ cấu hình cũ). Lỗi lộ ngay lúc deploy."
+level = "basic"
+topics = ["yarp-routing", "gateway-auth"]
+
+[[quiz]]
+q = "Route giữ vé có rate limit 5 lần / 10 giây theo `sub`. Gửi 7 `POST /api/orders` (body `{\"items\":[]}`) liền nhau. Kết quả?"
+options = [
+    "7 lần 400",
+    "**5 lần 400 (TicketHub trả, body sai) + 2 lần 429 (gateway chặn, không có `Retry-After`)**",
+    "5 lần 201 + 2 lần 503",
+    "5 lần 400 + 2 lần 429 kèm `Retry-After: 10`",
+]
+answer = "B"
+explain = "Request tới TicketHub vẫn tính vào giới hạn dù bị 400. Log TicketHub đúng 5 dòng. Fixed window limiter không tự thêm `Retry-After` — muốn có thì tự gắn trong `OnRejected`. `UseRateLimiter` phải sau `UseAuthorization` để biết `sub`."
+level = "basic"
+topics = ["gateway-rate-limit"]
+
+[[quiz]]
+q = "`AddHttpClient(c => c.Timeout = TimeSpan.FromSeconds(10)).AddStandardResilienceHandler()`. Notification lỗi mỗi lần sau ~5 giây. Một lời gọi kéo dài bao lâu?"
+options = [
+    "Bị cắt ở 10 giây (`HttpClient.Timeout`)",
+    "5 giây — không retry",
+    "100 giây — timeout mặc định",
+    "**~22 giây, 4 lần gọi — handler đặt `HttpClient.Timeout` thành vô hạn, chỉ `TotalRequestTimeout` (30 giây) giới hạn**",
+]
+answer = "D"
+explain = "Đã kiểm: `client.Timeout` đọc ra `-00:00:00.0010000` sau khi thêm handler. Muốn giới hạn → `options.TotalRequestTimeout.Timeout`. Đặt tổng 15 giây + retry 2 → chỉ 2 lần gọi (lần ba bị tổng thời gian cắt)."
+level = "core"
+topics = ["standard-resilience"]
+pitfall = true
+
+[[quiz]]
+q = "Cluster YARP có **một** destination, bật active health check (không đặt `AvailableDestinationsPolicy`). `api` bị pause, gateway đã đánh dấu Unhealthy. Request tiếp theo?"
+options = [
+    "**Vẫn gửi vào `api`: chờ `ActivityTimeout` rồi 504 — mặc định `HealthyOrPanic` dùng tất cả khi không còn destination khỏe**",
+    "503 ngay",
+    "502 ngay",
+    "Gateway tự retry sang destination khác",
+]
+answer = "A"
+explain = "Health check có thể sai → YARP mặc định \"thà thử còn hơn chắc chắn lỗi\". `HealthyAndUnknown` → 503 trong vài ms. Với nhiều destination, mặc định vẫn bỏ qua instance chết."
+level = "basic"
+topics = ["gateway-timeout-health"]
+
+[[quiz]]
+q = "Thêm `networks: default: ipam … subnet` vào compose khi stack đang chạy, `docker compose up -d --build`. `migrate` lỗi `Resource temporarily unavailable` khi tìm `db`. Vì sao?"
+options = [
+    "Postgres chưa healthy",
+    "Secret connection string sai",
+    "**Container không đổi cấu hình (`db`, `redis`…) được nối sang network mới nhưng mất tên service → `db` không phân giải được**",
+    "Subnet trùng mạng của máy",
+]
+answer = "C"
+explain = "Đã gặp: `DNSNames` của `db` chỉ còn `tickethub-db-1`; `rabbitmq` vẫn phân giải nhờ `hostname`. Sửa: `docker compose down` rồi `up -d`, hoặc `up -d --force-recreate` (volume giữ nguyên)."
+level = "basic"
+topics = ["compose-networking"]

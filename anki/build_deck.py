@@ -58,6 +58,7 @@ SECTIONS = {
     "23-microservices": "23. Microservices",
     "24-containerization": "24. Containerization",
     "25-auth-oauth": "25. Auth OAuth",
+    "26-service-communication": "26. Service Communication",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -87,6 +88,7 @@ TARGETS = {
     "23-microservices": (22, 30),
     "24-containerization": (22, 30),
     "25-auth-oauth": (22, 30),
+    "26-service-communication": (30, 40),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -195,6 +197,13 @@ EXPECTED_TOPICS = {
         "oauth-vs-oidc", "client-types", "auth-code-pkce", "client-credentials", "discovery-jwks", "jwt-structure",
         "token-types", "claims", "refresh-rotation", "revocation", "jwtbearer-validation", "token-validation-params",
         "rejection-diagnostics", "scope-policy", "fallback-policy", "jwt-testing",
+    ],
+    "26-service-communication": [
+        "service-vs-module", "sync-vs-async", "hangfire-http", "idempotent-receiver", "grpc-proto", "grpc-transport",
+        "grpc-vs-rest", "rabbitmq-basics", "masstransit-publish-consume", "message-contract", "competing-vs-fanout",
+        "at-least-once", "consumer-retry", "dead-letter", "idempotent-concurrency", "api-gateway", "yarp-routing",
+        "gateway-auth", "gateway-rate-limit", "forwarded-headers", "retry-layers", "standard-resilience",
+        "gateway-timeout-health", "compose-networking",
     ],
 }
 
