@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 68 | 110 |
+| Tất cả | 69 | 110 |
 | 🔴 Bắt buộc | 45 | 71 |
-| ⭐ Trọng tâm | 21 | 37 |
+| ⭐ Trọng tâm | 22 | 37 |
 
-**Đang học:** #67 — ⭐ Resilience giữa các service: retry, circuit breaker, timeout (Microsoft.Extensions.Http.Resilience / Polly) (tiếp theo theo thứ tự)
+**Đang học:** #68 — ⭐ Outbox pattern: lưu event cùng transaction với dữ liệu rồi mới gửi qua RabbitMQ (MassTransit Outbox) (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -236,7 +236,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Consumer lỗi được retry rồi vào DLQ; nhận trùng message không tạo dữ liệu lặp
 - [x] **#66** ⭐ API Gateway bằng YARP + xác thực tập trung bằng chính Identity Server của mình (JWT, scope cho từng service) · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: Client gọi qua gateway, token từ Identity Server được kiểm tra ở từng service
-- [ ] **#67** ⭐ Resilience giữa các service: retry, circuit breaker, timeout (Microsoft.Extensions.Http.Resilience / Polly) · 🟡 Nên học · 60′
+- [x] **#67** ⭐ Resilience giữa các service: retry, circuit breaker, timeout (Microsoft.Extensions.Http.Resilience / Polly) · 🟡 Nên học · 60′ ✅ **xong** → [src/26_ServiceCommunication](../src/26_ServiceCommunication/)
   - Kết quả: Tắt 1 service thì service gọi nó trả lỗi nhanh thay vì treo, log được trạng thái circuit
 
 ## Microservices — Nhất quán dữ liệu
