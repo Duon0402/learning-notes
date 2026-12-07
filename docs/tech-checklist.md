@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 73 | 110 |
+| Tất cả | 74 | 110 |
 | 🔴 Bắt buộc | 47 | 71 |
-| ⭐ Trọng tâm | 26 | 37 |
+| ⭐ Trọng tâm | 27 | 37 |
 
-**Đang học:** #72 — ⭐ .NET Aspire: chạy và quan sát hệ nhiều service khi dev (AppHost, dashboard, service discovery) (tiếp theo theo thứ tự)
+**Đang học:** #73 — ⭐ Kubernetes cơ bản: Pod, Deployment, Service, ConfigMap / Secret; chạy 2 service trên cluster local (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -255,7 +255,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Nền tảng chạy
 
-- [ ] **#72** ⭐ .NET Aspire: chạy và quan sát hệ nhiều service khi dev (AppHost, dashboard, service discovery) · ⚪ Tuỳ chọn · 90′
+- [x] **#72** ⭐ .NET Aspire: chạy và quan sát hệ nhiều service khi dev (AppHost, dashboard, service discovery) · ⚪ Tuỳ chọn · 90′ ✅ **xong** → [src/29_Orchestration](../src/29_Orchestration/)
   - Kết quả: Cả hệ thống chạy bằng 1 AppHost, xem được log / trace trên dashboard
 - [ ] **#73** ⭐ Kubernetes cơ bản: Pod, Deployment, Service, ConfigMap / Secret; chạy 2 service trên cluster local · 🟡 Nên học · 150′
   - Kết quả: 2 service chạy trên K8s local (kind hoặc Docker Desktop), gọi được nhau qua Service
