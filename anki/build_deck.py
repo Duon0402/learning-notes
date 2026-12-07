@@ -60,6 +60,7 @@ SECTIONS = {
     "25-auth-oauth": "25. Auth OAuth",
     "26-service-communication": "26. Service Communication",
     "27-data-consistency": "27. Data Consistency",
+    "28-observability": "28. Observability",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -91,6 +92,7 @@ TARGETS = {
     "25-auth-oauth": (22, 30),
     "26-service-communication": (30, 40),
     "27-data-consistency": (16, 24),
+    "28-observability": (18, 26),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -210,6 +212,11 @@ EXPECTED_TOPICS = {
     "27-data-consistency": [
         "dual-write", "transactional-outbox", "outbox-guarantees", "masstransit-outbox-setup", "publish-before-save",
         "saga-basics", "compensation", "choreography", "orchestration-state-machine", "saga-comparison", "saga-persistence",
+    ],
+    "28-observability": [
+        "three-pillars", "trace-span-traceid", "traceid-propagation", "masstransit-listener", "serilog-seq",
+        "correlation-vs-traceid", "otel-components", "otlp-exporter", "otel-setup", "reading-trace", "sampler",
+        "metrics-export", "liveness-readiness", "degraded-status", "health-json",
     ],
 }
 

@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 72 | 110 |
-| 🔴 Bắt buộc | 46 | 71 |
-| ⭐ Trọng tâm | 25 | 37 |
+| Tất cả | 73 | 110 |
+| 🔴 Bắt buộc | 47 | 71 |
+| ⭐ Trọng tâm | 26 | 37 |
 
-**Đang học:** #71 — ⭐ OpenTelemetry: distributed tracing, metrics và health check cho từng service (tiếp theo theo thứ tự)
+**Đang học:** #72 — ⭐ .NET Aspire: chạy và quan sát hệ nhiều service khi dev (AppHost, dashboard, service discovery) (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -250,7 +250,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [x] **#70** ⭐ Log tập trung (Serilog + Seq) và correlation id xuyên nhiều service · 🟡 Nên học · 60′ ✅ **xong** → [src/28_Observability](../src/28_Observability/)
   - Kết quả: Tìm theo 1 correlation id thấy đủ log của 1 request qua mọi service
-- [ ] **#71** ⭐ OpenTelemetry: distributed tracing, metrics và health check cho từng service · 🔴 Bắt buộc · 150′
+- [x] **#71** ⭐ OpenTelemetry: distributed tracing, metrics và health check cho từng service · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/28_Observability](../src/28_Observability/)
   - Kết quả: Health check endpoint cho mỗi service + 1 trace xuyên 2 service xem được trên công cụ tracing
 
 ## Microservices — Nền tảng chạy

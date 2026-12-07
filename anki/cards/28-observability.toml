@@ -1,0 +1,303 @@
+# 28. Microservices — Observability (buổi #70–71)
+# Phiên bản tham chiếu: TicketHub .NET 10 (Gateway YARP, TicketHub.Api, Notification); Serilog.AspNetCore 10.0.0, Serilog.Sinks.Seq 9.1.0; OpenTelemetry .NET 1.21.0; Aspire Dashboard 13.6.5; MassTransit 8.5.12
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Ba trụ observability: log, trace, metrics"
+explain = """
+| | Trả lời | Ví dụ TicketHub |
+|---|---|---|
+| **Log** | Chuyện gì đã xảy ra, chi tiết | `Email for order … sent` (Seq) |
+| **Trace** | Một request đi qua **đâu**, mỗi đoạn **mất bao lâu** | Thanh toán 657 ms, cổng thanh toán 174 ms |
+| **Metrics** | Hệ thống **tổng thể** thế nào theo thời gian | Request / giây, p95, % lỗi, GC |
+
+Phối hợp: metrics báo chậm → mở trace chậm → lọc log theo TraceId của trace đó.
+"""
+level = "core"
+topics = ["three-pillars"]
+
+[[theory]]
+term = "Span, trace, TraceId, `traceparent`"
+explain = """
+```text
+traceparent: 00-55f54809849c29292baab2184d0bc377-85073a5853f045df-01
+                └────────── TraceId ───────────┘ └─ SpanId ─┘ └ cờ
+```
+- **Span**: một đoạn việc (request HTTP, câu SQL, gửi / nhận message) — bắt đầu, kết thúc, `ParentSpanId`
+- **Trace**: cây span của **một** request, chung TraceId
+- .NET: `Activity` = span, `Activity.Current` mang TraceId; Serilog tự gắn `TraceId` / `SpanId` vào mọi log
+"""
+level = "core"
+topics = ["trace-span-traceid"]
+
+[[theory]]
+term = "TraceId đi qua từng chặng của TicketHub"
+explain = """
+| Chặng | Cơ chế |
+|---|---|
+| Client → Gateway | ASP.NET Core đọc `traceparent` (không có → trace mới) |
+| Gateway → TicketHub | YARP / HttpClient gắn `traceparent` — tự động |
+| TicketHub → outbox → RabbitMQ | MassTransit ghi header `MT-Activity-Id`, **nằm cả trong `outbox_message.headers`** |
+| RabbitMQ → Notification | MassTransit đọc header, tạo span con |
+
+Chặng MassTransit **chỉ chạy khi nguồn `MassTransit` có listener** (listener tự viết ở #70, hoặc OTel `AddSource("MassTransit")`).
+"""
+level = "core"
+topics = ["traceid-propagation", "masstransit-listener"]
+
+[[theory]]
+term = "Log tập trung với Serilog + Seq"
+explain = """
+```csharp
+builder.Services.AddSerilog((services, logger) => logger
+    .ReadFrom.Configuration(builder.Configuration)
+    .ReadFrom.Services(services));
+app.UseSerilogRequestLogging();
+```
+- `appsettings.json`: `WriteTo` (Console, Seq), `Properties.Application` = tên service
+- Compose ghi đè địa chỉ Seq theo **chỉ số** sink: `Serilog__WriteTo__1__Args__serverUrl`
+- Seq lọc: `Application = 'Notification'`, `@TraceId = '…'`
+"""
+level = "core"
+topics = ["serilog-seq"]
+
+[[theory]]
+term = "OpenTelemetry — các thành phần"
+explain = """
+| Phần | Vai trò | TicketHub |
+|---|---|---|
+| **Resource** | Dữ liệu của ai | `AddService("tickethub-api")` |
+| **Instrumentation** | Chỗ sinh span / số đo | ASP.NET Core, HttpClient, runtime; `AddSource("MassTransit", "Npgsql", "Yarp.ReverseProxy")`, `AddMeter("MassTransit")` |
+| **Sampler** | Giữ / bỏ span | `ParentBasedSampler(DropRootSpansSampler)` |
+| **Exporter** | Gửi đi đâu | `AddOtlpExporter()` → Aspire Dashboard |
+
+Chuẩn mở, không gắn hãng; **OTLP** là giao thức mọi backend hiểu → đổi backend chỉ đổi `OTEL_EXPORTER_OTLP_ENDPOINT`.
+"""
+level = "core"
+topics = ["otel-components", "otlp-exporter"]
+
+[[theory]]
+term = "Cấu hình OpenTelemetry cho một service"
+explain = """
+```csharp
+services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService(serviceName))
+    .WithTracing(t => t
+        .SetSampler(new ParentBasedSampler(new DropRootSpansSampler(dropRootSpans)))
+        .AddAspNetCoreInstrumentation(o => o.Filter = http => !http.Request.Path.StartsWithSegments("/health"))
+        .AddHttpClientInstrumentation()
+        .AddSource(activitySources)
+        .AddOtlpExporter())
+    .WithMetrics(m => m
+        .AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation()
+        .AddMeter(meters)
+        .AddOtlpExporter());
+```
+Mỗi service gọi **một lần**, trong `Program.cs` của chính nó. Metrics xuất mỗi **60 giây**; trace gửi gần như ngay.
+"""
+level = "core"
+topics = ["otel-setup", "metrics-export"]
+
+[[theory]]
+term = "Sampler lọc trace rác: `ParentBasedSampler` + sampler theo tên"
+explain = """
+Việc nền (Hangfire quét DB → `postgresql`, `CONNECT tickethub`; YARP health check → `proxy.cluster_health_checks`) tạo **trace gốc** mỗi vài giây.
+
+- `ParentBasedSampler`: span **có cha** → theo quyết định của cha; chỉ span **gốc** mới hỏi sampler bên trong
+- `DropRootSpansSampler`: tên span gốc khớp tiền tố → `Drop`
+- Kết quả đo: Api ~140 trace / phút → 0; SQL **trong** request thanh toán vẫn giữ
+- Production: `TraceIdRatioBasedSampler(0.1)` trong `ParentBased` → giữ 10%, cả trace cùng giữ / bỏ
+"""
+level = "core"
+topics = ["sampler"]
+
+[[theory]]
+term = "Health check: `/health/live` vs `/health/ready`"
+explain = """
+| | live | ready |
+|---|---|---|
+| Hỏi | Process còn sống? | Nhận traffic được không? |
+| Kiểm | Không gì (`Predicate = _ => false`) | DB (`AddDbContextCheck`), RabbitMQ (`masstransit-bus`, MassTransit tự thêm) |
+| Hỏng → orchestrator | **Restart** | **Ngừng gửi traffic** |
+| DB tắt (đã thử) | 200 | 503 |
+
+`ResponseWriter` trả JSON từng check. Mã mặc định: Healthy / **Degraded** → 200, Unhealthy → 503.
+"""
+level = "core"
+topics = ["liveness-readiness", "degraded-status", "health-json"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Không có OpenTelemetry, lọc `@TraceId` của một lần thanh toán trong Seq chỉ thấy Gateway + TicketHub, thiếu Notification. Vì sao, sửa thế nào?"
+a = """
+- MassTransit tạo `Activity` qua `ActivitySource "MassTransit"` **chỉ khi nguồn đó có listener**; không ai nghe → không Activity → message không có `MT-Activity-Id` → Notification bắt đầu trace mới
+- Không lỗi nào — chuỗi đứt im lặng (message `headers: {}`)
+- Sửa: `ActivitySource.AddActivityListener` cho nguồn `MassTransit` ở **cả bên gửi lẫn bên nhận**, hoặc OTel `AddSource("MassTransit")`
+- Header nằm cùng message trong outbox → gửi muộn vẫn đúng TraceId
+"""
+level = "core"
+topics = ["masstransit-listener", "traceid-propagation"]
+pitfall = true
+
+[[qa]]
+q = "Dán cả ba lời gọi `AddTelemetry(\"tickethub-api\" / \"notification\" / \"gateway\", …)` vào `Program.cs` của TicketHub.Api. Hậu quả?"
+a = """
+- Gateway và Notification **không có OTel** → trace thanh toán chỉ còn phần Api, đứt cả hai đầu
+- Api đăng ký OTel ba lần; `AddService` gọi sau cùng thắng → Api hiện trên dashboard dưới tên **`gateway`** (đã thấy: 292 span SQL của Hangfire "thuộc gateway")
+- Mỗi service là một process riêng → mỗi `Program.cs` tự gọi **một** `AddTelemetry` với tên của mình
+"""
+level = "core"
+topics = ["otel-setup"]
+pitfall = true
+
+[[qa]]
+q = "`X-Correlation-Id` (TicketHub #35–36) và TraceId W3C khác nhau thế nào? Tìm hành trình một request qua nhiều service dùng cái nào?"
+a = """
+- `X-Correlation-Id`: middleware tự viết, chỉ trong TicketHub, mỗi kênh phải tự chuyển; hợp để trả client làm "mã yêu cầu"
+- TraceId: chuẩn W3C Trace Context, .NET / YARP / HttpClient / MassTransit tự chuyển, công cụ tracing hiểu
+- Xuyên service → dùng **TraceId**
+"""
+level = "basic"
+topics = ["correlation-vs-traceid"]
+
+[[qa]]
+q = "Đọc trace thanh toán (gateway → api → notification): span nào dài nhất ở TicketHub, Notification nằm trong hay sau request, vì sao?"
+a = """
+- Dài nhất (ngoài span request 657 ms): **HttpClient `POST` tới cổng thanh toán** ~174 ms (có Polly bên trong) → chỗ đáng tối ưu
+- Notification nằm **sau** request: request chỉ ghi outbox (`outbox send`), dịch vụ nền gửi sau (`outbox process` → `send`) khi khách đã nhận 200
+- Vẫn một trace vì `MT-Activity-Id` đi cùng message trong outbox
+"""
+level = "basic"
+topics = ["reading-trace"]
+
+[[qa]]
+q = "Liveness có nên kiểm DB không? Khi nào cho `Degraded` trả 503?"
+a = """
+- **Không**: DB chết → mọi instance fail liveness → restart hàng loạt, DB vẫn chết, chỉ thêm tải khởi động. DB để ở **readiness** → ngừng nhận traffic, tự nhận lại khi DB về
+- `Degraded` mặc định 200 → LB coi là khỏe. Giữ 200 khi vẫn phục vụ phần chính (Notification mất RabbitMQ: message chờ trong broker / outbox)
+- Đổi 503 khi Degraded nghĩa là không nên nhận traffic: `ResultStatusCodes[HealthStatus.Degraded] = 503`, hoặc check đăng ký `failureStatus: Unhealthy`
+- App khởi động lâu → **startup probe** để liveness không giết sớm
+"""
+level = "core"
+topics = ["liveness-readiness", "degraded-status"]
+
+[[qa]]
+q = "TicketHub thay `MapHealthChecks(\"/health\")` bằng chỉ `/health/live` + `/health/ready`. `docker compose up` ra sao?"
+a = """
+- Healthcheck của compose vẫn gọi `wget http://localhost:8080/health` → **404** → `api` unhealthy
+- `gateway` có `depends_on: api: service_healthy` → **không khởi động**
+- Sửa: giữ `/health` (và `AllowAnonymous` vì TicketHub có fallback policy — thiếu thì 401, vẫn unhealthy), hoặc đổi healthcheck sang `/health/ready`
+"""
+level = "basic"
+topics = ["liveness-readiness"]
+pitfall = true
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Câu hỏi nào **metrics** trả lời tốt nhất?"
+options = [
+    "**p95 thời gian xử lý `/api/orders` trong một giờ qua có tăng không**",
+    "Request thanh toán lúc 10:05 chậm ở chặng nào",
+    "Email của đơn `01a2…` có được gửi không, lỗi gì",
+    "Gateway có chuyển `traceparent` sang TicketHub không",
+]
+answer = "A"
+explain = "Metrics = con số gộp theo thời gian. Chặng chậm của **một** request → trace; chi tiết một sự kiện → log."
+level = "basic"
+topics = ["three-pillars"]
+
+[[quiz]]
+q = "Thêm OpenTelemetry với `AddSource(\"MassTransit\")` rồi xóa `ActivityListener` tự viết của #70. Kết quả?"
+options = [
+    "Trace đứt ở RabbitMQ, phải giữ listener",
+    "**Trace vẫn nối sang Notification và log Seq vẫn có TraceId — `AddSource` chính là một listener cho nguồn đó**",
+    "Trace nối nhưng log Seq mất TraceId",
+    "Mỗi message bị gửi hai lần",
+]
+answer = "B"
+explain = "Seq và trace cùng lấy TraceId từ `Activity.Current` → cùng còn / cùng mất. Đã kiểm: trace 18 span đủ 3 service, Seq 21 log của cả ba."
+level = "core"
+topics = ["masstransit-listener"]
+
+[[quiz]]
+q = "Muốn chuyển từ Aspire Dashboard sang Grafana Tempo mà không sửa code. Đổi gì?"
+options = [
+    "Thay `AddOtlpExporter()` bằng exporter riêng của Grafana",
+    "Thêm `AddSource(\"Tempo\")`",
+    "**Biến môi trường `OTEL_EXPORTER_OTLP_ENDPOINT` trỏ tới Tempo (hoặc Collector)**",
+    "Đổi `service.name` của từng service",
+]
+answer = "C"
+explain = "OTLP là giao thức chuẩn mọi backend hiểu — lý do dùng OTLP thay exporter của một hãng."
+level = "basic"
+topics = ["otlp-exporter"]
+
+[[quiz]]
+q = "Dùng `ParentBasedSampler(new DropRootSpansSampler([\"postgresql\", \"CONNECT\"]))`. Câu SQL **bên trong** request `POST /pay` thì sao?"
+options = [
+    "Bị bỏ vì tên span là `postgresql`",
+    "Bị bỏ cùng cả trace thanh toán",
+    "Chỉ giữ câu SQL đầu tiên",
+    "**Được giữ — span có cha theo quyết định của cha, sampler bên trong chỉ được hỏi cho span gốc**",
+]
+answer = "D"
+explain = "Chỉ SQL chạy nền (Hangfire) — không cha, là span gốc — mới bị lọc. Đã đo: trace thanh toán vẫn đủ span `postgresql`."
+level = "core"
+topics = ["sampler"]
+
+[[quiz]]
+q = "Chỉ đặt `dropRootSpans = [\"postgresql\"]` ở TicketHub. Danh sách Traces còn rác gì?"
+options = [
+    "**`CONNECT tickethub` (Npgsql mở kết nối cho Hangfire) và `proxy.cluster_health_checks` của Gateway**",
+    "Không còn gì",
+    "Chỉ còn `GET /health`",
+    "Chỉ còn trace của Notification",
+]
+answer = "A"
+explain = "Thêm tiền tố `CONNECT` ở TicketHub; health check chủ động của YARP nằm ở **Gateway** → lọc bằng sampler của Gateway. `/health` đã bị `Filter` bỏ."
+level = "basic"
+topics = ["sampler"]
+pitfall = true
+
+[[quiz]]
+q = "Service vừa khởi động, dashboard có trace nhưng mục Metrics trống. Lý do có khả năng nhất?"
+options = [
+    "Thiếu `AddRuntimeInstrumentation()`",
+    "**Metrics gom và xuất mỗi 60 giây — đợi một chu kỳ**",
+    "OTLP không hỗ trợ metrics",
+    "Sampler đã bỏ metrics",
+]
+answer = "B"
+explain = "Trace gửi theo lô vài giây; metrics xuất theo chu kỳ (mặc định 60 giây). Sampler chỉ áp dụng cho trace."
+level = "basic"
+topics = ["metrics-export"]
+
+[[quiz]]
+q = "RabbitMQ tắt. `/health/ready` của Notification (check `masstransit-bus`, `notification-db`) trả gì?"
+options = [
+    "503 `Unhealthy`",
+    "Timeout vì check treo",
+    "**200 với `\"status\":\"Degraded\"` — `masstransit-bus: Degraded Endpoints: order-confirmed`**",
+    "404",
+]
+answer = "C"
+explain = "Mặc định `ResultStatusCodes` map Degraded → 200; công cụ chỉ nhìn mã HTTP sẽ coi là khỏe. JSON từng check (`ResponseWriter`) mới cho thấy check nào hỏng."
+level = "core"
+topics = ["degraded-status", "health-json"]
+pitfall = true
+
+[[quiz]]
+q = "DB tắt. `/health/live` và `/health/ready` của TicketHub trả gì?"
+options = [
+    "Cả hai 503",
+    "Cả hai 200",
+    "live 503, ready 200",
+    "**live 200 (`checks: {}`), ready 503**",
+]
+answer = "D"
+explain = "live dùng `Predicate = _ => false` — không chạy check nào → orchestrator không restart; ready chạy `*-db` → 503 → ngừng gửi traffic."
+level = "core"
+topics = ["liveness-readiness"]
