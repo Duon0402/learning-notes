@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 75 | 110 |
-| 🔴 Bắt buộc | 47 | 71 |
-| ⭐ Trọng tâm | 28 | 37 |
+| Tất cả | 76 | 110 |
+| 🔴 Bắt buộc | 48 | 71 |
+| ⭐ Trọng tâm | 29 | 37 |
 
-**Đang học:** #109 — ⭐ PROJECT: đưa TicketHub lên Kubernetes local và scale (tiếp theo theo thứ tự)
+**Đang học:** #74 — ⭐ Ôn phỏng vấn microservices: 20 câu kinh điển + trình bày kiến trúc project trong 5 phút (tiếp theo theo thứ tự)
 
 ## Learn the Basics of C#
 
@@ -259,7 +259,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: Cả hệ thống chạy bằng 1 AppHost, xem được log / trace trên dashboard
 - [x] **#73** ⭐ Kubernetes cơ bản: Pod, Deployment, Service, ConfigMap / Secret; chạy 2 service trên cluster local · 🟡 Nên học · 150′ ✅ **xong** → [src/29_Orchestration](../src/29_Orchestration/)
   - Kết quả: 2 service chạy trên K8s local (kind hoặc Docker Desktop), gọi được nhau qua Service
-- [ ] **#109** ⭐ PROJECT: đưa TicketHub lên Kubernetes local và scale (học ngay sau #73) · 🔴 Bắt buộc · 150′
+- [x] **#109** ⭐ PROJECT: đưa TicketHub lên Kubernetes local và scale (học ngay sau #73) · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/29_Orchestration](../src/29_Orchestration/)
   - Kết quả: Mỗi service một Deployment, cấu hình qua ConfigMap / Secret, readiness / liveness probe dùng health check của #71; scale Booking lên 2 replica mà đặt vé vẫn đúng (cache dùng Redis, consumer idempotent, job nhả ghế không chạy trùng). RabbitMQ / Redis / DB trong cluster dùng manifest có sẵn
 
 ## Microservices — Chốt
