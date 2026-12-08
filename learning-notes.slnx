@@ -60,4 +60,8 @@
     <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Orders/SagaLab.Orders.csproj" />
     <Project Path="src/27_DataConsistency/SagaLab/SagaLab.Payment/SagaLab.Payment.csproj" />
   </Folder>
+  <Folder Name="/src/29_Orchestration/">
+    <Project Path="src/29_Orchestration/KubeLab/KubeLab.Quotes/KubeLab.Quotes.csproj" />
+    <Project Path="src/29_Orchestration/KubeLab/KubeLab.Web/KubeLab.Web.csproj" />
+  </Folder>
 </Solution>

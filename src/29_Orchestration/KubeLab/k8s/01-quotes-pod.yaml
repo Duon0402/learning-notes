@@ -1,0 +1,20 @@
+# Buổi #73 — bước 2 (tự viết): MỘT Pod chạy image kubelab-quotes:v1
+# - apiVersion: v1, kind: Pod
+# - metadata: name quotes-solo, namespace kubelab, label app: quotes-solo
+# - spec.containers: một container tên quotes, image kubelab-quotes:v1, containerPort 8080
+# Áp dụng: kubectl apply -f src/29_Orchestration/KubeLab/k8s/01-quotes-pod.yaml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quotes-solo
+  namespace: kubelab
+  labels:
+    app: quotes-solo
+spec:
+  containers:
+    - name: quotes
+      image: kubelab-quotes:v1
+      ports:
+        - containerPort: 8080
+

@@ -1,0 +1,17 @@
+# Buổi #73 — bước 4 (tự viết): Service "quotes" — tên cố định + cân bằng tải cho các pod app=quotes
+# - apiVersion: v1, kind: Service, namespace kubelab
+# - spec.selector: app: quotes
+# - spec.ports: port 80 (cổng của Service) → targetPort 8080 (cổng container)
+# Tên Service "quotes" chính là host mà Web gọi (Quotes__BaseUrl = http://quotes trong 04-web.yaml)
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: quotes
+  namespace: kubelab
+spec:
+  selector:
+    app: quotes
+  ports:
+    - port: 80
+      targetPort: 8080

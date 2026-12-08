@@ -1,0 +1,21 @@
+# Buổi #73 — bước 5 (tự viết): ConfigMap + Secret cho Quotes (hai object, ngăn bằng ---)
+# - ConfigMap quotes-config: data → Quotes__Greeting: "Xin chào từ ConfigMap"
+# - Secret quotes-secret (type Opaque): stringData → Quotes__ApiKey: "lab-key-123456"
+# Key dùng "__" → thành biến môi trường Quotes__Greeting → .NET đọc là Quotes:Greeting
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quotes-config
+  namespace: kubelab
+data:
+  Quotes__Greeting: "Xin chào từ ConfigMap"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: quotes-secret
+  namespace: kubelab
+type: Opaque
+stringData:
+  Quotes__ApiKey: "lab-key-123456"

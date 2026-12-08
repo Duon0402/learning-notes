@@ -1,0 +1,46 @@
+# Buổi #73 — bước 3 (tự viết): Deployment "quotes", 3 bản sao
+# - apiVersion: apps/v1, kind: Deployment, namespace kubelab
+# - spec.replicas: 3
+# - spec.selector.matchLabels: app: quotes   ← PHẢI khớp template.metadata.labels
+# - spec.template: giống phần metadata + spec của Pod ở bước 2 (bỏ name — Deployment tự đặt tên pod)
+# Xem 04-web.yaml làm mẫu.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quotes
+  namespace: kubelab
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: quotes
+  template: 
+    metadata:
+      labels:
+        app: quotes
+    spec:
+      containers:
+        - name: quotes
+          image: kubelab-quotes:v1
+          ports:
+            - containerPort: 8080
+          # Bước 5: mọi key của ConfigMap / Secret thành biến môi trường
+          envFrom:
+            - configMapRef:
+                name: quotes-config
+            - secretRef:
+                name: quotes-secret
+          # Bước 6: liveness lỗi → restart container; readiness lỗi → bỏ pod khỏi Service
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 1

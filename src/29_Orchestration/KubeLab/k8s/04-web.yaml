@@ -1,0 +1,37 @@
+# Buổi #73 — ĐÃ VIẾT SẴN: Deployment + Service cho KubeLab.Web. Đọc làm mẫu trước khi viết file của Quotes.
+# "---" ngăn nhiều object trong một file. Web gọi Quotes bằng tên Service: http://quotes (DNS của cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: kubelab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: kubelab-web:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - name: Quotes__BaseUrl
+              value: http://quotes
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: kubelab
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 8080
