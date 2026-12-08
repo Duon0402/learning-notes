@@ -1,0 +1,409 @@
+# 29. Orchestration — Aspire & Kubernetes (buổi #72–73, #109)
+# Phiên bản tham chiếu: TicketHub .NET 10; Aspire 13.6.5 (Aspire.AppHost.Sdk, Aspire.Hosting.PostgreSQL / Redis / RabbitMQ / Seq 13.6.5), Microsoft.Extensions.ServiceDiscovery.Yarp 10.11.1; kind 0.33 (Kubernetes v1.37.0), kubectl 1.36; KubeLab (Quotes + Web)
+
+# ================================================================ THEORY
+
+[[theory]]
+term = ".NET Aspire: AppHost, DCP, dashboard"
+explain = """
+| Phần | Việc |
+|---|---|
+| **AppHost** | Project C# (`Aspire.AppHost.Sdk`) mô tả hệ thống: resource + quan hệ. `dotnet run` AppHost = chạy **cả hệ** |
+| **DCP** (Developer Control Plane) | Chạy thật mô hình: tạo container, chạy project thành **process trên máy**, dựng proxy cổng, dọn khi dừng |
+| **Dashboard** | Trạng thái resource, biến môi trường, console log từng process, trace / metrics qua OTLP |
+
+TicketHub: 5 container (Postgres, Redis, RabbitMQ, Seq, Mailpit) + 3 process (api, notification, gateway) bằng một lệnh.
+
+Công cụ **lúc dev** — production vẫn là image + compose / Kubernetes.
+"""
+level = "core"
+topics = ["aspire-components"]
+
+[[theory]]
+term = "AppHost: `WithReference`, `WaitFor`, `WithEnvironment`"
+explain = """
+```csharp
+var db = builder.AddPostgres("postgres").WithDataVolume("tickethub-aspire-pgdata")
+    .AddDatabase("tickethub-db", "tickethub");
+builder.AddProject<Projects.TicketHub_Api>("tickethub-api")
+    .WithReference(db, connectionName: "TicketHub")
+    .WithEnvironment("Database__MigrateOnStartup", "true")
+    .WaitFor(db);
+```
+- `WithReference(x)`: đặt **biến môi trường** để tìm `x` — `ConnectionStrings__TicketHub=Host=localhost;Port=57399;…`, `services__tickethub-api__http__0`
+- `WaitFor(x)`: chỉ chạy khi `x` healthy (= `depends_on: service_healthy`)
+- `WithEnvironment(k, v)`: biến bất kỳ, giá trị có thể là endpoint chỉ biết lúc chạy (`seq.GetEndpoint("http")`)
+
+App **không biết** mình chạy dưới Aspire: biến môi trường đè `appsettings.Development.json`. Aspire còn đặt `OTEL_EXPORTER_OTLP_ENDPOINT` → `AddOtlpExporter()` sẵn có tự gửi về dashboard.
+"""
+level = "core"
+topics = ["aspire-resources", "aspire-env-config"]
+
+[[theory]]
+term = "Kubernetes: trạng thái mong muốn, vòng lặp đối chiếu, thành phần cluster"
+explain = """
+- Ghi **trạng thái mong muốn** ("3 pod Quotes image v1") → lưu trong etcd → **controller** so thật với mong muốn mãi mãi, lệch thì sửa
+- Không ra lệnh "restart pod X": sửa mong muốn, hoặc xóa pod để controller tự bù
+
+| Thành phần | Việc |
+|---|---|
+| **API server** | Cửa vào duy nhất (kubectl và mọi thành phần) |
+| **etcd** | Kho key-value lưu mọi object |
+| **Scheduler** | Chọn node cho pod mới |
+| **Controller manager** | Chạy các controller (Deployment, ReplicaSet…) |
+| **kubelet** (mỗi node) | Bảo runtime chạy container, chạy probe, báo trạng thái |
+| **kube-proxy** (mỗi node) | Luật mạng: IP Service → pod |
+
+**kind**: mỗi node là một container Docker (`kubelab-control-plane`), bên trong có containerd.
+"""
+level = "core"
+topics = ["k8s-desired-state", "k8s-cluster-components"]
+
+[[theory]]
+term = "Manifest, namespace, label / selector"
+explain = """
+```yaml
+apiVersion: apps/v1     # Pod / Service / ConfigMap: v1; Deployment / StatefulSet: apps/v1; Job: batch/v1
+kind: Deployment
+metadata: { name: quotes, namespace: kubelab }
+spec: ...               # mong muốn (bạn viết); status: trạng thái thật (Kubernetes ghi)
+```
+- `kubectl apply -f` — chạy lại nhiều lần vẫn an toàn, chỉ áp phần khác
+- **Namespace**: ngăn tên riêng; xóa namespace = xóa hết bên trong
+- **Label** `app: quotes` + **selector**: Deployment, Service tìm pod **bằng label**, không bằng tên
+- Deployment: `selector.matchLabels` phải khớp `template.metadata.labels` (sai → API server từ chối); Service sai selector **không lỗi** — EndpointSlice rỗng
+"""
+level = "core"
+topics = ["k8s-manifest-labels"]
+
+[[theory]]
+term = "Pod, ReplicaSet, Deployment"
+explain = """
+- **Pod**: một (vài) container chung IP (`10.244.x.x`, chỉ gọi được trong cluster). Container chết → kubelet **chạy lại container trong pod cũ** (cùng tên, IP, `RESTARTS` +1). Pod bị xóa → pod đơn lẻ **mất hẳn**
+- **ReplicaSet**: giữ đúng **N pod** khớp selector — thiếu tạo, thừa xóa
+- **Deployment**: quản lý ReplicaSet. Đổi `template` → ReplicaSet **mới**, rolling update; ReplicaSet cũ giữ 0 pod để `rollout undo`
+- Tên pod `quotes-66cdfc7cc4-974w4` = deployment + **hash template** + ngẫu nhiên; cùng template → cùng hash
+- Pod bù là **pod mới**: tên mới, IP mới. Scale giảm → xóa pod trẻ nhất
+"""
+level = "core"
+topics = ["deployment-replicaset", "pod-lifecycle"]
+
+[[theory]]
+term = "Service, EndpointSlice, DNS"
+explain = """
+- Chọn pod bằng selector; có **ClusterIP** cố định (`10.96.x.x`) + **tên DNS** `quotes` / `quotes.kubelab.svc.cluster.local`
+- Danh sách pod nằm trong **EndpointSlice**; chỉ pod **Ready** nhận traffic
+- `port` (client gọi `http://quotes:80`) → `targetPort` (container 8080)
+- Loại: **ClusterIP** (mặc định, trong cluster) · **NodePort** · **LoadBalancer**; máy local: `kubectl port-forward`
+- Giống compose (tên service = host), khác ở chỗ phía sau là nhiều pod, chia tải, pod hỏng bị loại
+"""
+level = "core"
+topics = ["k8s-service"]
+
+[[theory]]
+term = "ConfigMap và Secret"
+explain = """
+- **ConfigMap**: key/value thường; **Secret**: key/value nhạy cảm
+- Vào pod qua `env` / `envFrom` (`configMapRef`, `secretRef`) hoặc gắn thành file
+- Key `Quotes__Greeting` → .NET đọc `Quotes:Greeting`
+- Secret chỉ là **base64** (`bGFiLWtleS0xMjM0NTY=` → `lab-key-123456`), **không phải mật mã** → bảo vệ bằng RBAC, mã hóa etcd, kho ngoài (Vault, Key Vault)
+- Biến môi trường đọc **lúc container khởi động** → sửa ConfigMap phải `kubectl rollout restart deployment/…`
+"""
+level = "core"
+topics = ["configmap-secret"]
+
+[[theory]]
+term = "Probe: liveness, readiness, startup"
+explain = """
+| Probe | Hỏi | Lỗi thì |
+|---|---|---|
+| **liveness** | Process còn sống hay treo? | **Restart container** |
+| **readiness** | Nhận traffic được chưa? | **Bỏ pod khỏi Service** (không restart), khỏi thì vào lại |
+| startup | Khởi động xong chưa? | Hoãn hai probe trên |
+
+TicketHub: `/health/live` (không kiểm phụ thuộc) → liveness; `/health/ready` (DB, RabbitMQ) → readiness. Liveness kiểm DB → DB chết là **mọi** pod restart liên tục.
+
+Probe là tiến trình chạy **trong** container → có thể có tác dụng phụ (probe `rabbitmq-diagnostics` chạy bằng root tạo `.erlang.cookie` trước server → `eacces`).
+"""
+level = "core"
+topics = ["k8s-probes"]
+
+[[theory]]
+term = "StatefulSet + PersistentVolumeClaim"
+explain = """
+- **PVC**: "xin ổ 1Gi" → StorageClass (kind: `standard`) cấp **PV**
+- **StatefulSet**: pod tên **cố định theo số thứ tự** (`db-0`, `db-1`…), tạo lần lượt; mỗi pod một PVC từ `volumeClaimTemplates` → `pgdata-db-0` (`<template>-<pod>`)
+- Pod `db-0` bị xóa → pod mới **vẫn `db-0`**, gắn lại **đúng** PVC cũ → dữ liệu còn
+- Xóa StatefulSet **không** xóa PVC; xóa namespace thì mất
+- Production: thường dùng database dịch vụ quản lý (RDS, Azure Database for PostgreSQL) hoặc operator (CloudNativePG)
+"""
+level = "core"
+topics = ["statefulset-pvc"]
+
+[[theory]]
+term = "Job (migration chạy một lần)"
+explain = """
+- Chạy pod **tới khi thành công** rồi dừng (Deployment chạy mãi); xong thì pod `Completed`, READY `0/1` là bình thường
+- `restartPolicy: Never` → mỗi lần thử một **pod mới** (pod lỗi giữ lại để đọc log); `OnFailure` → chạy lại container trong pod cũ
+- `backoffLimit: 4` = 4 lần thử lại → **5 lần chạy**, chờ tăng dần 10s, 20s, 40s… rồi `Failed`
+- `spec.template` không sửa được → chạy lại = xóa Job, tạo lại
+- TicketHub: Job `migrate` chạy migration bundle → `Complete 1/1` trong 8 giây, `Done.` ×3
+"""
+level = "core"
+topics = ["k8s-job"]
+
+# ================================================================ QA
+
+[[qa]]
+q = "Aspire hay `compose.yaml` — khác nhau gì, TicketHub dùng cái nào khi nào?"
+a = """
+| | compose | Aspire AppHost |
+|---|---|---|
+| Ngôn ngữ | YAML | C# (kiểm tra kiểu) |
+| Service .NET | Container (phải build image) | **Process** trên máy → F5, breakpoint, hot reload |
+| Nối cấu hình | Tự viết biến + DNS `api:8080` | `WithReference` sinh biến, service discovery |
+| Thứ tự | `depends_on` | `WaitFor` |
+| Quan sát | Tự thêm Seq / dashboard | Dashboard có sẵn |
+
+Giữ cả hai: compose chạy **đúng image** như production (CI, máy không có SDK); AppHost để **code và debug** hằng ngày.
+"""
+level = "basic"
+topics = ["aspire-vs-compose"]
+
+[[qa]]
+q = "Dưới Aspire, Gateway có Address `http://tickethub-api` — không có DNS nào cho tên đó. Request đi tới đâu, nhờ gì? Khác compose thế nào?"
+a = """
+- `WithReference(api)` đặt biến `services__tickethub-api__http__0` = địa chỉ thật (proxy DCP, `localhost:5200`)
+- `AddServiceDiscovery()` + `.AddServiceDiscoveryDestinationResolver()` tra tên logic trong **cấu hình** đó, thay vào destination trước khi YARP gửi
+- Compose: `http://api:8080` là tên **DNS thật** của mạng Docker. Aspire chạy process trên máy, không có mạng Docker → tra **cấu hình**, không phải DNS
+- Thiếu resolver → YARP gửi thẳng tới host `tickethub-api` → lỗi phân giải → 502. Chạy compose (không có `services__*`) → resolver giữ nguyên địa chỉ
+"""
+level = "core"
+topics = ["aspire-service-discovery"]
+
+[[qa]]
+q = "Ctrl+C AppHost rồi chạy lại: container, dữ liệu Postgres, Redis / RabbitMQ ra sao?"
+a = """
+- Container **bị xóa hết** (DCP dọn) — khác `docker compose stop` giữ container
+- Postgres có volume **có tên** (`WithDataVolume("…")`) + mật khẩu tự sinh lưu trong **user-secrets của AppHost** (`Parameters:postgres-password`) → container mới mở được volume cũ, sự kiện `LAB72 Concert` còn
+- Redis, RabbitMQ không volume → trống
+- Lần đầu database **rỗng** → cần migration lúc khởi động (`Database__MigrateOnStartup`); `/health/ready` vẫn Healthy vì chỉ kiểm **kết nối**, `/api/events` → 500 `42P01`
+"""
+level = "basic"
+topics = ["aspire-lifecycle"]
+
+[[qa]]
+q = "3 pod Quotes sau Service. Web gọi 30 lần bằng một `HttpClient`, còn pod curl gọi 30 lần — mỗi pod nhận bao nhiêu, vì sao?"
+a = """
+- `HttpClient` → **30 / 0 / 0**: mở một kết nối TCP rồi giữ keep-alive; kube-proxy chỉ chọn pod **lúc mở kết nối**
+- curl → **12 / 6 / 12**: mỗi lần một process, một kết nối mới → chọn lại
+- `port-forward svc/quotes` cũng chỉ vào **một** pod
+- TicketHub qua YARP: tuần tự 30 / 0 / 0; song song **27 / 21 / 12** (lab 46 / 14 / 0) — YARP mở thêm kết nối khi bận, mỗi kết nối gán pod ngẫu nhiên → lệch, không 20/20/20
+- Chia theo request: gateway thấy từng pod (Service headless + nhiều destination) hoặc service mesh
+"""
+level = "core"
+topics = ["service-load-balancing"]
+pitfall = true
+
+[[qa]]
+q = "Deployment có readiness probe, `rollout restart` trong lúc gọi liên tục 60 lần. Có rơi request không, vì sao?"
+a = """
+- Có: đo được **3 / 60** lỗi khi chưa có probe, **2 / 60** khi có readiness (timeout `can't connect`)
+- Readiness chặn pod **mới** chưa sẵn sàng, nhưng pod **cũ** nhận SIGTERM, .NET tắt ngay trong khi kube-proxy chưa kịp gỡ IP của nó *(suy luận nguyên nhân)*
+- Cách thường gặp: `lifecycle.preStop` chờ vài giây trước khi tắt, client có retry
+"""
+level = "basic"
+topics = ["rolling-update"]
+pitfall = true
+
+[[qa]]
+q = "Kubernetes không có `depends_on`. TicketHub xử lý thứ tự database → migration → Api thế nào? Còn cách nào khác?"
+a = """
+Không chờ thứ tự mà để mọi thứ **tự hội tụ**:
+- Migration là **Job** riêng, tự thử lại (`backoffLimit`) nếu DB chưa sẵn
+- Api có **readiness** `/health/ready` kiểm DB + RabbitMQ → chưa sẵn thì không nhận traffic; liveness không kiểm phụ thuộc → không restart oan
+- Lỗi kết nối lúc đầu → container chết, kubelet dựng lại (backoff)
+- Người chạy giữ thứ tự: chờ `db` Ready → Job → chờ Job xong → Api
+
+Cách khác: **initContainer** (chờ `pg_isready` hoặc chạy bundle); **migrate lúc khởi động** (`MigrateOnStartup` #72) — nhiều bản sao cùng migrate dễ đụng nhau.
+"""
+level = "core"
+topics = ["no-depends-on"]
+
+[[qa]]
+q = "Api trong pod: vì sao `Identity__Authority` giữ `https://localhost:7026/` mà chỉ đổi `MetadataAddress` sang `host.docker.internal`?"
+a = """
+- `localhost` trong pod là **chính pod** → dịch vụ trên máy Windows gọi qua `host.docker.internal` (pod → node kind → Docker Desktop → máy)
+- Token do Identity cấp có `iss = https://localhost:7026/` — do **nơi người dùng lấy token** quyết định, không phải pod
+- Authority = issuer mong đợi, phải khớp `iss`; đổi sang `host.docker.internal` → mọi token bị từ chối `IDX10205: Issuer validation failed` (401)
+- `MetadataAddress` = nơi pod **thật sự gọi** để tải discovery + JWKS → đổi chỗ này thôi (giống compose #59)
+"""
+level = "core"
+topics = ["pod-host-networking"]
+pitfall = true
+
+[[qa]]
+q = "Muốn chạy TicketHub.Api 3 bản sao, phải kiểm những gì trong code?"
+a = """
+App phải **stateless** — mọi trạng thái nằm ngoài process:
+
+| Trạng thái | TicketHub | Nhiều bản sao |
+|---|---|---|
+| Cache | Redis (`IDistributedCache`) | ✓ |
+| SignalR | Redis backplane | ✓ |
+| Job nền | Hangfire trên Postgres | ✓ |
+| Outbox | MassTransit EF Outbox | ✓ |
+| Rate limit gateway | **RAM** từng gateway | ✗ |
+
+Thêm: giữ vé khóa ở DB (không lock trong bộ nhớ), migration tách ra Job (không chạy lúc khởi động mỗi bản sao).
+"""
+level = "core"
+topics = ["stateless-scaling"]
+
+[[qa]]
+q = "Cluster chưa có metrics-server, chạy `kubectl autoscale deployment api --cpu-percent=50 --min=1 --max=5`. Chuyện gì xảy ra?"
+a = """
+- HPA **vẫn tạo được**; `TARGETS cpu: <unknown>/50%`
+- `describe`: `AbleToScale True`, **`ScalingActive False`** `FailedGetResourceMetric … pods.metrics.k8s.io`, event lặp mỗi 15 giây
+- Deployment giữ nguyên **3/3** — không đọc được số đo thì **không đụng** `replicas` (không hạ về `min 1`)
+- HPA chỉ là controller đọc Metrics API; tự scale theo tải còn cần metrics-server + `resources.requests.cpu` (phần này **chưa kiểm chứng**)
+"""
+level = "basic"
+topics = ["hpa"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "AppHost có database `AddDatabase(\"Notification\", …)` và project `AddProject<…>(\"notification\")`. Kết quả?"
+options = [
+    "Chạy được — hai resource khác loại",
+    "Chạy được, nhưng dashboard gộp hai resource làm một",
+    "**AppHost văng ngay lúc khởi động — tên resource không phân biệt hoa thường và dùng chung cho mọi loại**",
+    "Database bị đổi tên tự động thành `notification-1`",
+]
+answer = "C"
+explain = "`DistributedApplicationException` trước khi container nào chạy. Sửa: database `notification-db` + `WithReference(notificationDb, connectionName: \"Notification\")` — giữ key `ConnectionStrings__Notification` code đang đọc."
+level = "basic"
+topics = ["aspire-resource-names"]
+pitfall = true
+
+[[quiz]]
+q = "Chạy dưới AppHost, không sửa code OpenTelemetry của #71. Metrics hiện trên dashboard sau bao lâu?"
+options = [
+    "**Gần như ngay — Aspire đặt `OTEL_METRIC_EXPORT_INTERVAL=1000` (1 giây)**",
+    "60 giây như #71",
+    "Không hiện — phải thêm exporter riêng cho dashboard AppHost",
+    "Chỉ hiện khi đặt `OTEL_TRACES_SAMPLER=always_on`",
+]
+answer = "A"
+explain = "Aspire còn đặt `OTEL_EXPORTER_OTLP_ENDPOINT` → `AddOtlpExporter()` sẵn có tự gửi về; trace thanh toán 18 span đủ gateway → tickethub-api → notification. 1 giây chỉ cho dev, production để mặc định 60 giây."
+level = "basic"
+topics = ["aspire-env-config"]
+
+[[quiz]]
+q = "Pod đơn lẻ `quotes-solo`: chạy `exec quotes-solo -- kill 1` rồi sau đó `delete pod quotes-solo`. Lần lượt ra sao?"
+options = [
+    "`kill 1` → pod mất hẳn; `delete` → pod tạo lại tên mới",
+    "**`kill 1` → container chạy lại, cùng tên, cùng IP, `RESTARTS 1`; `delete` → pod mất hẳn**",
+    "`kill 1` → pod mới tên mới, IP mới; `delete` → `RESTARTS 1`",
+    "Cả hai → pod tạo lại cùng tên",
+]
+answer = "B"
+explain = "`kill 1` chỉ làm chết **container**; pod (vỏ giữ tên, IP) còn, kubelet chạy lại theo `restartPolicy: Always`. Pod đơn lẻ không có controller theo dõi → xóa là `No resources found`."
+level = "core"
+topics = ["pod-lifecycle"]
+
+[[quiz]]
+q = "Deployment `quotes` 3 bản sao. Xóa pod `quotes-66cdfc7cc4-hvxh9` (10.244.0.7). Ngay sau đó?"
+options = [
+    "Còn 2 pod tới khi chạy `kubectl apply` lại",
+    "Vẫn 3 pod; pod bù giữ tên `-hvxh9` và IP 10.244.0.7",
+    "Deployment tạo ReplicaSet mới",
+    "**Vẫn 3 pod; pod bù là pod mới: tên mới (`-974w4`), IP mới (10.244.0.9)**",
+]
+answer = "D"
+explain = "ReplicaSet thấy \"có 2, cần 3\" → tạo một pod theo `template`, không hồi sinh pod cũ. Template không đổi → không có ReplicaSet mới. IP đổi liên tục → cần Service."
+level = "basic"
+topics = ["deployment-replicaset"]
+
+[[quiz]]
+q = "Pod Quotes đọc `Quotes__Greeting` qua `envFrom`. `kubectl patch configmap` đổi lời chào, không làm gì thêm. Pod đang chạy trả gì?"
+options = [
+    "**Lời chào cũ — biến môi trường chỉ đọc lúc container khởi động; phải `rollout restart`**",
+    "Lời chào mới ngay lập tức",
+    "Lời chào mới sau vài phút, khi kubelet đồng bộ",
+    "Lỗi vì ConfigMap đổi khi pod đang dùng",
+]
+answer = "A"
+explain = "Đã thử: vẫn `Xin chào từ ConfigMap`; `rollout restart` → ReplicaSet mới → `Lời chào MỚI`. Cập nhật sau ít phút chỉ áp với ConfigMap gắn dạng **file**, và app vẫn phải tự đọc lại."
+level = "core"
+topics = ["configmap-secret"]
+pitfall = true
+
+[[quiz]]
+q = "Pod A: `/health/ready` trả 503 mãi; pod B: `/health/live` trả 503. Sau ~15 giây?"
+options = [
+    "Cả hai bị restart",
+    "A bị restart, B bị bỏ khỏi Service",
+    "**A `0/1`, `RESTARTS 0`, EndpointSlice `ready=false` — không nhận traffic; B `RESTARTS 1` cùng tên pod**",
+    "Cả hai bị xóa, ReplicaSet tạo pod mới",
+]
+answer = "C"
+explain = "Liveness lỗi (3 lần × 5 giây) → kubelet restart container: `Container quotes failed liveness probe, will be restarted`. Readiness lỗi → chỉ bỏ khỏi Service (20 curl chia 7 / 13 cho hai pod còn lại), pod vẫn chạy."
+level = "core"
+topics = ["k8s-probes"]
+
+[[quiz]]
+q = "Đã `kind load docker-image kubelab-quotes:latest`, manifest dùng `image: kubelab-quotes:latest`. Pod ra sao?"
+options = [
+    "Running — image đã có trong node",
+    "**`ImagePullBackOff` — tag `latest` → `imagePullPolicy: Always`, luôn kéo từ registry**",
+    "Running nhưng dùng image cũ",
+    "`CrashLoopBackOff`",
+]
+answer = "B"
+explain = "Tag cụ thể (`v1`) → mặc định `IfNotPresent`, dùng image đã nạp. Quên `kind load` cũng ra `ImagePullBackOff` (node có containerd riêng). Build lại cùng tag → phải `kind load` lại **và** `rollout restart`."
+level = "basic"
+topics = ["kind-image-loading"]
+pitfall = true
+
+[[quiz]]
+q = "Xóa pod `db-0` (StatefulSet + PVC `pgdata-db-0`) trong lúc gọi API liên tục. Điều nào đúng?"
+options = [
+    "Pod thay thế tên `db-1`, dữ liệu mất",
+    "Pod thay thế tên `db-0`, cùng UID, PVC tạo mới",
+    "Không có lỗi nào vì Postgres khởi động lại ngay",
+    "**Pod mới vẫn tên `db-0`, UID mới, gắn lại đúng PVC cũ → dữ liệu còn; vài giây lỗi 500 (`57P01`) / 503**",
+]
+answer = "D"
+explain = "Số thứ tự là **vị trí**, không phải bộ đếm; `db-1` chỉ có khi scale lên 2. Đã đo: `500 500` rồi 13 × `200` — Postgres tắt êm cắt kết nối trong pool (`57P01 terminating connection due to administrator command`). `EnableRetryOnFailure` tự thử lại lỗi tạm thời."
+level = "core"
+topics = ["db-pod-restart", "statefulset-pvc"]
+pitfall = true
+
+[[quiz]]
+q = "Tạo Secret bằng `kubectl create secret generic tickethub-secrets --from-file=POSTGRES_PASSWORD=secrets/postgres_password.txt`. Điều nào đúng?"
+options = [
+    "**Nội dung file thành giá trị — file có dấu xuống dòng ở cuối thì giá trị cũng có (mật khẩu sai)**",
+    "Key là tên file `postgres_password.txt`",
+    "Secret được mã hóa thật, nên commit YAML Secret vào Git được",
+    "Lệnh lưu đường dẫn file, pod đọc file lúc chạy",
+]
+answer = "A"
+explain = "`key=đường dẫn` → key đặt tên, nội dung file thành giá trị. Tạo bằng lệnh từ file ngoài repo để không ghi YAML có mật khẩu vào Git — Secret chỉ là base64."
+level = "basic"
+topics = ["secret-from-file"]
+
+[[quiz]]
+q = "Job `migrate` (`restartPolicy: Never`, `backoffLimit: 4`) chạy migration bundle của TicketHub nhưng thiếu `envFrom` ConfigMap. Kết quả?"
+options = [
+    "Chạy được — migration chỉ cần connection string",
+    "**5 pod `migrate-xxxxx` đều `Error`, cách nhau xa dần, rồi Job `Failed` (~3 phút)**",
+    "Một pod restart container 4 lần rồi dừng",
+    "Job thử lại mãi tới khi có ConfigMap",
+]
+answer = "B"
+explain = "Bundle dựng DbContext bằng `Program.cs` của Api → mọi đăng ký chạy → thiếu `PaymentGateway:BaseUrl` là chết. `Never` → mỗi lần thử một pod mới; 1 + 4 lần thử lại = 5. Thêm `envFrom` → xóa Job, tạo lại → `Complete 1/1` trong 9 giây."
+level = "basic"
+topics = ["k8s-job"]
+pitfall = true

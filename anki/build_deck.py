@@ -61,6 +61,7 @@ SECTIONS = {
     "26-service-communication": "26. Service Communication",
     "27-data-consistency": "27. Data Consistency",
     "28-observability": "28. Observability",
+    "29-orchestration": "29. Orchestration",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -93,6 +94,7 @@ TARGETS = {
     "26-service-communication": (30, 40),
     "27-data-consistency": (16, 24),
     "28-observability": (18, 26),
+    "29-orchestration": (22, 30),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -217,6 +219,13 @@ EXPECTED_TOPICS = {
         "three-pillars", "trace-span-traceid", "traceid-propagation", "masstransit-listener", "serilog-seq",
         "correlation-vs-traceid", "otel-components", "otlp-exporter", "otel-setup", "reading-trace", "sampler",
         "metrics-export", "liveness-readiness", "degraded-status", "health-json",
+    ],
+    "29-orchestration": [
+        "aspire-components", "aspire-resources", "aspire-env-config", "aspire-resource-names", "aspire-service-discovery",
+        "aspire-lifecycle", "aspire-vs-compose", "k8s-desired-state", "k8s-cluster-components", "k8s-manifest-labels",
+        "pod-lifecycle", "deployment-replicaset", "k8s-service", "service-load-balancing", "configmap-secret", "k8s-probes",
+        "rolling-update", "kind-image-loading", "statefulset-pvc", "k8s-job", "secret-from-file", "no-depends-on",
+        "pod-host-networking", "stateless-scaling", "db-pod-restart", "hpa",
     ],
 }
 
