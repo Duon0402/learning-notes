@@ -22,6 +22,7 @@
 - [14. TicketHub: sơ đồ service](#14-tickethub-sơ-đồ-service)
 - [15. Trả lời phỏng vấn](#15-trả-lời-phỏng-vấn)
 - [16. Bẫy hay gặp](#16-bẫy-hay-gặp)
+- [17. Câu hỏi phỏng vấn hay gặp](#17-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -349,3 +350,68 @@ Tránh: "scale tốt, dễ bảo trì, hiện đại" mà không có điều ki�
 | Kafka như RabbitMQ (hoặc ngược lại) | Thiếu retry / không đọc lại được | Chọn theo nhu cầu (mục 11) |
 | Nghiệp vụ trong gateway / một instance | Monolith mới ở cửa / điểm chết | Gateway chỉ việc chung, nhiều instance |
 | Quên chi phí vận hành | Không biết request hỏng ở đâu | CI/CD, log tập trung, tracing trước khi tách |
+
+## 17. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Microservices là gì? Đặc điểm cốt lõi?**
+Ứng dụng gồm nhiều service tách theo **năng lực nghiệp vụ**, mỗi service deploy độc lập, sở hữu dữ liệu riêng, giao tiếp qua mạng, một team sở hữu. Cốt lõi là **độc lập**; "nhỏ" chỉ là hệ quả. → xem [mục 1](#1-microservices-là-gì)
+
+**Câu 2: Monolith, modular monolith, microservices khác nhau thế nào?**
+- Monolith: một deploy, ranh giới lỏng, bảng dùng chung.
+- Modular monolith: vẫn một deploy, một DB, nhưng ranh giới chặt — mỗi module một schema, gọi nhau qua contract.
+- Microservices: nhiều deploy, mỗi service một DB, gọi qua mạng, **không có transaction chung**.
+- TicketHub là modular monolith: schema `events` / `booking` / `payment`, gọi qua `IEventsModule`, `IPaymentModule`. → xem [mục 2](#2-monolith-modular-monolith-microservices)
+
+**Câu 3: Ưu và nhược điểm của microservices?**
+Khung trả lời: lợi ích + điều kiện + cái giá.
+- Lợi ích: deploy / scale riêng, cô lập lỗi, team tự chủ — chỉ có khi API có version, có timeout / circuit breaker.
+- Cái giá: gọi mạng chậm và có thể lỗi (lab đo ~4000× so với gọi method), dữ liệu phân tán (eventual consistency, Outbox, saga), vận hành (CI/CD từng service, tracing, log tập trung), Conway's law. → xem [mục 3](#3-lợi-ích-kèm-điều-kiện-và-cái-giá) và [mục 15](#15-trả-lời-phỏng-vấn)
+
+**Câu 4: Khi nào KHÔNG nên dùng microservices?**
+Team nhỏ, domain chưa rõ (MVP), chưa có CI/CD / container / log tập trung / tracing, không có nhu cầu scale hay deploy riêng đo được. Khi đó modular monolith là lựa chọn an toàn. → xem [mục 4](#4-khi-nào-không-dùng-tách-thế-nào)
+
+**Câu 5: Distributed monolith là gì? Nhận biết thế nào?**
+Nhiều service nhưng chung DB, gọi đồng bộ dây chuyền, phải deploy cùng lúc → chậm như microservices, cứng như monolith. Hai câu kiểm tra: sửa một service có phải deploy service khác không? Service có đọc bảng của service khác không? → xem [mục 4](#4-khi-nào-không-dùng-tách-thế-nào)
+
+**Câu 6: Chuyển từ monolith sang microservices thế nào?**
+- Làm modular monolith trước: ranh giới module = ranh giới service tương lai.
+- Tách khi có lý do đo được, theo **strangler fig**: dựng service mới, chuyển dần traffic qua gateway, phần cũ teo dần.
+- Tách phần ít phụ thuộc trước (TicketHub: Notification chỉ nghe event), phần gọi nhau nhiều sau cùng. → xem [mục 4](#4-khi-nào-không-dùng-tách-thế-nào)
+
+**Câu 7: Bounded context là gì? Dùng để tìm ranh giới service thế nào?**
+- Bounded context: vùng mà một từ có đúng một nghĩa, một model. Cùng từ "hạng vé": Events là `TicketType` (tên, giá), Booking là `TicketInventory` (`Reserved`, `Sold`).
+- Mỗi context model riêng, nối bằng **id**.
+- Ranh giới service: dữ liệu phải nhất quán **ngay** trong một transaction → cùng service; chỉ cắt ở chỗ chấp nhận nhất quán sau. Không chia một aggregate cho hai service. → xem [mục 5](#5-bounded-context-và-ubiquitous-language) và [mục 6](#6-tìm-ranh-giới-service)
+
+**Câu 8: Database per service là gì? Có bắt buộc mỗi service một máy chủ DB không?**
+Không. Nghĩa là dữ liệu riêng tư, service khác chỉ đọc qua API / event. Mức cô lập từ bảng riêng → schema riêng (TicketHub hiện tại) → database riêng → máy chủ riêng. Chéo ranh giới chỉ giữ id, không khóa ngoại. → xem [mục 7](#7-database-per-service-và-lấy-dữ-liệu-của-service-khác)
+
+**Câu 9: Service A cần dữ liệu của service B thì lấy thế nào? Không JOIN được thì sao?**
+- Gọi API: luôn mới nhưng phụ thuộc lúc chạy.
+- Bản sao qua event: tự chủ, nhanh nhưng trễ, phải xử lý trùng / sai thứ tự.
+- Snapshot: chép giá vào `OrderItem` — đúng lịch sử.
+- Ghép ở gateway / BFF: chỉ để hiển thị. → xem [mục 7](#7-database-per-service-và-lấy-dữ-liệu-của-service-khác)
+
+**Câu 10: Khi nào gọi đồng bộ, khi nào dùng message bất đồng bộ?**
+- Cần câu trả lời **ngay** → HTTP / gRPC (giá khi giữ vé, thanh toán).
+- Báo "đã xảy ra" hoặc việc chậm → message (`OrderConfirmed`, `EventCancelled`).
+- Chuỗi đồng bộ: độ sẵn sàng **nhân** (`0,999³ ≈ 99,7%`), độ trễ **cộng**. → xem [mục 9](#9-đồng-bộ-và-bất-đồng-bộ)
+
+**Câu 11: Command và event khác nhau thế nào?**
+Command "hãy làm X", gửi tới **một** nơi, tên động từ (`SendEmail`). Event "X đã xảy ra", ai quan tâm thì nghe, tên quá khứ (`OrderConfirmed`); bên phát không biết ai nghe. → xem [mục 9](#9-đồng-bộ-và-bất-đồng-bộ)
+
+**Câu 12: Work queue và pub-sub khác nhau thế nào?**
+Work queue: nhiều consumer chung một queue, mỗi message tới **một** consumer → scale một service. Pub-sub: mỗi service một queue riêng gắn cùng exchange → mỗi service nhận một bản. Thực tế: pub-sub giữa service, work queue giữa các instance của một service. → xem [mục 10](#10-message-broker-work-queue-và-pub-sub)
+
+**Câu 13: RabbitMQ và Kafka khác nhau thế nào? Chọn cái nào?**
+- RabbitMQ: queue, broker đẩy, xử lý xong là xóa, có exchange để định tuyến, hợp retry / DLQ.
+- Kafka: log chỉ ghi thêm, consumer kéo theo offset, giữ tới hết retention, đọc lại được; thứ tự chỉ trong một partition, song song tối đa = số partition.
+- Nghiệp vụ giữa service → RabbitMQ + MassTransit (TicketHub). Luồng sự kiện rất lớn, cần replay → Kafka. → xem [mục 11](#11-rabbitmq-và-kafka)
+
+**Câu 14: At-most-once, at-least-once, exactly-once? Làm sao tránh xử lý trùng?**
+Thực tế chọn at-least-once (chưa ack thì giao lại) → có thể trùng → consumer phải **idempotent**. Exactly-once gần như không có giữa các hệ thật. Lưu DB xong mà sập trước khi publish → mất event → dùng **Outbox**. → xem [mục 12](#12-bảo-đảm-giao-message)
+
+**Câu 15: API Gateway làm gì, không nên làm gì? Ocelot hay YARP?**
+- Làm việc chung: một cửa vào, định tuyến, kiểm token, CORS, rate limit, TLS, correlation id.
+- Không làm nghiệp vụ, không thay việc service tự kiểm quyền; phải chạy nhiều instance (tránh điểm chết duy nhất).
+- YARP (Microsoft) cho dự án mới, TicketHub dùng YARP; Ocelot thường gặp ở dự án cũ. → xem [mục 13](#13-api-gateway-ocelot-và-yarp)

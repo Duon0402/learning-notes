@@ -23,6 +23,7 @@
 - [15. View, stored procedure, function, trigger](#15-view-stored-procedure-function-trigger)
 - [16. T-SQL và PostgreSQL khác nhau](#16-t-sql-và-postgresql-khác-nhau)
 - [17. Bẫy hay gặp](#17-bẫy-hay-gặp)
+- [18. Câu hỏi phỏng vấn hay gặp](#18-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -1546,3 +1547,90 @@ Sau `UPDATE Employees SET Salary = Salary + 100 WHERE DeptId = 1`, **SalaryAudit
 - **Nối chuỗi tạo dynamic SQL** — SQL injection → `sp_executesql` có tham số, `QUOTENAME` cho tên đối tượng.
 - **`UPDATE`/`DELETE` quên `WHERE`** — sửa cả bảng → viết `SELECT` kiểm tra trước, chạy trong `BEGIN TRAN`.
 - **`ALTER TABLE ADD ... NOT NULL` không `DEFAULT`** trên bảng có dữ liệu — lỗi → thêm `DEFAULT` hoặc thêm nullable, backfill, rồi đổi `NOT NULL`.
+
+---
+
+## 18. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: INNER JOIN và LEFT JOIN khác nhau thế nào? Đặt điều kiện bảng phải ở `ON` hay `WHERE`?**
+- INNER: chỉ giữ cặp dòng khớp ở cả hai bảng. LEFT: giữ mọi dòng bảng trái, không khớp thì cột bảng phải là `NULL`.
+- Với LEFT JOIN: điều kiện bảng phải đặt ở `ON` → lọc trước khi ghép, vẫn giữ mọi dòng trái. Đặt ở `WHERE` → dòng `NULL` bị loại, thành INNER JOIN.
+- Một dòng trái khớp nhiều dòng phải thì bị nhân bản → cẩn thận `SUM` sau JOIN 1-N. → xem [mục 5](#5-join)
+
+**Câu 2: `WHERE` và `HAVING` khác nhau thế nào? Thứ tự thực thi logic của SELECT?**
+- Thứ tự logic: `FROM/JOIN` → `WHERE` → `GROUP BY` → `HAVING` → `SELECT` → `DISTINCT` → `ORDER BY` → `TOP/OFFSET`.
+- `WHERE` lọc từng dòng trước khi group, không dùng hàm tổng hợp. `HAVING` lọc từng nhóm sau khi group.
+- Hệ quả: alias ở `SELECT` không dùng được trong `WHERE`, dùng được trong `ORDER BY`. → xem [mục 6](#6-group-by-và-hàm-tổng-hợp)
+
+**Câu 3: `DELETE`, `TRUNCATE`, `DROP` khác nhau thế nào?**
+- `DELETE`: xóa dòng, có `WHERE`, chạy trigger, log từng dòng, không reset `IDENTITY`.
+- `TRUNCATE`: xóa toàn bộ dòng, nhanh, reset `IDENTITY`, không chạy trigger, bị chặn nếu bảng bị FK tham chiếu.
+- `DROP`: xóa cả bảng và cấu trúc (index, constraint).
+- Cả ba đều rollback được nếu nằm trong transaction (SQL Server và PG). → xem [mục 2](#2-ddl-và-kiểu-dữ-liệu)
+
+**Câu 4: Vì sao `WHERE Phone = NULL` luôn rỗng? `NOT IN` và `NOT EXISTS` khác nhau thế nào?**
+- So sánh với `NULL` (kể cả `NULL = NULL`) ra `UNKNOWN`, `WHERE` chỉ giữ `TRUE` → dùng `IS NULL`.
+- `NOT IN (subquery)` mà subquery có một `NULL` → trả 0 dòng. `NOT EXISTS` an toàn → luôn dùng `NOT EXISTS`.
+- `COUNT(*)` đếm cả dòng có NULL, `COUNT(col)` bỏ qua NULL. → xem [mục 7](#7-subquery-và-cte)
+
+**Câu 5: `UNION` và `UNION ALL` khác nhau thế nào?**
+- `UNION` bỏ trùng (phải sort/so sánh, chậm hơn). `UNION ALL` giữ nguyên.
+- Không cần bỏ trùng thì luôn dùng `UNION ALL`.
+- `JOIN` ghép theo chiều ngang (thêm cột), `UNION` ghép theo chiều dọc (thêm dòng). → xem [mục 9](#9-set-operations-case-null-hàm-hay-dùng)
+
+**Câu 6: `ROW_NUMBER`, `RANK`, `DENSE_RANK` khác nhau thế nào?**
+- Với lương 2000, 1500, 1500, 1200: `ROW_NUMBER` → 1, 2, 3, 4; `RANK` → 1, 2, 2, 4 (nhảy số); `DENSE_RANK` → 1, 2, 2, 3 (không nhảy).
+- Window function tính trên "cửa sổ" mà không gộp dòng (khác `GROUP BY`). → xem [mục 8](#8-window-functions)
+
+**Câu 7: Lấy người lương cao nhất mỗi phòng (top-N mỗi nhóm) thế nào?**
+```sql
+WITH Ranked AS (
+    SELECT Name, DeptId, Salary,
+           ROW_NUMBER() OVER (PARTITION BY DeptId ORDER BY Salary DESC, EmpId) AS rn
+    FROM Employees
+)
+SELECT Name, DeptId, Salary FROM Ranked WHERE rn = 1;
+```
+- Window function không dùng được trong `WHERE` nên phải bọc CTE.
+- Muốn lấy cả người đồng hạng → `RANK()`/`DENSE_RANK()`. Cách khác: correlated subquery hoặc `OUTER APPLY` + `TOP (1)`. → xem [mục 8](#8-window-functions)
+
+**Câu 8: Clustered và non-clustered index khác nhau thế nào?**
+- Clustered: leaf chứa toàn bộ dòng (chính là bảng), tối đa 1 mỗi bảng, mặc định tạo bởi `PRIMARY KEY`.
+- Non-clustered: leaf chứa cột khóa index + khóa clustered; một bảng có nhiều.
+- Khóa clustered nên hẹp, duy nhất, tăng dần (`INT IDENTITY`). GUID ngẫu nhiên gây page split, phân mảnh. → xem [mục 12](#12-index)
+
+**Câu 9: Một query chạy chậm. Bạn điều tra và tối ưu thế nào?**
+- Xem execution plan (SSMS actual plan, `SET STATISTICS IO ON`; PG `EXPLAIN ANALYZE`): có Scan thay vì Seek? Key Lookup nhiều?
+- Viết điều kiện SARGable: không bọc cột trong hàm (`YEAR(CreatedAt) = 2026` → so khoảng ngày), tránh implicit conversion.
+- Tạo index đúng: cột hay lọc/join (đặc biệt FK, vì FK không tự tạo index); covering index với `INCLUDE` để bỏ Key Lookup.
+- Composite index theo left-most prefix: index `(LastName, FirstName)` không seek được với `WHERE FirstName = ...`. → xem [mục 12](#12-index)
+
+**Câu 10: Có nên tạo index cho mọi cột không?**
+- Không. Mỗi index làm chậm `INSERT/UPDATE/DELETE` và tốn dung lượng.
+- Không nên: bảng rất nhỏ, cột ít giá trị khác nhau (`IsActive`) trừ khi dùng filtered index, index trùng lặp (`(A)` thừa khi đã có `(A, B)`). → xem [mục 12](#12-index)
+
+**Câu 11: Chuẩn hóa 1NF, 2NF, 3NF là gì? Khi nào denormalize?**
+- 1NF: mỗi ô một giá trị, không nhóm lặp. 2NF: không phụ thuộc một phần khóa ghép. 3NF: không phụ thuộc bắc cầu qua cột không khóa.
+- Mục tiêu: mỗi sự thật chỉ lưu một chỗ, tránh update anomaly.
+- Denormalize: cố ý lặp dữ liệu để đọc nhanh (báo cáo, cột tổng), đổi lại phải tự đồng bộ khi ghi. Chỉ làm khi đo được vấn đề. → xem [mục 11](#11-chuẩn-hóa-1nf-đến-3nf)
+
+**Câu 12: ACID là gì? Viết transaction chuyển tiền thế nào cho đúng?**
+- Atomicity (tất cả hoặc không gì cả), Consistency (trạng thái hợp lệ → hợp lệ), Isolation (không thấy dở dang của nhau), Durability (đã commit thì không mất, nhờ WAL).
+- T-SQL: `SET XACT_ABORT ON` + `BEGIN TRY ... COMMIT` + `CATCH` có `IF @@TRANCOUNT > 0 ROLLBACK; THROW;`.
+- Thiếu `XACT_ABORT ON` → một số lỗi chỉ hủy câu lệnh đó, transaction chạy tiếp → dữ liệu nửa vời. → xem [mục 13](#13-transaction-acid-isolation)
+
+**Câu 13: Các isolation level khác nhau thế nào? Dirty read, non-repeatable read, phantom read là gì?**
+- Dirty read: đọc dữ liệu chưa commit. Non-repeatable: đọc cùng dòng 2 lần ra giá trị khác. Phantom: cùng điều kiện 2 lần ra số dòng khác.
+- `READ UNCOMMITTED` (= `NOLOCK`) bị cả ba; `READ COMMITTED` (mặc định) chặn dirty read; `REPEATABLE READ` chặn thêm non-repeatable; `SNAPSHOT`/`SERIALIZABLE` chặn cả phantom.
+- Mức càng cao càng nhiều blocking/deadlock. `NOLOCK` khắp nơi là bẫy → dùng RCSI/SNAPSHOT để reader không chặn writer.
+- PG dùng MVCC; `REPEATABLE READ` của PG chặn cả phantom. → xem [mục 13](#13-transaction-acid-isolation)
+
+**Câu 14: Deadlock là gì? Khác blocking thế nào? Phòng tránh ra sao?**
+- Hai transaction giữ lock mà bên kia cần, chờ nhau vòng tròn. Engine chọn một victim để rollback (SQL Server lỗi 1205, PG `40P01`).
+- Blocking là chờ bình thường và sẽ hết; deadlock không bao giờ tự hết.
+- Phòng tránh: truy cập bảng/dòng theo cùng thứ tự, transaction ngắn (không gọi API bên trong), index tốt để lock ít dòng, retry khi gặp deadlock. → xem [mục 14](#14-lock-deadlock-concurrency)
+
+**Câu 15: Hai người cùng mua sản phẩm cuối cùng (lost update tồn kho). Xử lý thế nào? Optimistic khác pessimistic ra sao?**
+- Cách gọn nhất: ghi atomic một câu `UPDATE Products SET Stock = Stock - 1 WHERE ProductId = 10 AND Stock > 0;` rồi kiểm tra số dòng bị ảnh hưởng.
+- Pessimistic: khóa trước, sửa sau (`UPDLOCK`, PG `FOR UPDATE`) → hợp khi xung đột thường xuyên.
+- Optimistic: không khóa, khi ghi kiểm tra version (`ROWVERSION`, `WHERE RowVer = @old`); `@@ROWCOUNT = 0` → báo xung đột, reload, thử lại → hợp web app, xung đột hiếm (EF Core mặc định). → xem [mục 14](#14-lock-deadlock-concurrency)

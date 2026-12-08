@@ -18,6 +18,7 @@
 - [10. Nhiều instance: backplane](#10-nhiều-instance-backplane)
 - [11. SignalR và message broker](#11-signalr-và-message-broker)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -497,3 +498,52 @@ Gửi thông báo **sau** khi lưu DB thành công.
 | Bật `EnableDetailedErrors` ở production | Lộ chi tiết nội bộ | Chỉ Development |
 | Tin lớn hơn 32 KB | Kết nối bị đóng | Gửi id rồi client gọi API lấy dữ liệu; hoặc tăng `MaximumReceiveMessageSize` |
 | `start()` lần đầu lỗi tưởng sẽ tự thử lại | Trang đứng ở disconnected | Tự `catch` và thử lại |
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Có những cách nào để server đẩy dữ liệu xuống client? So sánh.**
+- Polling: client hỏi mỗi N giây — đơn giản, trễ tới N giây, phần lớn request vô ích.
+- Long polling: server giữ request tới khi có tin; mỗi tin một request mới.
+- SSE: một response không đóng, server ghi dần — chỉ một chiều, chỉ chữ, trình duyệt tự nối lại.
+- WebSocket: nâng cấp HTTP (`101 Switching Protocols`) thành kênh hai chiều, độ trễ thấp. → xem [mục 1](#1-đẩy-dữ-liệu-từ-server-xuống-client)
+
+**Câu 2: SignalR là gì? Hơn WebSocket thuần ở đâu?**
+Thư viện realtime của ASP.NET Core, bọc ba transport và tự lùi: WebSocket → SSE → long polling. Thêm: gọi hàm theo tên hai chiều, JSON / MessagePack, group / user, client tự kết nối lại, dùng xác thực ASP.NET Core, scale-out qua Redis / Azure SignalR Service. Kết nối bắt đầu bằng `POST .../negotiate` để chọn transport. → xem [mục 2](#2-signalr-là-gì-kết-nối-diễn-ra-thế-nào)
+
+**Câu 3: Hub có lifetime gì? Lưu một biến đếm trong field của hub có được không?**
+Hub là transient: mỗi lần client gọi một hàm là một instance mới → field mất sau mỗi lần gọi (đã thử: gọi 2 lần ra 1, 1). Lưu trạng thái theo kết nối ở `Context.Items`; trạng thái chung ở singleton, Redis, DB. → xem [mục 3](#3-hub-phía-server)
+
+**Câu 4: `Hub<IEventsClient>` (strongly-typed hub) hơn `Hub` thường ở đâu?**
+Gửi bằng `Clients.All.EventPublished(msg)` thay vì `SendAsync("EventPublished", msg)`. Sai tên / tham số → lỗi biên dịch; với `SendAsync` chuỗi sai thì client im lặng không nhận. → xem [mục 3](#3-hub-phía-server)
+
+**Câu 5: Group là gì? Client mất kết nối rồi nối lại thì còn ở group không?**
+Group là danh sách `connectionId`, tên tùy ý, không lưu lâu dài. Nối lại → `connectionId` mới → không còn ở group nào. Phải vào lại group trong `onreconnected` (TicketHub gọi lại `WatchEvent` cho từng sự kiện đang theo dõi) hoặc server thêm trong `OnConnectedAsync`. → xem [mục 4](#4-gửi-tin-clients-group-user)
+
+**Câu 6: Làm sao gửi tin SignalR từ service / controller / background job (ngoài hub)?**
+Tiêm `IHubContext<THub>` (hoặc `IHubContext<THub, TClient>`), không `new Hub()`. Không có `Caller` / `Context` vì không có ai gọi. Trong TicketHub: tầng Application chỉ biết `IEventNotifier`, tầng Api cài bằng `IHubContext`, gọi sau `SaveChangesAsync`. → xem [mục 5](#5-gửi-từ-ngoài-hub-ihubcontext)
+
+**Câu 7: Vì sao phải gửi thông báo sau khi lưu DB?**
+Gửi trước mà lưu lỗi / rollback → client nhận tin rồi gọi API không thấy dữ liệu. Luôn gửi sau `SaveChanges` thành công. → xem [mục 5](#5-gửi-từ-ngoài-hub-ihubcontext)
+
+**Câu 8: `invoke` và `send` ở client JS khác nhau thế nào?**
+`invoke` chờ kết quả hàm hub, hub lỗi → Promise reject, bắt được bằng `catch`. `send` chỉ gửi đi, không biết kết quả hay lỗi. → xem [mục 6](#6-client-javascript)
+
+**Câu 9: `withAutomaticReconnect` hoạt động thế nào? Có gì cần tự xử lý?**
+Mặc định thử lại sau 0, 2, 10, 30 giây; hết lượt → `onclose`. Tự xử lý: `start()` lần đầu thất bại không tự thử lại; nối lại có `connectionId` mới → vào lại group; tin gửi trong lúc mất kết nối mất luôn → tải lại dữ liệu từ API nếu cần đầy đủ. → xem [mục 7](#7-kết-nối-lại)
+
+**Câu 10: Hub ném exception thì client thấy gì?**
+Exception thường → client chỉ nhận "An unexpected error occurred invoking ..." (không lộ chi tiết). Muốn người dùng thấy lỗi → ném `HubException`. `EnableDetailedErrors` chỉ bật ở Development. Tin lớn hơn 32 KB mặc định → server đóng kết nối. → xem [mục 8](#8-lỗi-và-giới-hạn)
+
+**Câu 11: Xác thực JWT cho SignalR thế nào? Vì sao token lại nằm trong query string?**
+API `WebSocket` / `EventSource` của trình duyệt không gắn header được → client JS gửi `?access_token=`. Server đọc trong `JwtBearerEvents.OnMessageReceived`, chỉ cho path `/hubs`. Thiếu bước này → WebSocket 401. Rủi ro: token lọt vào log app / proxy → không log query string, token sống ngắn. → xem [mục 9.1](#91-token-qua-query-string)
+
+**Câu 12: `Clients.User(id)` không gửi tới ai. Nguyên nhân hay gặp?**
+`UserIdentifier` mặc định lấy claim `ClaimTypes.NameIdentifier`. TicketHub đặt `MapInboundClaims = false` → claim là `sub` → `UserIdentifier` null. Sửa: cài `IUserIdProvider` đọc `sub`. → xem [mục 9.2](#92-useridentifier-và-iuseridprovider)
+
+**Câu 13: Chạy nhiều instance sau load balancer thì client "thỉnh thoảng" mới nhận tin. Vì sao, sửa thế nào?**
+Mỗi instance chỉ biết kết nối của chính nó; gửi từ instance B thì client nối vào A không nhận. Sửa: Redis backplane (`AddSignalR().AddStackExchangeRedis(...)`, dùng pub/sub) hoặc Azure SignalR Service. Dùng SSE / long polling thì còn cần sticky session. → xem [mục 10](#10-nhiều-instance-backplane)
+
+**Câu 14: SignalR có thay được message broker (RabbitMQ) không?**
+Không. SignalR không lưu tin khi người nhận offline, không ack, không retry / dead-letter. Việc bắt buộc (email, cập nhật đơn, đồng bộ service) đi qua broker + Outbox; SignalR chỉ báo giao diện nếu trình duyệt đang mở. → xem [mục 11](#11-signalr-và-message-broker)

@@ -16,6 +16,7 @@
 - [8. Mapping và EF Core](#8-mapping-và-ef-core)
 - [9. So sánh và chọn](#9-so-sánh-và-chọn)
 - [10. Bẫy hay gặp](#10-bẫy-hay-gặp)
+- [11. Câu hỏi phỏng vấn hay gặp](#11-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -405,3 +406,45 @@ flowchart TD
 | Đổi tên property bằng IDE | AutoMapper / Mapster hỏng map, build vẫn xanh | Assert trong test; hoặc viết tay / Mapperly |
 | `Min` / `Max` trên danh sách có thể rỗng | `Sequence contains no elements` | Kiểm tra rỗng, hoặc `Min(t => (decimal?)t.Price)` |
 | Bỏ qua cảnh báo NU1903 | Dùng bản có lỗ hổng | Nâng bản (AutoMapper 16.2.0 → 16.3.0) |
+
+---
+
+## 11. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Vì sao không trả thẳng entity ra API mà phải map sang DTO?**
+Entity là mô hình nghiệp vụ + lưu trữ; DTO là hợp đồng API. Trả thẳng entity → lộ cột nội bộ, vòng tham chiếu khi serialize navigation, đổi DB là đổi API. DTO chỉ chứa field client cần, đặt tên theo client. → xem [mục 1](#1-vì-sao-map-entity--dto)
+
+**Câu 2: Map request vào entity (`ReverseMap`, `Adapt`) có nên không?**
+Không nên. Bỏ qua quy tắc domain và dễ dính mass assignment (client gửi kèm `Status`, `OrganizerId`). Chiều ghi gọi method của domain: `Event.Create(...)`, `Publish()`. Mapping chỉ dùng cho chiều đọc entity → DTO. → xem [mục 1](#1-vì-sao-map-entity--dto)
+
+**Câu 3: AutoMapper dùng quy ước gì? Field không khớp quy ước thì sao?**
+Cùng tên, flattening (`OrganizerName` ← `Organizer.Name`, `TicketTypesCount` ← `TicketTypes.Count`), enum → chuỗi. Field không đoán được (vd. `MinPrice`) → giá trị mặc định 0, **không báo lỗi**. Phải `ForMember(... MapFrom(...))`. → xem [mục 4.2](#42-profile-và-quy-ước)
+
+**Câu 4: Làm sao phát hiện sớm lỗi map im lặng của AutoMapper?**
+Viết một unit test gọi `configuration.AssertConfigurationIsValid()`: kiểm mọi map, field đích không có nguồn → `AutoMapperConfigurationException` "Unmapped properties". Với Mapster: `RequireDestinationMemberSource = true` + `config.Compile()`. Bẫy kèm theo: đổi tên property bằng IDE thì build vẫn xanh nhưng map hỏng. → xem [mục 4.5](#45-lỗi-lộ-ra-lúc-nào)
+
+**Câu 5: `ProjectTo` khác `ToList()` rồi `Map` thế nào?**
+`ProjectTo` / `ProjectToType` / `Select(expression)` dịch mapping thành SQL: chỉ lấy cột DTO cần + `JOIN` + subquery, không cần `Include`. `ToList()` rồi `Map` đọc mọi cột, entity được track, navigation chỉ có nếu `Include` — quên thì AutoMapper để trống im lặng. Danh sách đọc từ DB → luôn project trong truy vấn. → xem [mục 8.1](#81-hai-cách)
+
+**Câu 6: Quên `Include` rồi mới map thì chuyện gì xảy ra?**
+Đã thử: AutoMapper để `OrganizerName` trống, không báo; viết tay ném `NullReferenceException`. Không `Include` gì mà có `Min(...)` → `Sequence contains no elements`. → xem [mục 8.2](#82-quên-include-rồi-mới-map-đã-thử)
+
+**Câu 7: AutoMapper, Mapster, Mapperly khác nhau thế nào?**
+- AutoMapper: dựng Expression lúc khởi động, cần `CreateMap`, từ v15 đổi license (RPL 1.5 / thương mại).
+- Mapster: dựng lúc chạy, không cần cấu hình, MIT.
+- Mapperly: source generator sinh code lúc biên dịch, thiếu nguồn → cảnh báo build (`RMG012`, `RMG020`), F12 đọc được code sinh, Apache-2.0. → xem [mục 9](#9-so-sánh-và-chọn)
+
+**Câu 8: Dùng thư viện mapper có làm app chậm không?**
+Có chậm hơn viết tay (lab: DTO có `Min(...)` — viết tay 48 ns, Mapperly 53 ns, AutoMapper 782 ns), nhưng 20 object × 800 ns = 16 µs, rất nhỏ so với truy vấn DB vài ms. Tốc độ hiếm khi là lý do chọn; lý do chính là lỗi lộ ra lúc nào, debug, license. → xem [mục 9](#9-so-sánh-và-chọn)
+
+**Câu 9: Chuyện license của AutoMapper là gì?**
+Từ v15 (07/2025, Lucky Penny Software): RPL 1.5 hoặc license thương mại. Không có key app vẫn chạy, chỉ log cảnh báo → dễ vi phạm ở production mà không biết. MediatR đổi license cùng đợt. Lựa chọn: mua key, giữ v14 (MIT, không còn cập nhật), hoặc đổi thư viện. → xem [mục 5](#5-license-automapper)
+
+**Câu 10: Viết tay mapping có ưu nhược gì?**
+Ưu: đổi tên property → lỗi biên dịch; DTO `required` → quên gán cũng lỗi; null → lỗi ngay, không giấu; dễ debug. Nhược: nhiều dòng lặp, phải giữ hai bản (hàm cho object + `Expression` cho EF). → xem [mục 3](#3-viết-tay)
+
+**Câu 11: Có nên đặt logic nghiệp vụ trong `MapFrom` không?**
+Không. Khó tìm, khó test, F12 không tới. Mapping chỉ chép / đổi hình dạng; logic để ở domain / service. → xem [mục 10](#10-bẫy-hay-gặp)
+
+**Câu 12: Trong project của bạn chọn cách map nào, vì sao?**
+TicketHub: đọc danh sách bằng `Select` projection viết tay (`EventQueries`); ghi qua `Event.Create` / `Publish`; nếu nhiều DTO thì Mapperly (lỗi lúc build, miễn phí). Không dùng AutoMapper vì lỗi im lặng và license (repo private không đáp ứng RPL). → xem [mục 9](#9-so-sánh-và-chọn)

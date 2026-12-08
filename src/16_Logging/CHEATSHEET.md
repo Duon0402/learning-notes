@@ -21,6 +21,7 @@
 - [13. Seq](#13-seq)
 - [14. MongoDB](#14-mongodb)
 - [15. Bẫy hay gặp](#15-bẫy-hay-gặp)
+- [16. Câu hỏi phỏng vấn hay gặp](#16-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -862,3 +863,55 @@ Sai tên field → 0 kết quả, không lỗi · sai kiểu → `FormatExceptio
 - **`GetRouteValue` sau exception** — `null` → `IExceptionHandlerFeature.RouteValues` ([4.T](README.md))
 - **`using Serilog;` cạnh `Microsoft.Extensions.Logging`** — `ILogger` mơ hồ (CS0104) → alias hoặc chỉ dùng `ILogger<T>` ngoài `Program.cs`
 - **Mongo `UpdateOne` với `_id` sai** — không lỗi, `MatchedCount = 0` → luôn kiểm kết quả
+
+---
+
+## 16. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Structured logging là gì? Hơn log chữ ở đâu?**
+Log giữ riêng message template và từng property thay vì chuỗi đã ghép. Kho log (Seq, Kibana) lọc được `TicketEventId = 7`, nhóm theo `@mt` để đếm một loại log, không cần regex. Đổi câu chữ không làm trượt bộ lọc. → xem [mục 1](#1-structured-logging)
+
+**Câu 2: `ILogger<T>` và Serilog quan hệ thế nào?**
+`ILogger<T>` là interface của .NET, code app dùng nó. Serilog là phần thực hiện phía sau (lọc level, định dạng, sink), chỉ cấu hình ở `Program.cs` + `appsettings.json`. Đổi sang NLog / OpenTelemetry không phải sửa code app; test truyền `NullLogger<T>.Instance`. → xem [mục 2.1](#21-ai-làm-gì)
+
+**Câu 3: Vì sao không nên viết `logger.LogInformation($"Order {id}")`?**
+- Mất property → không lọc được theo `OrderId`.
+- Mỗi giá trị ra một `@mt` khác → không nhóm / đếm được.
+- Chuỗi bị ghép cả khi level đang tắt → tốn vô ích.
+Viết đúng: `logger.LogInformation("Order {OrderId} created", id);` (analyzer `CA2254` nhắc). → xem [mục 3](#3-message-template)
+
+**Câu 4: `{Order}` và `{@Order}` khác nhau gì?**
+`{Order}` ghi `ToString()` của object. `{@Order}` destructure thành JSON có từng field. Chỉ `@` object nhỏ, không chứa mật khẩu, token, dữ liệu cá nhân. → xem [mục 3.1](#31-cú-pháp)
+
+**Câu 5: Các log level? Lỗi 404 / 400 nên ghi level nào?**
+Trace / Debug / Information / Warning / Error / Critical (Serilog: Verbose … Fatal). Ranh giới Warning / Error = hệ thống có tự xử lý được không. 404 / 400 là lỗi người dùng → `Information`; ghi `Error` sẽ thành báo động giả che lỗi thật. Production: code mình `Information`, `Microsoft.*` `Warning`. → xem [mục 5.2](#52-chọn-level)
+
+**Câu 6: `[LoggerMessage]` source generator hơn `LogInformation` ở đâu?**
+Code sinh sẵn: kiểm level trước, không boxing, không parse template mỗi lần → nhanh hơn. Sai tham số là lỗi biên dịch. Gom câu log một chỗ, có `EventId` cố định để lọc kể cả khi câu chữ đổi. Analyzer `CA1848` gợi ý dùng. → xem [mục 4.2](#42-hơn-loginformation-ở-đâu)
+
+**Câu 7: Bootstrap logger để làm gì? Vì sao cần `Log.CloseAndFlush()`?**
+Logger thật dựng từ `appsettings.json` → lỗi xảy ra trước khi đọc xong cấu hình không ai ghi. Bootstrap logger (chỉ Console) bắt được lỗi lúc khởi động. `CloseAndFlush` trong `finally` đẩy nốt log trong bộ đệm (sink Seq gửi theo lô) trước khi process thoát. → xem [mục 6.2](#62-programcs--bootstrap--đọc-cấu-hình)
+
+**Câu 8: Đã sửa `Logging:LogLevel` trong appsettings mà log không đổi. Vì sao?**
+Khi dùng Serilog, section `Logging` không còn tác dụng; phải sửa `Serilog:MinimumLevel` (`Default` + `Override` theo namespace). Thêm bẫy: khai báo lại `WriteTo` ở `appsettings.Development.json` thì mảng gộp theo vị trí, không thay thế → Development chỉ override level. → xem [mục 6.3](#63-appsettingsjson)
+
+**Câu 9: Correlation id là gì? Làm thế nào để mọi log của một request đều mang nó?**
+Id chung cho một request để lọc mọi log liên quan và trả về client khi báo lỗi. Middleware đọc header `X-Correlation-Id` (kiểm độ dài, ký tự; sai thì sinh mới), ghi vào response, mở `BeginScope` → scope lưu trong `AsyncLocal` nên chảy theo `async` xuống mọi tầng. Middleware phải đặt **trước** `UseSerilogRequestLogging`, nếu không dòng tóm tắt mất id. → xem [mục 10.1](#101-middleware-correlation-id)
+
+**Câu 10: TraceId và correlation id khác nhau thế nào? Truyền sang service khác ra sao?**
+TraceId do .NET tạo theo W3C Trace Context, phủ mọi log của request; `HttpClient` tự gửi header `traceparent` nên service sau dùng lại trace-id. Correlation id do mình tự viết, chỉ có trong scope, muốn truyền phải tự thêm header bằng `DelegatingHandler`. TraceId hướng tới OpenTelemetry; correlation id cho client / bộ phận hỗ trợ. → xem [mục 10.3](#103-traceid--w3c-trace-context)
+
+**Câu 11: Vì sao không nên "log rồi throw lại" (log-and-rethrow)?**
+Một lỗi thành 3–4 dòng `Error` → đếm lỗi sai, khó đọc. Log exception một lần ở exception handler. Tầng dưới muốn thêm ngữ cảnh thì dùng scope / `IDiagnosticContext`, hoặc bọc exception mới `throw new XyzException("...", ex)`. → xem [mục 12](#12-log-cái-gì-ở-tầng-nào)
+
+**Câu 12: Seq (hoặc sink mạng) bị sập thì app thế nào? Bạn phát hiện ra sao?**
+App vẫn chạy, log gửi Seq mất âm thầm. Giữ thêm Console / File; dò lỗi cấu hình sink bằng `Serilog.Debugging.SelfLog.Enable(Console.Error)`. Production thường ghi Console → hạ tầng gom về kho log. → xem [mục 7.1](#71-sink)
+
+**Câu 13: Những gì không được ghi vào log?**
+Mật khẩu, token, header `Authorization`, body request, email, dữ liệu cá nhân — kho log sẽ thành nơi rò rỉ. Chỉ enrich id (`UserId` = `sub`). Không chép nguyên header client vào log (log injection) → whitelist ký tự + giới hạn độ dài. → xem [mục 9.3](#93-enricher-tự-viết)
+
+**Câu 14: Trong .NET 10, exception đã được `IExceptionHandler` xử lý (trả `true`) có được log không?**
+Không. .NET 10 không log exception đã được handler xử lý → handler phải tự `LogWarning`. Với lỗi 500, trong TicketHub dùng `IDiagnosticContext.SetException` để đưa exception lên dòng tóm tắt request, kèm `CorrelationId`, `UserId`, `TicketEventId`. → xem [mục 11.2](#112-gom-exception--ngữ-cảnh-về-một-dòng)
+
+**Câu 15 (MongoDB): Embed hay reference? Và vì sao transaction MongoDB lỗi trên server đơn lẻ?**
+Embed khi con luôn đọc cùng cha và số lượng có giới hạn (cập nhật nguyên tử trong một document); reference khi con lớn / tăng không giới hạn / dùng chung. Transaction nhiều document cần oplog của replica set → server đơn lẻ báo `Standalone servers do not support transactions`. → xem [mục 14.2](#142-embed-hay-reference)

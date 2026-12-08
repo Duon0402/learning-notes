@@ -24,6 +24,7 @@
 - [16. Gọi Identity trên máy từ container](#16-gọi-identity-trên-máy-từ-container)
 - [17. compose.yaml mẫu (TicketHub)](#17-composeyaml-mẫu-tickethub)
 - [18. Bẫy hay gặp](#18-bẫy-hay-gặp)
+- [19. Câu hỏi phỏng vấn hay gặp](#19-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -458,3 +459,59 @@ Máy mới, một lần: `docker volume create tickethub-pgdata`, chép `.env.ex
 | Secret trong env / repo | Lộ qua `inspect`, git | Docker secret, `.gitignore` trước | 4.W |
 | IDX10204 trong container | 401 dù token đúng | Kiểm tra tải metadata từ container | 4.X |
 | Bỏ qua chứng chỉ ngoài máy dev | Token giả vẫn qua | Cờ chỉ có trong compose của máy dev | 4.Y |
+
+## 19. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Image và container khác nhau thế nào? Container khác máy ảo ở đâu?**
+Image là khuôn chỉ đọc gồm nhiều layer; container là một instance đang chạy của image (thêm một lớp ghi). Container dùng chung kernel của máy host, chỉ cô lập process / file / mạng → nhẹ, start trong giây; máy ảo có hệ điều hành riêng → nặng hơn nhiều. → xem [mục 1](#1-dockerfile-các-lệnh-cơ-bản)
+
+**Câu 2: `RUN`, `CMD`, `ENTRYPOINT` khác nhau thế nào?**
+- `RUN` chạy **lúc build**, kết quả thành layer.
+- `ENTRYPOINT` là lệnh chạy **lúc start container**.
+- `CMD` là lệnh / tham số mặc định, bị ghi đè khi `docker run image <lệnh khác>`.
+- Nên viết dạng mảng JSON: app là process số 1, nhận tín hiệu `docker stop` → tắt êm. → xem [mục 1](#1-dockerfile-các-lệnh-cơ-bản)
+
+**Câu 3: `EXPOSE 8080` có mở cổng ra máy không?**
+Không. `EXPOSE` chỉ là ghi chú. Muốn gọi từ máy phải map cổng: `-p 5280:8080` hoặc `ports:` trong compose. → xem [mục 1](#1-dockerfile-các-lệnh-cơ-bản)
+
+**Câu 4: Layer cache hoạt động thế nào? Viết Dockerfile .NET sao cho build nhanh?**
+Gặp lệnh **đầu tiên** thay đổi thì lệnh đó và mọi lệnh sau chạy lại. Nên: `COPY` các `.csproj` → `dotnet restore` → `COPY src/` → `publish --no-restore`. Sửa `.cs` thì restore vẫn `CACHED`; TicketHub build lại 16–17 giây thay vì 40 giây. → xem [mục 3](#3-layer-và-cache)
+
+**Câu 5: Multi-stage build là gì? Lợi ích?**
+Nhiều `FROM` trong một file; stage build dùng image `sdk`, stage cuối dùng `aspnet` và chỉ `COPY --from=build` thư mục publish. Image nhỏ, không có SDK / source (ít bề mặt tấn công). TicketHub: 2,12GB → 205MB. → xem [mục 4](#4-multi-stage-build)
+
+**Câu 6: Các image .NET `sdk`, `aspnet`, `runtime`, `runtime-deps` dùng khi nào? Alpine / chiseled có bẫy gì?**
+- `sdk` để build, `aspnet` cho web app, `runtime` cho console / worker, `runtime-deps` cho app self-contained.
+- Alpine / chiseled nhỏ nhưng thiếu tzdata, ICU → `TimeZoneNotFoundException` lúc chạy dù build xanh. Chiseled còn không có shell. → xem [mục 5](#5-image-net-loại-và-biến-thể)
+
+**Câu 7: `.dockerignore` để làm gì?**
+Loại file khỏi build context: `**/bin/`, `**/obj/`, `.git/`. Thiếu nó: context to (TicketHub 52,83MB → 12kB), và `obj/` build trên Windows đè lên restore trên Linux → lỗi `MSB4018`. Mẫu tính từ gốc context, khác `.gitignore`. → xem [mục 2](#2-build-context-và-dockerignore)
+
+**Câu 8: App chạy `dotnet run` ổn nhưng vào container thì lỗi kết nối DB. Bạn kiểm tra gì?**
+- `localhost` trong container là **chính container** → dùng tên service (`db:5432`) hoặc `host.docker.internal`.
+- Môi trường mặc định là `Production` → không đọc `appsettings.Development.json`, phải truyền connection string qua biến môi trường (`ConnectionStrings__TicketHub`).
+- Cổng app là 8080, user không phải root. → xem [mục 6](#6-app-trong-container-khác-dotnet-run-ở-đâu) và [mục 9](#9-network-gọi-nhau-bằng-tên-service)
+
+**Câu 9: Trong compose, các container gọi nhau thế nào?**
+Compose tạo network riêng, DNS phân giải **tên service** ra IP container: `api` gọi `db:5432`, không cần `ports`. `ports` chỉ cần khi gọi từ máy host. → xem [mục 9](#9-network-gọi-nhau-bằng-tên-service)
+
+**Câu 10: Dữ liệu trong container mất khi xóa container. Giữ dữ liệu thế nào?**
+Dùng volume. `docker compose down` giữ volume, `down -v` xóa volume do compose tạo. Dữ liệu quý → volume `external: true` (compose không tạo, không xóa); TicketHub dùng `tickethub-pgdata` external. → xem [mục 10](#10-volume-compose-tạo-hay-external)
+
+**Câu 11: `depends_on` có đảm bảo DB sẵn sàng trước khi API chạy không?**
+Không — chỉ đảm bảo thứ tự **start**. Cần `healthcheck` cho DB (`pg_isready`) và `condition: service_healthy`. Job chạy một lần (migrate) dùng `service_completed_successfully`. → xem [mục 11](#11-depends_on-healthcheck-restart)
+
+**Câu 12: Container `unhealthy` thì Docker có tự restart không?**
+Không. `restart: on-failure` chỉ bật lại khi process **thoát** với exit ≠ 0. Bẫy: `catch` nuốt exception lúc khởi động → exit 0 → không restart; sửa bằng `Environment.ExitCode = 1`. Thay container `unhealthy` là việc của orchestrator như Kubernetes. → xem [mục 11](#11-depends_on-healthcheck-restart) và [mục 6](#6-app-trong-container-khác-dotnet-run-ở-đâu)
+
+**Câu 13: Chạy EF Core migration khi deploy bằng container thế nào?**
+- `Database.Migrate()` lúc khởi động: nhiều instance cùng migrate, API giữ quyền sửa schema → không nên.
+- TicketHub dùng **migration bundle** trong service `migrate` riêng, chạy xong exit 0 rồi API mới start. Trên Alpine phải build bundle với `-r linux-musl-x64`. → xem [mục 13](#13-migration-trong-container-ef-core-bundle)
+
+**Câu 14: Quản lý secret (mật khẩu DB) trong Docker thế nào?**
+- `environment:` trong compose → lộ qua git, `docker inspect`.
+- `.env` không lên git nhưng vẫn là biến môi trường → lộ qua `inspect`.
+- Docker secret: file `/run/secrets/<tên>`, `inspect` chỉ thấy đường dẫn; ASP.NET Core đọc bằng `AddKeyPerFile("/run/secrets")`. Production thật thường dùng Key Vault / secret của orchestrator. → xem [mục 15](#15-secrets)
+
+**Câu 15: API trong container báo 401 `IDX10204: Unable to validate issuer` dù token đúng. Bạn xử lý thế nào?**
+Thường là container **không tải được metadata** của Identity, không phải sai issuer. Kiểm tra bằng `wget` URL discovery từ trong container. TicketHub: giữ `Authority` = `https://localhost:7026/` (khớp `iss`), thêm `MetadataAddress` qua `host.docker.internal`, bỏ qua chứng chỉ dev **chỉ trên máy dev**. → xem [mục 16](#16-gọi-identity-trên-máy-từ-container)

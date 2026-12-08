@@ -18,6 +18,7 @@
 - [10. Ví dụ TicketHub: decorator cache](#10-ví-dụ-tickethub-decorator-cache)
 - [11. Chọn loại cache nào](#11-chọn-loại-cache-nào)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -800,3 +801,63 @@ Câu trả lời phỏng vấn "cache có nhược điểm gì": dữ liệu cũ
 - **Miss rồi gọi DB hai lần** — trả kết quả query lần hai → gọi nguồn một lần, trả chính biến đó ([README 4.V](README.md))
 - **Redis không đặt `maxmemory`** — key không TTL tích tụ, RAM đầy, `noeviction` làm lệnh ghi lỗi → mọi key cache có TTL, cache thuần dùng `allkeys-lru`
 - **`IConnectionMultiplexer` tạo mỗi request** — mở kết nối liên tục, cạn socket → đăng ký Singleton
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Khi nào nên cache, khi nào không?**
+Nên cache khi đủ ba điều: đọc nhiều ghi ít, tốn công tạo (query nặng, gọi API ngoài), chấp nhận dữ liệu cũ một khoảng ngắn.
+Không cache: số dư tài khoản, tồn kho lúc đặt hàng, kết quả phụ thuộc người xem. Đo thực tế: summary 100.000 todo ~17 ms → cache hit ~0,4 ms. → xem [mục 1](#1-khái-niệm-cache)
+
+**Câu 2: Cache có nhược điểm gì?**
+Dữ liệu cũ (stale), invalidation khó, thêm một phụ thuộc lúc chạy (Redis sập), tốn RAM, cache stampede, bug khó tái hiện. → xem [mục 11](#11-chọn-loại-cache-nào)
+
+**Câu 3: `IMemoryCache` và `IDistributedCache` khác nhau thế nào?**
+- `IMemoryCache`: RAM của chính process, lưu tham chiếu object, nhanh nhất, có `GetOrCreateAsync`; mỗi instance một bản, restart là mất.
+- `IDistributedCache` (Redis): kho chung cho mọi instance, sống qua restart, chỉ làm việc với `byte[]` → phải serialize, thêm một lượt mạng.
+Chạy nhiều instance mà dùng `IMemoryCache` thì `Remove` ở instance B không xóa RAM của A → A trả dữ liệu cũ tới hết TTL. → xem [mục 4](#4-idistributedcache)
+
+**Câu 4: Absolute expiration và sliding expiration khác nhau thế nào? Bẫy của sliding?**
+Absolute: hết hạn tại một mốc cố định. Sliding: hết hạn nếu không ai đọc trong khoảng X, mỗi lần đọc gia hạn.
+Bẫy: chỉ dùng sliding thì key được đọc liên tục **không bao giờ** hết hạn → dữ liệu cũ mãi. Luôn đặt kèm absolute làm trần. → xem [mục 3](#3-imemorycache)
+
+**Câu 5: Kể các pattern cache. Cache-aside hoạt động thế nào?**
+Cache-aside (phổ biến nhất), read-through, write-through, write-behind, refresh-ahead.
+Cache-aside: app đọc cache → miss thì đọc DB rồi set kèm TTL; khi ghi thì lưu DB rồi **xóa** key. Cache sập app vẫn đọc DB được. → xem [mục 2](#2-các-pattern-đọc-ghi-cache)
+
+**Câu 6: Khi cập nhật dữ liệu, xóa cache trước hay lưu DB trước?**
+Lưu DB trước, **sau đó** xóa cache. Xóa trước thì một request đọc chen giữa sẽ nạp lại bản cũ vào cache, sai tới hết TTL.
+Vẫn còn khe hẹp hiếm, và xóa cache có thể lỗi sau commit (DB và Redis không có transaction chung) → luôn giữ TTL làm lưới an toàn; cần chắc chắn thì dùng Outbox. → xem [mục 8](#8-invalidation-và-tính-nhất-quán)
+
+**Câu 7: Làm sao invalidate một danh sách phân trang có rất nhiều key?**
+`IDistributedCache` không có "xóa theo mẫu". Dùng **key phiên bản**: lưu `events:list:version`, key danh sách chứa version; khi ghi thì đổi version sang Guid mới → mọi key cũ không ai đọc nữa và tự hết TTL. Trong TicketHub làm đúng như vậy cho danh sách sự kiện.
+Với HybridCache / output cache có thể xóa theo tag. → xem [mục 8](#8-invalidation-và-tính-nhất-quán)
+
+**Câu 8: Cache stampede là gì? Chống thế nào?**
+Key nóng hết hạn → nhiều request cùng miss, cùng query DB → DB quá tải. `IMemoryCache.GetOrCreateAsync` và `IDistributedCache` không khóa (đo: 10 request đồng thời → factory chạy 10 lần).
+Chống: `HybridCache` / output cache (cùng key chỉ một factory chạy), `SemaphoreSlim` theo key + kiểm lại sau khi có khóa, TTL có jitter, refresh-ahead, khóa phân tán `SET NX EX` khi nhiều instance. → xem [mục 9](#9-cache-stampede)
+
+**Câu 9: HybridCache là gì, giải quyết vấn đề gì?**
+Thư viện .NET 9+: L1 RAM + L2 `IDistributedCache` (nếu có). Có sẵn `GetOrCreateAsync`, tự serialize, chống stampede, xóa theo tag.
+Lưu ý: L1 của các instance không tự đồng bộ → xóa ở B thì L1 của A còn tới hết `LocalCacheExpiration` → để L1 ngắn. → xem [mục 5](#5-hybridcache)
+
+**Câu 10: Output caching và response caching khác nhau thế nào?**
+Response caching chỉ đặt header `Cache-Control` theo chuẩn HTTP → browser / CDN cache; không invalidate được (chờ `max-age`). Output caching (.NET 7+) lưu cả response ở server, không phụ thuộc header client, xóa được bằng `EvictByTagAsync`, có chống stampede. Mặc định output cache không cache request có `Authorization`. → xem [mục 6](#6-output-caching-và-response-caching)
+
+**Câu 11: Vì sao Redis nhanh? Redis có phải database chính không?**
+Dữ liệu nằm trong RAM, lệnh chạy lần lượt trên **một luồng chính** → mỗi lệnh nguyên tử, không cần khóa. Đổi lại một lệnh chậm (`KEYS *`) chặn mọi client → production dùng `SCAN`.
+Redis dùng cho cache, session, bộ đếm, khóa phân tán, pub/sub, bảng xếp hạng; không phải database chính. → xem [mục 7](#7-redis)
+
+**Câu 12: Redis có mất dữ liệu khi restart không? RDB và AOF khác nhau thế nào?**
+RDB chụp toàn bộ RAM ra file theo lịch → nhỏ, nạp nhanh, nhưng mất dữ liệu từ lần chụp cuối. AOF ghi mọi lệnh ghi vào file → mất tối đa ~1 giây (`everysec`), file lớn hơn.
+Image mặc định: RDB bật, AOF tắt. Chỉ làm cache thì có thể tắt hết; làm store chính thì bật AOF + volume. → xem [mục 7](#7-redis)
+
+**Câu 13: Redis đầy RAM thì chuyện gì xảy ra?**
+Mặc định `maxmemory-policy noeviction`: đầy thì lệnh ghi lỗi `OOM`. Với cache thuần nên đặt `maxmemory` + `allkeys-lru` (đẩy key ít dùng gần đây nhất), và mọi key cache phải có TTL. → xem [mục 7](#7-redis)
+
+**Câu 14: Redis sập thì API của bạn có sập theo không? Xử lý thế nào?**
+Mặc định có: kết nối chờ ~5 s rồi 500 `RedisConnectionException` (đã thử trong TicketHub). Nên bắt lỗi cache và coi như miss để đọc DB, giảm `connectTimeout`, thêm health check. Cache là tối ưu, không được thành điểm chết của hệ thống. → xem [mục 12](#12-bẫy-hay-gặp)
+
+**Câu 15: Trong project bạn đặt code cache ở đâu?**
+TicketHub dùng **decorator**: `CachedEventQueries : IEventQueries` bọc `EventQueries`. Endpoint vẫn xin `IEventQueries`, lớp đọc DB không đổi, bỏ cache chỉ sửa một dòng đăng ký. Chỉ cache dữ liệu công khai (không cache bản nháp, không cache `null`), detail TTL 5 phút, list 1 phút; `IEventCacheInvalidator` xóa cache **sau** `SaveChangesAsync` khi Publish / Cancel. → xem [mục 10](#10-ví-dụ-tickethub-decorator-cache)

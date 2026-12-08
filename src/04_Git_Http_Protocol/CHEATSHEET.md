@@ -28,6 +28,7 @@
 - [17. HTTP/1.1, HTTP/2, HTTP/3](#17-http11-http2-http3)
 - [18. REST cơ bản](#18-rest-cơ-bản)
 - [19. Bẫy hay gặp](#19-bẫy-hay-gặp)
+- [20. Câu hỏi phỏng vấn hay gặp](#20-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -882,3 +883,83 @@ PowerShell: dùng `curl.exe` (vì `curl` có thể là alias của `Invoke-WebRe
 - **Cookie đăng nhập thiếu `HttpOnly`/`Secure`/`SameSite`** — dễ bị XSS đánh cắp, gửi qua HTTP, CSRF.
 - **Redirect `POST` bằng 301/302** — client có thể đổi thành `GET`, mất body → dùng `307`/`308`.
 - **Tin HTTPS là "an toàn tuyệt đối"** — chỉ bảo vệ đường truyền, không bảo vệ lỗ hổng ứng dụng.
+
+---
+
+## 20. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: `git merge` và `git rebase` khác nhau thế nào? Khi nào không được rebase?**
+- Merge: giữ nguyên lịch sử, tạo merge commit (trừ khi fast-forward). Hash commit cũ không đổi.
+- Rebase: phát lại commit của branch lên đầu branch đích → lịch sử thẳng, commit phát lại có hash mới.
+- Quy tắc vàng: không rebase commit đã push lên branch người khác đang dùng (họ pull về sẽ bị lịch sử phân kỳ, commit lặp). Rebase để cập nhật branch cá nhân theo `main`, merge để gộp vào branch chung. → xem [mục 4](#4-merge-và-rebase)
+
+**Câu 2: `git reset` và `git revert` khác nhau thế nào? Commit lỗi đã push lên `main` thì làm gì?**
+- `reset`: dời con trỏ branch về commit cũ → viết lại lịch sử, branch đã push phải force push.
+- `revert`: tạo commit mới đảo ngược thay đổi → giữ lịch sử, an toàn với branch chung.
+- Đã push lên `main` → `git revert <hash>` (merge commit: `git revert -m 1 <hash>`). → xem [mục 5](#5-hoàn-tác-thay-đổi)
+
+**Câu 3: `reset --soft`, `--mixed`, `--hard` khác nhau thế nào?**
+- Cả ba đều dời branch về commit chỉ định.
+- `--soft`: giữ thay đổi trong staging → hay dùng để gộp vài commit cuối thành 1.
+- `--mixed` (mặc định): thay đổi về unstaged, working tree giữ nguyên.
+- `--hard`: mất thay đổi ở staging và working tree. → xem [mục 5](#5-hoàn-tác-thay-đổi)
+
+**Câu 4: Lỡ `git reset --hard` mất mấy commit. Cứu được không?**
+- Được, nếu đã commit: `git reflog` ghi mọi lần HEAD di chuyển (mặc định ~90 ngày, chỉ local) → tìm hash rồi `git reset --hard <hash>` hoặc `git branch rescue <hash>`.
+- Không cứu được thay đổi chưa từng commit. → xem [mục 5](#5-hoàn-tác-thay-đổi)
+
+**Câu 5: `git fetch` và `git pull` khác nhau thế nào?**
+- `fetch`: tải commit mới về `origin/*`, không đổi branch local → luôn an toàn, xem trước được.
+- `pull` = `fetch` + `merge` (hoặc `rebase` với `--rebase`) vào branch hiện tại → có thể sinh conflict.
+- Branch cá nhân nên `git pull --rebase` để tránh merge commit thừa. → xem [mục 8](#8-remote-và-làm-việc-nhóm)
+
+**Câu 6: Cần force push thì nên dùng gì?**
+- `--force` luôn ghi đè remote → có thể xóa commit người khác vừa push.
+- `--force-with-lease` chỉ ghi đè nếu remote vẫn ở vị trí bạn thấy lần fetch cuối, nếu có người push xen vào thì bị từ chối.
+- Branch chung (`main`) nên bật branch protection: cấm push thẳng/force push, bắt buộc PR + review + CI. → xem [mục 8](#8-remote-và-làm-việc-nhóm)
+
+**Câu 7: Gặp conflict khi merge thì xử lý thế nào? Làm sao giảm conflict?**
+- `git status` xem file "both modified" → sửa file, xóa hết dấu `<<<<<<<` `=======` `>>>>>>>` → `git add` → `git commit` (rebase: `git rebase --continue`). Bỏ cuộc: `git merge --abort`.
+- Build + chạy test trước khi commit.
+- Giảm conflict: PR nhỏ, cập nhật theo `main` thường xuyên.
+- Bẫy: khi rebase, `--ours` là `main`, `--theirs` là commit của bạn (ngược với merge). → xem [mục 7](#7-xử-lý-conflict)
+
+**Câu 8: Đang code dở thì phải sửa gấp bug ở branch khác. Làm gì? Đưa hotfix từ `main` sang `release` thế nào?**
+- `git stash push -u -m "wip"` (cất cả file untracked) → chuyển branch sửa bug → quay lại `git stash pop`.
+- Hotfix: `git switch release` → `git cherry-pick <hash>` → tạo commit mới (hash khác) với cùng thay đổi.
+- Bẫy: `stash pop` bị conflict thì stash không bị xóa, phải `git stash drop` thủ công sau khi giải. → xem [mục 6](#6-stash-và-cherry-pick)
+
+**Câu 9: Safe và idempotent là gì? `PUT`, `PATCH`, `POST` khác nhau thế nào?**
+- Safe: không thay đổi trạng thái server (`GET`, `HEAD`, `OPTIONS`). Idempotent: gửi 1 lần hay N lần, trạng thái server như nhau (`GET`, `PUT`, `DELETE`).
+- `POST`: tạo mới, server quyết định URI, không idempotent. `PUT`: thay thế toàn bộ tại URI, idempotent. `PATCH`: sửa một phần, không đảm bảo idempotent.
+- `DELETE` lần 2 trả 404 vẫn idempotent vì xét trạng thái server, không xét response. → xem [mục 11](#11-http-methods)
+
+**Câu 10: Client gọi `POST /orders` bị timeout rồi retry, kết quả tạo 2 đơn. Xử lý thế nào?**
+- `POST` không idempotent nên retry có thể tạo trùng.
+- Client gửi header `Idempotency-Key: <uuid>`; server lưu key, gặp lại key đó thì trả kết quả cũ thay vì tạo mới. → xem [mục 11](#11-http-methods)
+
+**Câu 11: 401 và 403 khác nhau thế nào? Khi nào dùng 400, 409, 422?**
+- 401: chưa xác thực (thiếu/sai/hết hạn token). 403: đã biết là ai nhưng không có quyền.
+- 400: request sai cú pháp (JSON hỏng, sai kiểu). 422: cú pháp đúng nhưng vi phạm validation/rule (ASP.NET Core mặc định trả 400 cho lỗi validation). 409: xung đột trạng thái (trùng email, ghế đã được đặt).
+- Lỗi client là 4xx, không trả 500 hay `200` kèm `{"success": false}`. Body lỗi dùng Problem Details. → xem [mục 12](#12-status-codes)
+
+**Câu 12: `Cache-Control: no-cache` và `no-store` khác nhau thế nào? ETag dùng để làm gì?**
+- `no-cache`: được lưu nhưng phải hỏi lại server trước mỗi lần dùng. `no-store`: không được lưu ở đâu cả (dữ liệu nhạy cảm).
+- ETag là "phiên bản" của resource. `GET` + `If-None-Match` → `304 Not Modified` nếu chưa đổi (tiết kiệm băng thông).
+- `PUT`/`PATCH` + `If-Match` → `412 Precondition Failed` nếu đã bị người khác sửa (optimistic concurrency). → xem [mục 13](#13-headers-và-caching)
+
+**Câu 13: Session cookie và JWT khác nhau thế nào? Cookie đăng nhập cần những thuộc tính gì?**
+- Session: trạng thái lưu ở server, trình duyệt tự gửi cookie, thu hồi dễ; rủi ro CSRF.
+- JWT: trạng thái nằm trong token, server không cần lưu, client tự gắn `Authorization: Bearer`; khó thu hồi trước khi hết hạn → token ngắn hạn + refresh token.
+- Cookie: `HttpOnly` (JS không đọc được, giảm hại XSS), `Secure` (chỉ HTTPS), `SameSite` (chống CSRF). → xem [mục 14](#14-cookie-session-token)
+
+**Câu 14: CORS là gì? Frontend báo lỗi CORS thì sửa ở đâu? CORS có bảo vệ API không?**
+- Same-origin policy: JS trên trình duyệt chỉ đọc được response cùng origin (scheme + host + port). CORS là cơ chế để server nới chính sách này.
+- Request không "simple" (`PUT`, `DELETE`, `Content-Type: application/json`, header `Authorization`) → trình duyệt gửi preflight `OPTIONS` trước.
+- Sửa ở server (khai báo origin được phép). Cho gửi cookie thì `Allow-Origin` không được là `*`.
+- Không bảo vệ API: chỉ trình duyệt thực thi, Postman/curl gọi thoải mái → vẫn cần authentication/authorization. → xem [mục 15](#15-cors)
+
+**Câu 15: HTTPS hoạt động thế nào? HTTP/2 và HTTP/3 cải thiện gì so với HTTP/1.1?**
+- TLS handshake: server gửi certificate (client kiểm tra chuỗi tới Root CA, hostname, hạn); hai bên trao đổi khóa (ECDHE) tự tính ra session key; dữ liệu sau đó mã hóa đối xứng vì nhanh.
+- HTTPS bảo vệ đường truyền (bí mật, toàn vẹn, xác thực server), không bảo vệ lỗ hổng ứng dụng.
+- HTTP/2: binary, multiplexing nhiều stream trên 1 kết nối, nén header; còn head-of-line blocking ở TCP. HTTP/3: chạy trên QUIC/UDP, hết head-of-line blocking, kết nối nhanh hơn. → xem [mục 16](#16-https-và-tls), [mục 17](#17-http11-http2-http3)

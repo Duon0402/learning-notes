@@ -18,6 +18,7 @@
 - [10. Dùng chung app, test vẫn độc lập](#10-dùng-chung-app-test-vẫn-độc-lập)
 - [11. Code coverage](#11-code-coverage)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -298,3 +299,63 @@ reportgenerator -reports:coverage/*.xml -targetdir:coverage/html    # dotnet-rep
 | Quên ghi đè connection string | Chạy trên DB thật | `UseSetting` + chốt kiểm trước migrate |
 | EF InMemory thay PostgreSQL | Lọt lỗi `xmin`, SQL | Testcontainers |
 | Đuổi coverage 100% | Test rác | Phủ logic + luồng chính |
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Unit test, integration test, end-to-end test khác nhau thế nào?**
+- Unit: một class / method, phụ thuộc là bản giả, chạy mili giây, bắt sai logic.
+- Integration: nhiều phần ghép + hạ tầng thật (DB, pipeline HTTP), chạy giây, bắt sai route, auth, SQL, migration.
+- E2E: cả hệ thống, chậm, dễ vỡ → ít nhất. Hình kim tự tháp: unit nhiều nhất. → xem [mục 1](#1-các-loại-test)
+
+**Câu 2: Mock, stub, fake khác nhau thế nào?**
+- Stub: trả giá trị cấu hình sẵn. Fake: cài đặt đơn giản chạy được thật (Dictionary thay DB).
+- Spy: ghi lại đã được gọi thế nào. Mock: thư viện tạo, vừa cấu hình vừa kiểm lời gọi.
+- Trong TicketHub: `FakeBookingStore` là fake, `FakeEventsModule` là stub, NSubstitute là mock. → xem [mục 4](#4-bản-giả-test-double)
+
+**Câu 3: Một test tốt trông thế nào?**
+- Cấu trúc Arrange – Act – Assert, đúng **một** Act.
+- Tên nói rõ hành động + điều kiện + kết quả: `Hold_when_event_is_not_on_sale_throws_and_saves_nothing`.
+- Độc lập, lặp lại được (không `DateTime.UtcNow`, không dữ liệu dùng chung), assert đúng tác dụng. → xem [mục 3](#3-viết-một-test-tốt)
+
+**Câu 4: `[Fact]` và `[Theory]` khác nhau thế nào?**
+`[Fact]` là một test không tham số. `[Theory]` + `[InlineData]` chạy cùng code với nhiều bộ dữ liệu, mỗi bộ là một test riêng → hợp kiểm giá trị biên (0, 5). → xem [mục 3](#3-viết-một-test-tốt)
+
+**Câu 5: Code dùng `DateTime.UtcNow` thì test "đơn đã hết hạn" thế nào?**
+Không test ổn định được vì giờ thật thay đổi. Inject `TimeProvider`, trong test dùng `FakeTimeProvider` và `Advance(...)` để tua đồng hồ. → xem [mục 4](#4-bản-giả-test-double)
+
+**Câu 6: Khi nào kiểm trạng thái, khi nào kiểm tương tác (`Received`)?**
+- Ưu tiên trạng thái: kết quả trả về, `order.Status`, `inventory.Sold`.
+- Kiểm tương tác khi chính lời gọi là kết quả và đi ra ngoài: trừ tiền, gửi mail — nhất là "**không** được gọi" (`DidNotReceive`).
+- Không verify lời gọi đọc → test vỡ mỗi khi đổi cài đặt (over-specification). → xem [mục 6](#6-kiểm-trạng-thái-hay-kiểm-tương-tác)
+
+**Câu 7: Mock được những gì? Vì sao không mock `ILogger.LogError` được?**
+NSubstitute / Moq chỉ chặn được interface và member `virtual`. `LogError`, `LogCritical` là extension method (static) → mock không thấy. Dùng `FakeLogger<T>` rồi đọc `Collector.GetSnapshot()`. → xem [mục 6](#6-kiểm-trạng-thái-hay-kiểm-tương-tác)
+
+**Câu 8: Mock chưa cấu hình thì trả gì? Bẫy ở đâu?**
+Trả giá trị mặc định: class `null`, số / enum `0`, `string` `""`. Trong TicketHub `PaymentOutcome.Succeeded = 0` → test "thanh toán thất bại" có thể pass nhờ mặc định. Cách đúng: stub giá trị khác mặc định, dùng `Arg.Any<CancellationToken>()`. → xem [mục 5](#5-nsubstitute)
+
+**Câu 9: `WebApplicationFactory` làm gì?**
+Chạy `Program.cs` thật nhưng thay Kestrel bằng `TestServer` trong bộ nhớ, cho `HttpClient` gọi vào. Request đi qua middleware, auth, filter, endpoint, service, EF thật. Kiểm status + body + header + tác dụng thật (GET lại / đọc DB). → xem [mục 7](#7-integration-test-webapplicationfactory)
+
+**Câu 10: Vì sao không dùng EF InMemory / SQLite cho integration test?**
+Không phải PostgreSQL: khác SQL, kiểu cột, ràng buộc, không có `xmin` → test xanh, production lỗi. Dùng Testcontainers: đúng image production, mỗi lần một DB trắng, chạy migration thật; đổi lại cần Docker và chậm hơn. → xem [mục 8](#8-database-thật-testcontainers)
+
+**Câu 11: Integration test thì thay gì, giữ gì?**
+- Thay thứ bên ngoài: JWT của Identity → `TestAuthHandler`, cổng thanh toán → `FakePaymentGateway`, Redis → memory cache, job nền → gỡ.
+- Giữ thật: route, middleware, policy, filter, EF, PostgreSQL.
+- Dùng `ConfigureTestServices` — chạy **sau** `Program.cs` nên ghi đè được đăng ký thật. → xem [mục 9](#9-thay-hạ-tầng-configuretestservices)
+
+**Câu 12: Test lúc pass lúc fail (flaky) thì bạn tìm nguyên nhân ở đâu?**
+- Giờ thật, random, thứ tự chạy.
+- Dữ liệu dùng chung giữa test: đếm cả bảng, user cố định `"customer"`.
+- Bản giả singleton có "chế độ" chung bị test khác đổi.
+- Cách sửa: mỗi test tự tạo dữ liệu mới (`Scenarios.NewUser`), chỉ kiểm dữ liệu của mình, cấu hình bản giả theo khóa riêng. → xem [mục 10](#10-dùng-chung-app-test-vẫn-độc-lập)
+
+**Câu 13: Test xử lý đồng thời (hai người mua vé cuối) thế nào?**
+Unit test với fake không bắt được vì không có transaction, `xmin`. Phải integration test với DB thật, bắn song song. Trong TicketHub: 10 người tranh 1 vé → một `201`, chín `409` (`DbUpdateConcurrencyException`), `Reserved = 1`. → xem [mục 10](#10-dùng-chung-app-test-vẫn-độc-lập)
+
+**Câu 14: Coverage bao nhiêu là đủ? Coverage cao có nghĩa test tốt không?**
+- Coverage chỉ nói dòng **đã chạy**, không nói **đã kiểm đúng** — test không assert vẫn tăng coverage.
+- Branch coverage chặt hơn line coverage.
+- Không đuổi 100%: logic nghiệp vụ và endpoint chính phải cao, phần ghép hạ tầng để thấp. TicketHub: 61,9% → 78,5%.
+- Kiểm chất lượng test: cố ý làm hỏng code → test phải đỏ (mutation testing, Stryker.NET). → xem [mục 11](#11-code-coverage)

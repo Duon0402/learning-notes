@@ -22,6 +22,7 @@
 - [14. Giữ vé và chống bán quá](#14-giữ-vé-và-chống-bán-quá)
 - [15. Thanh toán: ba kết quả và idempotent](#15-thanh-toán-ba-kết-quả-và-idempotent)
 - [16. Bẫy hay gặp](#16-bẫy-hay-gặp)
+- [17. Câu hỏi phỏng vấn hay gặp](#17-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -1044,3 +1045,61 @@ Key **theo đơn**, không Guid mỗi request (Guid mới = giao dịch mới = 
 - **Chỉ `if` kiểm tra payment đã có** — hai request đồng thời → `UNIQUE` + bắt unique violation ([README 4.Y](README.md))
 - **Handler thất bại quên `MarkPaymentFailed`** — vé đã nhả mà đơn còn `Pending` → job nhả lần 2 ([README 3.E](README.md))
 - **Quên khe "đã trả tiền nhưng đơn hết hạn"** — tiền mất, không vé → log critical, hoàn tiền / Saga (#69) ([README 4.Z](README.md))
+
+---
+
+## 17. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Giới thiệu ngắn project TicketHub của bạn.**
+Hệ thống bán vé sự kiện: ban tổ chức tạo sự kiện và hạng vé, khách xem danh sách, giữ vé 10 phút rồi thanh toán. MVP chỉ gồm xem + đặt vé; sơ đồ ghế, mã giảm giá, hoàn vé ghi rõ là ngoài phạm vi.
+Kỹ thuật: .NET 10, modular monolith (Events, Booking, Payment, Notification), EF Core + PostgreSQL mỗi module một schema, xác thực bằng JWT từ Identity server riêng (OpenIddict). → xem [mục 1](#1-phân-tích-yêu-cầu)
+
+**Câu 2: Bạn phân tích yêu cầu thế nào trước khi code?**
+Use case để vẽ phạm vi, chia module; user story dạng "Là…, tôi muốn…, để…" — vế "để" quyết định giải pháp (giữ vé 10 phút vì mục đích là kịp thanh toán). Mỗi story có acceptance criteria Given / When / Then với số liệu cụ thể và cả đường lỗi, sau này mỗi tiêu chí thành một test. Vẽ ERD và state machine của đơn trước khi code để không quên lối ra nào của `Pending`. → xem [mục 1](#1-phân-tích-yêu-cầu)
+
+**Câu 3: Vì sao chọn modular monolith mà không làm microservices?**
+Một app, một database → không có mạng lỗi, transaction phân tán, nhiều pipeline deploy. Nhưng ranh giới module đã cứng: mỗi module `DbContext` + schema riêng, chỉ reference `Contracts` của nhau, giao tiếp qua interface hoặc integration event. Khi cần tách service: interface → HTTP, event trong process → message broker. → xem [mục 3](#3-solution-theo-module-và-nhiều-dbcontext)
+
+**Câu 4: Bạn chia ranh giới module và quyết định dữ liệu thuộc module nào ra sao?**
+Theo nghiệp vụ, không theo bảng: module nào **thay đổi** dữ liệu thì sở hữu nó. Ví dụ tồn kho vé (`ticket_inventory`) thuộc Booking chứ không thuộc Events, vì mỗi lần giữ / nhả / bán vé đều do Booking làm → giữ vé chỉ chạm một module, một transaction.
+Giữa module: tham chiếu bằng Id không FK, snapshot tên / giá vào `order_items`, đồng bộ qua event `TicketTypeCreated`. → xem [mục 2](#2-ranh-giới-dữ-liệu-giữa-module)
+
+**Câu 5: Vì sao `order_items` lưu cả tên và giá hạng vé, không join sang bảng của Events?**
+Snapshot lúc đặt: Events đổi giá sau đó không làm sai đơn cũ, xem đơn không cần gọi Events. Không có FK sang module khác nên schema tách được sang database khác khi tách service. → xem [mục 2](#2-ranh-giới-dữ-liệu-giữa-module)
+
+**Câu 6: Phần khó nhất của project là gì?**
+Chống bán quá khi nhiều người tranh vé cuối. Dùng optimistic concurrency với cột hệ thống `xmin` của PostgreSQL làm row version: hai request cùng đọc, request sau `UPDATE ... WHERE xmin = @cũ` không khớp → `DbUpdateConcurrencyException` → thử lại vài lần, hết lượt trả 409.
+Đã thử hai khách tranh 2 vé cuối: DB luôn `quantity 2 / reserved 2`, chỉ một dòng `order_items`. → xem [mục 14](#14-giữ-vé-và-chống-bán-quá)
+
+**Câu 7: Vì sao chọn optimistic (`xmin`) mà không `SELECT ... FOR UPDATE` hay Redis?**
+Optimistic: không khóa, quy tắc vẫn nằm trong Domain; nhược điểm là tranh chấp nhiều thì nhiều 409. `FOR UPDATE`: không lỗi xung đột nhưng người sau phải chờ, dễ nghẽn, deadlock. `UPDATE ... WHERE quantity - reserved - sold >= n` một câu nguyên tử nhưng quy tắc nằm trong SQL. Redis `DECRBY` cực nhanh cho flash sale nhưng có hai nơi giữ số liệu. Với tải của TicketHub, xung đột hiếm → optimistic hợp lý. → xem [mục 5](#5-optimistic-concurrency-bằng-xmin)
+
+**Câu 8: Thanh toán timeout thì xử lý thế nào? Làm sao tránh trừ tiền hai lần?**
+Có ba kết quả, không phải hai: 200 → `Confirmed`; 4xx (402) → `PaymentFailed`, nhả vé ngay; 5xx / timeout → `Unknown`, trả 503, đơn **vẫn `Pending`**, vì cổng có thể đã trừ tiền (đã thử: cổng chậm 15 giây, API trả 503 nhưng cổng vẫn trừ).
+Idempotent ba lớp với key **theo đơn** `order-{orderId}`: Booking thấy `Confirmed` thì không gọi lại; Payment có `UNIQUE (idempotency_key)`; cổng nhận `Idempotency-Key` cùng giá trị thì trả lần trừ cũ. Thanh toán lại → `charges` vẫn 1. → xem [mục 15](#15-thanh-toán-ba-kết-quả-và-idempotent)
+
+**Câu 9: Thiết kế còn điểm yếu nào bạn biết?**
+- Event trong process không được lưu: handler lỗi thì hai module lệch (hạng vé có, tồn kho không) → hướng sửa là Outbox.
+- Handler chạy trong request: chậm thì API chậm → message broker.
+- Khe "đã trả tiền nhưng đơn vừa hết hạn": job đã `Expired` và nhả vé → hiện chỉ `LogCritical(... needs refund)`, hướng sửa là hoàn tiền / Saga.
+→ xem [mục 13](#13-bus-event-trong-process-và-handler-idempotent)
+
+**Câu 10: Xác thực và phân quyền trong TicketHub làm thế nào?**
+Identity server riêng (OpenIddict) cấp JWT ký RS256; API dùng JwtBearer với `Authority` + `Audience`, tải khóa công khai một lần rồi kiểm chữ ký, `iss`, `aud`, `exp` cục bộ, không gọi Identity mỗi request.
+Phân quyền bằng policy: `ApiScope` (scope có `tickethub.api`, phải `Split(' ')` vì scope là một chuỗi) và `Organizer` (requirement + handler tra bảng `events.organizers`). → xem [mục 7](#7-xác-thực-bằng-jwt-từ-identity)
+
+**Câu 11: Vì sao role ban tổ chức lưu trong DB của app mà không đặt trong token?**
+Role là của từng app, "ban tổ chức" chỉ có nghĩa với TicketHub. Lưu DB thì cấp / gỡ quyền có hiệu lực ngay; role trong token phải chờ token hết hạn vì JWT không thu hồi được. Cái giá: mỗi request thêm một truy vấn → có thể cache, nhớ xóa khi đổi quyền. → xem [mục 8](#8-phân-quyền)
+
+**Câu 12: IDOR là gì? Project của bạn chống thế nào? Vì sao trả 404 thay vì 403?**
+IDOR: có quyền với loại tài nguyên nhưng sửa được bản ghi của người khác bằng cách đổi Id trong URL (OWASP API #1). Role "ban tổ chức" không đủ — service kiểm `OrganizerId` của sự kiện bằng `GetOwnedAsync`.
+"Không tồn tại" và "không phải của bạn" đi **cùng một nhánh**, trả 404: trả 403 là ngầm xác nhận Id có thật → kẻ tấn công dò Id được. → xem [mục 9](#9-401-403-404-và-idor)
+
+**Câu 13: Lỗi nghiệp vụ trả về client thế nào?**
+Domain ném `DomainException`; `IExceptionHandler` đổi thành ProblemDetails (RFC 9457): `DomainException` → 400, `DbUpdateConcurrencyException` → 409, lỗi khác → 500 không lộ stack trace. 401 / 403 / 404 rỗng thêm body nhờ `UseStatusCodePages`. → xem [mục 10](#10-lỗi-nghiệp-vụ-thành-problemdetails)
+
+**Câu 14: Vì sao dùng `Guid.CreateVersion7()` làm khóa? Có gặp lỗi gì?**
+Sinh Id trong code (không cần `INSERT` mới có Id), không đoán được như `int`, và tăng theo thời gian → chèn cuối B-tree, ít phân mảnh index hơn Guid v4. Phải `ValueGeneratedNever()`: thiếu nó, EF tưởng entity con mới thêm vào aggregate đã lưu là đã tồn tại → `UPDATE` 0 dòng → `DbUpdateConcurrencyException` gây hiểu nhầm. → xem [mục 6](#6-thời-gian-utc-và-khóa-guid-v7)
+
+**Câu 15: API đọc danh sách sự kiện được tối ưu thế nào?**
+CQRS nhẹ: đường ghi nạp aggregate qua repository và `SaveChanges` một lần; đường đọc `IEventQueries` dùng `AsNoTracking` + `Select` thẳng ra DTO. Phân trang offset: lọc → sắp xếp (`ThenBy(Id)` để thứ tự ổn định) → `Skip/Take` → `Select`; kẹp `page` / `pageSize` và dùng biến đã kẹp. Danh sách lớn / cuộn vô hạn thì nên chuyển sang keyset. → xem [mục 11](#11-cqrs-nhẹ-và-phân-trang)

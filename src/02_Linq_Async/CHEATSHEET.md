@@ -15,6 +15,7 @@
 - [8. Async nâng cao](#8-async-nâng-cao)
 - [9. So sánh nhanh](#9-so-sánh-nhanh)
 - [10. Bẫy hay gặp](#10-bẫy-hay-gặp)
+- [11. Câu hỏi phỏng vấn hay gặp](#11-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -628,3 +629,81 @@ cache.GetOrAdd(1, k => $"v{k}");
 - **`await` trong `lock`** — lỗi compile → `SemaphoreSlim`.
 - **`await` một `ValueTask` hai lần** — hành vi không xác định → `.AsTask()` nếu cần dùng nhiều lần.
 - **`ConfigureAwait(false)` rồi đụng UI** (WPF/WinForms) — chạy trên thread khác → chỉ dùng ở code không cần context.
+
+---
+
+## 11. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Deferred execution là gì? Toán tử nào chạy ngay?**
+- `Where`, `Select`, `OrderBy`… chỉ dựng query, chưa chạy. Query chạy khi duyệt (`foreach`, `ToList`…), mỗi lần duyệt chạy lại từ đầu và thấy dữ liệu nguồn tại thời điểm duyệt.
+- Chạy ngay: toán tử trả giá trị đơn hoặc collection cụ thể (`ToList`, `ToArray`, `Count`, `Sum`, `First`, `Any`…).
+- Bẫy: duyệt một query EF hai lần → hai truy vấn DB. Cần dùng lại thì `ToList()` một lần. → xem [mục 2](#2-deferred-vs-immediate-execution)
+
+**Câu 2: `IEnumerable<T>` và `IQueryable<T>` khác nhau thế nào?**
+- `IEnumerable<T>` nhận delegate (`Func<T,bool>`), chạy trong RAM.
+- `IQueryable<T>` nhận expression tree (`Expression<Func<T,bool>>`), provider (EF Core) dịch sang SQL và chạy ở DB.
+- Với EF: giữ `IQueryable` để `WHERE`, `ORDER BY`, phân trang chạy ở DB; chỉ materialize ở cuối. → xem [mục 4](#4-ienumerable-vs-iqueryable)
+
+**Câu 3: API danh sách user chạy rất chậm, code là `db.Users.ToList().Where(u => u.IsActive)`. Lỗi ở đâu?**
+- `ToList()` trước → `SELECT` cả bảng về RAM rồi mới lọc.
+- Sửa: `db.Users.Where(u => u.IsActive)...ToListAsync()` để lọc ở DB.
+- Bẫy tương tự: truyền biến `Func<User,bool>` vào `Where` → chọn overload `Enumerable.Where`, cũng kéo cả bảng. Dùng `Expression<Func<User,bool>>`. → xem [mục 4](#4-ienumerable-vs-iqueryable)
+
+**Câu 4: `First`, `FirstOrDefault`, `Single`, `SingleOrDefault` khác nhau thế nào?**
+- `First`: lấy phần tử đầu, rỗng → exception. `FirstOrDefault`: rỗng → `default` (`null`/`0`).
+- `Single`: bắt buộc đúng 1, rỗng hoặc nhiều hơn 1 → exception. `SingleOrDefault`: rỗng → `default`, nhiều hơn 1 → vẫn exception.
+- Dùng `Single` khi nghiệp vụ bảo đảm duy nhất (tra theo khóa) để phát hiện dữ liệu sai. Với EF, `Single` sinh `LIMIT 2`/`TOP 2`, `First` sinh `LIMIT 1`/`TOP 1`. → xem [mục 3](#3-toán-tử-linq-theo-nhóm)
+
+**Câu 5: Vì sao nên dùng `Any()` thay `Count() > 0`?**
+- `Any()` dừng ngay ở phần tử đầu tiên (với EF dịch thành `EXISTS`).
+- `Count()` trên `IEnumerable` thuần phải đếm hết. → xem [mục 9](#9-so-sánh-nhanh)
+
+**Câu 6: `Select` và `SelectMany` khác nhau thế nào?**
+- `Select`: 1 phần tử → 1 kết quả.
+- `SelectMany`: 1 phần tử → nhiều kết quả rồi làm phẳng thành một sequence. Ví dụ `orders.SelectMany(o => o.Items)` → mọi Item của mọi Order. → xem [mục 3](#3-toán-tử-linq-theo-nhóm)
+
+**Câu 7: `async`/`await` hoạt động thế nào? Có tạo thread mới không?**
+- Không tạo thread mới. Gặp `await` trên Task chưa xong → method trả quyền về caller, thread quay lại thread pool phục vụ việc khác; I/O xong thì phần còn lại chạy tiếp (continuation).
+- Compiler biến method `async` thành state machine: biến local thành field, mỗi `await` là một trạng thái, `MoveNext()` chạy tiếp.
+- Method chạy đồng bộ cho tới `await` đầu tiên gặp Task chưa hoàn thành. → xem [mục 5](#5-asyncawait-cơ-bản)
+
+**Câu 8: `Task` và `Thread` khác nhau thế nào?**
+- `Thread`: thread OS thật, ~1MB stack, tạo/hủy đắt, tự quản lý kết quả/lỗi.
+- `Task`: đại diện công việc sẽ xong trong tương lai, rẻ, dùng thread pool hoặc không cần thread (I/O); có `Result`, `Exception`, `await`.
+- Thực tế gần như không dùng `Thread` trực tiếp. → xem [mục 6](#6-task-chạy-song-song-và-kết-hợp)
+
+**Câu 9: I/O-bound và CPU-bound khác nhau thế nào? Có nên bọc `Task.Run` trong ASP.NET Core?**
+- I/O-bound (DB, HTTP, file): `await` API async thật (`ToListAsync`, `GetAsync`), không chiếm thread khi chờ.
+- CPU-bound (tính toán, nén ảnh): `Task.Run` (app desktop) hoặc `Parallel.For`.
+- Trong ASP.NET Core không bọc `Task.Run`: chỉ đổi thread pool này sang thread pool khác, thêm chi phí. → xem [mục 5](#5-asyncawait-cơ-bản)
+
+**Câu 10: Cần gọi 3 API độc lập trong một request. Viết thế nào cho nhanh? Lỗi thì sao?**
+- Khởi động hết rồi `await Task.WhenAll(...)` → tổng thời gian ≈ max thay vì tổng.
+- `await` WhenAll chỉ ném exception đầu tiên; muốn xem hết thì đọc `task.Exception.InnerExceptions`.
+- Giới hạn số việc đồng thời: `Parallel.ForEachAsync` với `MaxDegreeOfParallelism` hoặc `SemaphoreSlim`.
+- Bẫy: không chạy song song nhiều lệnh trên cùng một `DbContext` (không thread-safe). → xem [mục 6](#6-task-chạy-song-song-và-kết-hợp)
+
+**Câu 11: Vì sao `.Result` / `.Wait()` có thể gây deadlock?**
+- Chặn thread để chờ Task. Nếu có SynchronizationContext (UI thread WPF/WinForms, ASP.NET cũ): thread bị chặn chờ Task, còn Task cần quay về đúng thread đó để chạy tiếp → deadlock.
+- ASP.NET Core không có SynchronizationContext nên thường không deadlock, nhưng vẫn phí thread → thread pool starvation khi tải cao.
+- Cách đúng: "async all the way". → xem [mục 8](#8-async-nâng-cao)
+
+**Câu 12: Vì sao tránh `async void`?**
+- Caller không `await` được, không biết khi nào xong.
+- Exception ném thẳng lên context, `try/catch` ở caller không bắt được, có thể crash process.
+- Chỉ dùng cho event handler; còn lại dùng `async Task`. → xem [mục 5](#5-asyncawait-cơ-bản)
+
+**Câu 13: `ConfigureAwait(false)` để làm gì? Trong ASP.NET Core có cần không?**
+- Bảo `await` không cần quay về SynchronizationContext ban đầu.
+- ASP.NET Core không có SynchronizationContext → không cần trong code app.
+- Library dùng chung (NuGet) nên dùng vì không biết caller chạy ở đâu. WPF/WinForms: dùng ở code không đụng UI. → xem [mục 8](#8-async-nâng-cao)
+
+**Câu 14: `CancellationToken` dùng để làm gì trong Web API?**
+- Hủy hợp tác: bên gọi phát tín hiệu, bên làm việc tự kiểm tra (`ThrowIfCancellationRequested`) hoặc truyền xuống API async.
+- Trong ASP.NET Core, token bind từ `HttpContext.RequestAborted`, bị hủy khi client ngắt kết nối → truyền xuống DB/HTTP để dừng việc vô ích.
+- Timeout: `new CancellationTokenSource(TimeSpan)` + `CreateLinkedTokenSource`. Bắt `OperationCanceledException` là đủ (`TaskCanceledException` kế thừa nó). → xem [mục 7](#7-cancellation-và-timeout)
+
+**Câu 15: `ValueTask` khác `Task` thế nào? Khi nào dùng?**
+- `ValueTask` là struct, tránh cấp phát khi kết quả thường có sẵn đồng bộ (cache hit, hot path).
+- Quy tắc: chỉ `await` một lần, không `await` đồng thời, không `.Result` trước khi xong; cần nhiều lần → `.AsTask()`.
+- Mặc định vẫn dùng `Task`. → xem [mục 8](#8-async-nâng-cao)

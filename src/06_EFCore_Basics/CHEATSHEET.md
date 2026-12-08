@@ -20,6 +20,7 @@
 - [12. EnsureCreated và Migrate](#12-ensurecreated-và-migrate)
 - [13. CRUD cơ bản](#13-crud-cơ-bản)
 - [14. Bẫy hay gặp](#14-bẫy-hay-gặp)
+- [15. Câu hỏi phỏng vấn hay gặp](#15-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -911,3 +912,84 @@ await db.Posts.Where(p => p.Id == 10).ExecuteDeleteAsync();
 - **Lưu enum dạng số rồi chèn giá trị mới vào giữa enum** — dữ liệu cũ đổi nghĩa → thêm giá trị ở cuối, hoặc lưu dạng chuỗi.
 - **`HasData` với giá trị động** — mỗi lần `migrations add` sinh `UpdateData` → dùng giá trị cố định.
 - **Gọi `Migrate()` lúc khởi động ở production nhiều instance** — tranh nhau migrate, app cần quyền DDL → migrate ở bước deploy riêng (script/bundle).
+
+---
+
+## 15. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: ORM là gì? EF Core, Dapper, ADO.NET khác nhau thế nào? Khi nào dùng cái nào?**
+- ORM tự ánh xạ class ↔ bảng: viết LINQ, ORM sinh SQL, đọc kết quả thành object, theo dõi thay đổi để sinh `INSERT/UPDATE/DELETE`.
+- ADO.NET: tự viết SQL, tự đọc `DataReader`, overhead thấp nhất. Dapper: tự viết SQL, Dapper map object, gần ADO.NET. EF Core: LINQ, change tracking, migration, quan hệ; overhead cao hơn.
+- EF Core cho CRUD và nghiệp vụ nhiều bảng; Dapper cho query đọc nặng, báo cáo. Hai cái dùng chung trong một dự án được. → xem [mục 1](#1-orm-và-ef-core)
+
+**Câu 2: Code-First và Database-First khác nhau thế nào?**
+- Code-First: nguồn sự thật là entity + cấu hình; schema tạo bằng migration. Hợp dự án mới, team dev tự quản schema.
+- Database-First: schema có sẵn (DBA quản), sinh code bằng `dotnet ef dbcontext scaffold`. Hợp database legacy. → xem [mục 1](#1-orm-và-ef-core)
+
+**Câu 3: `DbContext` nên có lifetime gì? Có thread-safe không?**
+- Không thread-safe: hai query song song trên cùng instance (`Task.WhenAll`) → `InvalidOperationException: A second operation was started...`
+- Nên ngắn hạn: Web API đăng ký Scoped (mỗi request một instance) qua `AddDbContext`.
+- Cần context trong Singleton, background job, hoặc nhiều context song song → `IDbContextFactory<T>`. Tải cao muốn giảm chi phí khởi tạo → `AddDbContextPool`. → xem [mục 3](#3-dbcontext-và-dbset)
+
+**Câu 4: `SaveChanges` làm gì? Vì sao nói `DbContext` là Unit of Work?**
+- `SaveChanges` gọi `DetectChanges()`, sinh lệnh `INSERT/UPDATE/DELETE` cho mọi entity thay đổi và chạy chúng trong một transaction, xong thì đưa entity về `Unchanged`.
+- Unit of Work: gom mọi thay đổi trong một phiên, ghi một lần, thành công hết hoặc không gì cả. Mỗi `DbSet<T>` đóng vai trò Repository.
+- Thêm object graph (User kèm Posts) → EF tự `INSERT` User, lấy Id, rồi `INSERT` Post với `UserId` đó. → xem [mục 3](#3-dbcontext-và-dbset)
+
+**Câu 5: Conventions, Data Annotations, Fluent API khác nhau thế nào? Cái nào thắng?**
+- Conventions: EF tự suy ra (PK `Id`, FK `UserId`, tên bảng theo `DbSet`).
+- Data Annotations: attribute trên entity, nhanh nhưng entity phụ thuộc hạ tầng và không làm được mọi thứ.
+- Fluent API (`IEntityTypeConfiguration<T>`): entity sạch, làm được mọi thứ (`HasConversion`, `OwnsOne`, `HasQueryFilter`…).
+- Ưu tiên: Fluent API > Data Annotations > Conventions. Ví dụ `[MaxLength(100)]` + `.HasMaxLength(200)` → cột dài 200. → xem [mục 5](#5-data-annotations-và-fluent-api)
+
+**Câu 6: Cấu hình quan hệ 1-N, 1-1, N-N thế nào? N-N có thêm cột thì sao?**
+- 1-N: `HasOne(p => p.User).WithMany(u => u.Posts).HasForeignKey(p => p.UserId)`; FK ở bảng con.
+- 1-1: phải chỉ rõ bên giữ FK bằng `HasForeignKey<TDependent>`, FK có UNIQUE index.
+- N-N: `HasMany().WithMany()`, EF tự tạo bảng nối. Bảng nối có thêm cột (vd `EnrolledAt`) → tạo entity riêng, thành 2 quan hệ 1-N với khóa ghép. → xem [mục 7](#7-quan-hệ-1-n-1-1-n-n)
+
+**Câu 7: Delete behavior mặc định là gì? `Cascade`, `Restrict`, `SetNull` khác nhau thế nào?**
+- FK bắt buộc (`int UserId`) → mặc định `Cascade`: xóa cha thì xóa luôn con. FK tùy chọn (`int?`) → mặc định `ClientSetNull`.
+- `Restrict`/`NoAction`: còn con thì không xóa được cha. `SetNull`: FK của con thành `NULL`, giữ con lại.
+- `ClientSetNull` chỉ gán null cho con đang được track; con không track thì DB báo lỗi FK.
+- SQL Server từ chối nhiều đường cascade tới cùng một bảng → đổi một nhánh sang `Restrict`/`NoAction`. → xem [mục 8](#8-delete-behavior)
+
+**Câu 8: Migration hoạt động thế nào?**
+- `migrations add` so model hiện tại với `ModelSnapshot.cs` (không đọc database), sinh file có `Up` và `Down`.
+- `database update` đọc bảng `__EFMigrationsHistory` để biết migration nào chưa chạy rồi áp dụng.
+- Sửa tay được, ví dụ thêm `migrationBuilder.Sql(...)` để chuyển dữ liệu. → xem [mục 10](#10-migrations)
+
+**Câu 9: Migration lỡ áp dụng sai thì rollback thế nào? Hai người cùng tạo migration trên hai branch thì sao?**
+- Chỉ ở máy mình: `database update <TênTrước>` rồi `migrations remove`. Đã lên DB dùng chung/production: không xóa, tạo migration mới để sửa.
+- Không xóa file migration bằng tay → snapshot và DB lệch.
+- Hai branch → `ModelSnapshot.cs` gần như chắc chắn conflict. Lấy code branch kia, `remove` migration của mình (nếu chưa áp dụng), `migrations add` lại. → xem [mục 10](#10-migrations)
+
+**Câu 10: `EnsureCreated()` và `Migrate()` khác nhau thế nào?**
+- `EnsureCreated`: DB chưa có thì tạo từ model; DB đã có thì không làm gì (kể cả model đã đổi), không tạo `__EFMigrationsHistory`. Dùng cho test, lab, prototype.
+- `Migrate`: chạy các migration còn pending, có history. Dùng cho môi trường thật.
+- Không dùng chung: DB tạo bằng `EnsureCreated` rồi `Migrate` → lỗi "table already exists". → xem [mục 12](#12-ensurecreated-và-migrate)
+
+**Câu 11: Deploy migration lên production thế nào? Có nên gọi `Migrate()` lúc app khởi động?**
+- Ưu tiên `dotnet ef migrations script -i` (script idempotent, DBA review được) hoặc `migrations bundle` chạy trong pipeline.
+- Không cho app tự `Migrate()` ở production: app phải có quyền DDL, nhiều instance tranh nhau migrate (EF 9+ có `__EFMigrationsLock` nhưng vẫn nên tách bước).
+- CI: `migrations has-pending-model-changes` để bắt lỗi quên tạo migration. → xem [mục 10](#10-migrations)
+
+**Câu 12: `Find`, `FirstOrDefault`, `SingleOrDefault` khác nhau thế nào?**
+- `FindAsync(id)`: tìm theo PK, xem Change Tracker trước, có rồi thì không query DB.
+- `FirstOrDefaultAsync(pred)`: luôn query, lấy dòng đầu (nên kèm `OrderBy`), không có → `null`.
+- `SingleOrDefaultAsync(pred)`: kiểm tra duy nhất (`LIMIT 2`), nhiều hơn 1 → exception.
+- Kiểm tra tồn tại dùng `AnyAsync` (`SELECT EXISTS`), không dùng `Count() > 0`. → xem [mục 13](#13-crud-cơ-bản)
+
+**Câu 13: Lưu enum dạng số hay dạng chuỗi? Value conversion là gì?**
+- Value conversion chuyển giá trị khi ghi/đọc: enum ↔ string, value object ↔ cột đơn (`HasConversion(e => e.Value, s => new Email(s))`).
+- Enum dạng số (mặc định): nhỏ, nhanh, nhưng chèn giá trị mới vào giữa enum là dữ liệu cũ đổi nghĩa.
+- Dạng chuỗi (`HasConversion<string>()`): dễ đọc, bền khi thêm giá trị; đổi tên enum thì hỏng. → xem [mục 9](#9-owned-type-value-conversion-kế-thừa)
+
+**Câu 14: Owned type là gì? Dùng khi nào?**
+- Class không có khóa riêng, sống trong entity chủ, hợp cho value object (vd `Address`).
+- `OwnsOne` → các cột nằm chung bảng chủ (`Address_City`, `Address_Street`); `OwnsMany` → bảng riêng có FK về chủ; `ToJson()` → lưu một cột JSON.
+- EF 8+ có thêm complex type (`ComplexProperty`) cho value object thuần. → xem [mục 9](#9-owned-type-value-conversion-kế-thừa)
+
+**Câu 15: TPH, TPT, TPC khác nhau thế nào?**
+- TPH (mặc định): 1 bảng chung + cột `Discriminator`; nhanh nhất, cột của lớp con phải nullable.
+- TPT: mỗi class 1 bảng, JOIN theo PK; chuẩn hóa nhưng query chậm.
+- TPC (EF 7+): mỗi class cụ thể 1 bảng đủ cột; không JOIN, nhưng Id phải duy nhất giữa các bảng. → xem [mục 9](#9-owned-type-value-conversion-kế-thừa)

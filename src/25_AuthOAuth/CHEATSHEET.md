@@ -21,6 +21,7 @@
 - [13. Cấu hình mẫu (TicketHub)](#13-cấu-hình-mẫu-tickethub)
 - [14. Test bằng token tự ký](#14-test-bằng-token-tự-ký)
 - [15. Bẫy hay gặp](#15-bẫy-hay-gặp)
+- [16. Câu hỏi phỏng vấn hay gặp](#16-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -355,3 +356,61 @@ client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.Create(sub
 | `options.TokenValidationParameters = new …` | Mất `NameClaimType` và mặc định | Sửa từng thuộc tính |
 | Test bằng `TestAuthHandler` | Xanh giả | Token tự ký + `options.Configuration` |
 | Sửa code ngoài VS rồi chạy lại | VS chạy **DLL cũ** | Rebuild, kiểm tra lại endpoint |
+
+## 16. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Authentication và authorization khác nhau thế nào? 401 và 403?**
+Authentication = xác định **bạn là ai**; authorization = bạn **được làm gì**. 401: chưa xác thực / token không hợp lệ. 403: đã xác thực nhưng không đủ quyền (ví dụ thiếu scope). Trong ASP.NET Core: JwtBearer lo xác thực, policy chạy sau lo phân quyền. → xem [mục 10](#10-jwtbearer-kiểm-token-thế-nào)
+
+**Câu 2: OAuth2 và OpenID Connect khác nhau thế nào?**
+OAuth2 là **ủy quyền**: client được làm gì với API, kết quả là access token. OpenID Connect là lớp **xác thực** trên OAuth2: người dùng là ai, bật bằng scope `openid`, thêm ID token, userinfo, discovery. → xem [mục 1](#1-oauth2-và-openid-connect)
+
+**Câu 3: Access token, ID token, refresh token khác nhau thế nào?**
+- Access token: cho **API**, gửi qua `Authorization: Bearer`, `aud` = API, sống ngắn (15 phút).
+- ID token: cho **client** đọc thông tin người dùng, `aud` = `client_id`, không gửi API.
+- Refresh token: chỉ gửi tới Identity `/connect/token` để lấy token mới, sống dài (14 ngày). → xem [mục 6](#6-jwt-và-ba-loại-token)
+
+**Câu 4: JWT gồm những phần nào? Có bí mật không?**
+`header.payload.signature`, mã hóa Base64url — **không** mã hóa bí mật, ai cầm token cũng đọc được. Chữ ký chỉ chống sửa. Vì vậy không nhét dữ liệu nhạy cảm vào JWT. → xem [mục 6](#6-jwt-và-ba-loại-token)
+
+**Câu 5: Các claim quan trọng trong access token?**
+`iss` (ai phát hành), `aud` (token cho API nào), `exp` / `iat` (hạn), `sub` (ai — id người dùng hoặc client), `scope` (quyền đã cấp, một chuỗi cách dấu cách), `client_id`, `jti`. Access token của Identity không có `name` / `email` / `role` → API tra theo `sub`. → xem [mục 7](#7-claim-trong-token)
+
+**Câu 6: Chọn flow nào cho SPA / mobile, và cho service gọi service?**
+- SPA, mobile (client **public**, không giữ được secret) → Authorization Code + PKCE.
+- Service gọi service, job nền (client **confidential**, không có người dùng) → Client Credentials; `sub` = `client_id`, không có refresh token.
+- Implicit và Password grant đã lỗi thời. → xem [mục 2](#2-client-public-và-confidential) và [mục 4](#4-client-credentials)
+
+**Câu 7: PKCE là gì, chống gì? `state` và `nonce` để làm gì?**
+- PKCE: client tạo `code_verifier` ngẫu nhiên, gửi `code_challenge = BASE64URL(SHA256(verifier))` lúc authorize, gửi verifier lúc đổi code → code bị lộ vẫn vô dụng.
+- `state` chống CSRF / login injection. `nonce` chống phát lại ID token. → xem [mục 3](#3-authorization-code--pkce)
+
+**Câu 8: API kiểm JWT thế nào? Có gọi Identity mỗi request không?**
+Không. JwtBearer tải discovery → `jwks_uri` một lần, cache khóa công khai. Mỗi request kiểm **cục bộ**: chữ ký (`kid`), `iss`, `aud`, hạn, (`typ` nếu cấu hình `ValidTypes`). → xem [mục 10](#10-jwtbearer-kiểm-token-thế-nào)
+
+**Câu 9: Refresh token xoay vòng là gì? Thu hồi token có hiệu lực ngay ở API không?**
+- Mỗi lần refresh nhận refresh token mới, cái cũ hết dùng; dùng lại cái cũ → Identity coi là bị đánh cắp, thu hồi **cả chuỗi**.
+- Thu hồi chỉ có hiệu lực ngay ở Identity. API kiểm cục bộ nên vẫn nhận access token đã thu hồi tới khi hết hạn → access token ngắn; chỗ nhạy cảm dùng introspection. → xem [mục 8](#8-refresh-token-xoay-vòng-và-thu-hồi)
+
+**Câu 10: Token đã hết hạn mà API vẫn nhận thêm vài phút. Vì sao?**
+`ClockSkew` mặc định **5 phút** để bù lệch đồng hồ. TicketHub đặt 30 giây. Lưu ý sửa từng thuộc tính của `TokenValidationParameters`, không gán `new` (mất mặc định). → xem [mục 10](#10-jwtbearer-kiểm-token-thế-nào) và [mục 13](#13-cấu-hình-mẫu-tickethub)
+
+**Câu 11: API trả 401 mà không rõ lý do. Bạn debug thế nào?**
+- Đọc header `WWW-Authenticate` (`error="invalid_token"`, `error_description`).
+- Log JwtBearer ở mức Information hay bị lọc → bắt `OnAuthenticationFailed` để log Warning.
+- Đọc mã IDX: `IDX10223` hết hạn, `IDX10214` sai audience, `IDX10205` sai issuer, `IDX10511` sai chữ ký, `IDX10204` thường do không tải được metadata.
+- Hay gặp: gửi nhầm ID token cho API. → xem [mục 11](#11-đọc-lý-do-401)
+
+**Câu 12: Kiểm scope trong policy thế nào? `RequireClaim("scope", "x")` có đúng không?**
+Sai: `scope` là **một chuỗi** cách dấu cách, `RequireClaim` so nguyên chuỗi → token `"openid tickethub.api"` bị 403. Đúng: tách chuỗi rồi kiểm (`RequireScope` dùng `RequireAssertion` + `Split(' ')`). → xem [mục 12](#12-policy-scope-default-fallback)
+
+**Câu 13: Default policy và fallback policy khác nhau thế nào?**
+- Default: dùng cho `[Authorize]` / `RequireAuthorization()` không tên.
+- Fallback: dùng cho endpoint **không** khai báo authorize → bật lên là "mặc định đóng", quên policy cũng không lộ endpoint.
+- Đổi lại: chỗ công khai phải `.AllowAnonymous()`, middleware như Swagger UI, Hangfire dashboard phải đứng trước `UseAuthentication`. → xem [mục 12](#12-policy-scope-default-fallback)
+
+**Câu 14: Lưu token ở đâu trên trình duyệt?**
+`localStorage` / `sessionStorage` bị XSS đọc được. Giảm rủi ro: access token ngắn, refresh xoay vòng, CSP; an toàn hơn là mô hình **BFF** — server giữ token, trình duyệt chỉ có cookie `HttpOnly`. → xem [mục 15](#15-bẫy-hay-gặp)
+
+**Câu 15: Integration test cho API có JWT thế nào mà vẫn kiểm được cấu hình auth thật?**
+`TestAuthHandler` thay hẳn JwtBearer → không kiểm audience, chữ ký, hạn → xanh giả. TicketHub tự ký token bằng khóa RSA sinh lúc chạy test, chỉ thay **nguồn khóa** (`options.Configuration`) → kiểm được 401 sai aud / hết hạn, 403 thiếu scope, fallback policy. → xem [mục 14](#14-test-bằng-token-tự-ký)

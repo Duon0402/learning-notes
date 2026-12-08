@@ -20,6 +20,7 @@
 - [12. SOLID tóm tắt](#12-solid-tóm-tắt)
 - [13. Khi nào không chia tầng](#13-khi-nào-không-chia-tầng)
 - [14. Bẫy hay gặp](#14-bẫy-hay-gặp)
+- [15. Câu hỏi phỏng vấn hay gặp](#15-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -539,3 +540,69 @@ Kiến trúc để **dễ thay đổi**, không phải để đủ tầng. Repos
 - **Trả entity Domain ra API** — lộ cấu trúc nội bộ, vòng lặp serialize, client phụ thuộc entity → trả DTO
 - **Application dùng `IQueryable` / `DbContext` của EF** — Application dính EF → interface trả kết quả đã xong (`Task<T>`), hoặc chấp nhận có chủ đích cho phía query
 - **Dùng MediatR / CQRS chỉ vì "chuẩn"** — thêm gián tiếp, khó lần theo code → class handler thường là đủ khi chưa cần pipeline
+
+---
+
+## 15. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Clean Architecture giải quyết vấn đề gì so với N-layer truyền thống?**
+N-layer: phụ thuộc đi thẳng xuống database → nghiệp vụ dính chi tiết lưu trữ, đổi DB / thêm cache phải sửa service, test nghiệp vụ phải dựng DB.
+Clean: Domain ở giữa, không phụ thuộc framework / DB / UI → test nghiệp vụ bằng repository giả, đổi ORM chỉ sửa Infrastructure + DI. Đổi lại nhiều project, nhiều interface hơn. → xem [mục 8](#8-so-sánh-các-kiến-trúc)
+
+**Câu 2: Dependency rule là gì?**
+Phụ thuộc trong code (using, project reference) chỉ hướng **vào trong**, về phía nghiệp vụ. Tầng trong không biết tầng ngoài tồn tại. Càng vào trong càng ít chi tiết kỹ thuật, càng nắm luật nghiệp vụ. → xem [mục 2](#2-dependency-rule-và-đảo-chiều-phụ-thuộc)
+
+**Câu 3: Application cần lưu dữ liệu nhưng không được reference Infrastructure, vậy làm thế nào?**
+Đảo chiều phụ thuộc: Application **định nghĩa interface** theo nhu cầu của nó (`IEventRepository` với `GetAsync`, `SaveAsync`), Infrastructure cài đặt và reference vào Application. Lúc chạy, composition root (`Program.cs`) đăng ký DI ghép hai bên.
+Bẫy: đặt interface repository ở Infrastructure → Application lại phải reference ra ngoài. → xem [mục 2](#2-dependency-rule-và-đảo-chiều-phụ-thuộc)
+
+**Câu 4: Mỗi tầng Domain / Application / Infrastructure / Api chứa gì?**
+- Domain: entity, value object, quy tắc, `DomainException` — không reference gì.
+- Application: use case, interface cần từ ngoài, DTO — reference Domain.
+- Infrastructure: `DbContext`, cấu hình EF, repository, cache, email — reference Application.
+- Api: endpoint, đổi kết quả sang HTTP, auth, composition root.
+Câu hỏi để phân loại: "đổi công nghệ thì điều này còn đúng không?" — còn đúng là luật (Domain), không thì là chi tiết kỹ thuật. → xem [mục 3](#3-các-tầng-và-cái-gì-đặt-ở-đâu)
+
+**Câu 5: Làm sao đảm bảo các tầng không reference sai?**
+Tách thành project riêng: project reference do compiler kiểm → dùng sai thành lỗi build (`CS0234`), reference vòng → `MSB4006`. Nhưng reference **bắc cầu** vẫn lọt (Api dùng được Domain qua Infrastructure) và `dotnet add reference` không chặn vòng → muốn chặt hơn thì viết architecture test (NetArchTest / ArchUnitNET). → xem [mục 4](#4-project-reference-trong-net)
+
+**Câu 6: Anemic domain model và rich domain model khác nhau thế nào?**
+Anemic: entity chỉ `{ get; set; }`, quy tắc nằm ở service → chỗ nào cũng sửa được, quy tắc lặp hoặc bị bỏ qua. Rich: `private set` + method hành vi (`Event.ReserveSeats`) → muốn đổi trạng thái bắt buộc đi qua method, entity tự giữ invariant.
+Anemic vẫn ổn cho CRUD đơn giản; rich hợp khi có quy tắc thật. → xem [mục 5](#5-domain-giàu)
+
+**Câu 7: Entity, value object, aggregate root khác nhau thế nào?**
+- Entity: có `Id`, hai entity cùng `Id` là một, trạng thái đổi theo thời gian.
+- Value object: không `Id`, bất biến, so sánh theo giá trị (`Money`, `Address`); `record` hợp sẵn.
+- Aggregate root: cửa duy nhất để sửa một cụm entity, giữ invariant cho cả cụm; một transaction sửa một aggregate, repository làm việc theo aggregate root.
+→ xem [mục 5](#5-domain-giàu)
+
+**Câu 8: Composition root là gì?**
+Một chỗ duy nhất biết mọi tầng để ghép interface với cài đặt — `Program.cs` của Api. Mỗi tầng / module tự có extension đăng ký (`AddInfrastructure()`, TicketHub: `AddEventsModule()`, `AddBookingModule()`…). Ngoài `Program.cs`, code Api chỉ gọi Application. → xem [mục 7](#7-infrastructure-và-composition-root)
+
+**Câu 9: Clean, Onion, Hexagonal khác nhau thế nào?**
+Cùng một ý: nghiệp vụ ở giữa, kỹ thuật ở ngoài, phụ thuộc hướng vào trong. Hexagonal gọi là port (interface) + adapter (cài đặt); Onion chia nhiều vòng quanh Domain Model; Clean nhấn mạnh **use case** thành tầng riêng và đặt tên "Dependency Rule". Trong .NET cả ba thường thành cùng kiểu solution Domain / Application / Infrastructure / Api. → xem [mục 8](#8-so-sánh-các-kiến-trúc)
+
+**Câu 10: Vertical slice là gì? Khác Clean thế nào?**
+Chia code theo **tính năng** (một use case một thư mục / file đủ endpoint, request, handler, query) thay vì theo tầng kỹ thuật. Thêm tính năng chỉ chạm một chỗ, chấp nhận trùng lặp để các lát độc lập. Clean hợp domain phức tạp nhiều quy tắc dùng chung. Hai cách kết hợp được: Domain giàu ở giữa, Application / Api tổ chức theo lát. → xem [mục 9](#9-vertical-slice)
+
+**Câu 11: CQRS là gì? Có cần MediatR, hai database, event sourcing không?**
+Tách đường ghi (command: đi qua Domain, tracking, `SaveChanges`) và đường đọc (query: `AsNoTracking`, `Select` thẳng ra DTO, hay được cache). Bản "nhẹ" dùng chung một database, chỉ tách code — không cần event sourcing hay hai DB.
+Không bắt buộc MediatR: TicketHub dùng class handler thường (`OrganizerEventService` cho command, `IEventQueries` / `CachedEventQueries` cho query). → xem [mục 10](#10-cqrs-nhẹ)
+
+**Câu 12: Modular monolith là gì? Vì sao không làm microservices ngay từ đầu?**
+Một app deploy, nhưng chia module có ranh giới cứng: mỗi module `DbContext` + schema riêng, chỉ reference `Contracts` của module khác, không join bảng của nhau.
+Giá vận hành thấp như monolith (không mạng lỗi, không transaction phân tán), nhưng ranh giới đã sẵn để tách thành service sau (interface → HTTP, event trong process → message broker). TicketHub đi theo hướng này. → xem [mục 11](#11-modular-monolith)
+
+**Câu 13: Giải thích SOLID kèm ví dụ.**
+- S: một class một lý do thay đổi — tách `CachedEventQueries` khỏi `EventQueries`.
+- O: thêm cache bằng decorator, không sửa lớp cũ.
+- L: mọi cài đặt `IEventRepository` đều trả `null` khi không có.
+- I: `IEventQueries` (đọc) tách khỏi `IEventRepository` (ghi).
+- D: `IEventRepository` đặt ở Application, Infrastructure cài đặt.
+→ xem [mục 12](#12-solid-tóm-tắt)
+
+**Câu 14: Hai request cùng giữ ghế, cả hai đều qua kiểm tra "còn đủ ghế" trong Domain. Xử lý thế nào?**
+Kiểm tra trong entity chỉ đúng trong một request; hai request đọc cùng trạng thái cũ rồi cùng lưu → bán quá. Sửa bằng optimistic concurrency (PostgreSQL `xmin` làm concurrency token → request sau nhận lỗi concurrency), hoặc một câu `UPDATE ... WHERE sold + n <= capacity` để DB kiểm nguyên tử. → xem [mục 14](#14-bẫy-hay-gặp)
+
+**Câu 15: Có phải dự án nào cũng nên áp Clean Architecture không?**
+Không. CRUD đơn giản, prototype, tool nội bộ → một project, Minimal API + EF Core thẳng. Áp 4 project cho mọi thứ sinh nhiều file rỗng, sửa một tính năng mở 6 file. Chia tầng theo độ phức tạp: TicketHub cho Events, Booking 4 tầng, còn Payment, Notification chỉ 1 project. Kiến trúc để dễ thay đổi, không phải để đủ tầng. → xem [mục 13](#13-khi-nào-không-chia-tầng)

@@ -18,6 +18,7 @@
 - [11. Static files, CORS, Health checks](#11-static-files-cors-health-checks)
 - [12. Lệnh hay dùng](#12-lệnh-hay-dùng)
 - [13. Bẫy hay gặp](#13-bẫy-hay-gặp)
+- [14. Câu hỏi phỏng vấn hay gặp](#14-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -943,3 +944,70 @@ OpenAPI JSON (Development): `GET /openapi/v1.json` — template .NET 9+ không c
 - **Exception filter để bắt mọi lỗi** — không bắt lỗi trong middleware hay minimal API → lỗi toàn cục dùng `UseExceptionHandler` + `IExceptionHandler`
 - **Nội suy chuỗi trong log** — `$"Order {id}"` mất cấu trúc, tốn cấp phát khi level tắt → message template `"Order {OrderId}", id`
 - **`ServiceFilter` mà quên đăng ký filter** — lỗi lúc gọi action, không phải lúc khởi động → `AddScoped<TFilter>()` hoặc dùng `TypeFilter`
+
+---
+
+## 14. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Middleware là gì? Thứ tự middleware có quan trọng không?**
+Middleware là một bước trong pipeline: làm việc gì đó → `await next(context)` → làm tiếp khi response quay về. Không gọi `next` là short-circuit.
+Thứ tự **rất quan trọng**: request đi vào theo thứ tự đăng ký, response đi ra theo thứ tự ngược lại. Ví dụ `UseExceptionHandler` phải đứng đầu để bắt lỗi của mọi thứ phía sau, `UseAuthentication` phải trước `UseAuthorization`. → xem [mục 2](#2-middleware-pipeline)
+
+**Câu 2: Cách viết một custom middleware? Inject service Scoped (như `DbContext`) vào middleware thế nào?**
+Cách phổ biến: class có constructor nhận `RequestDelegate next` và method `InvokeAsync(HttpContext)`, đăng ký bằng `app.UseMiddleware<T>()`.
+Middleware kiểu này được tạo **một lần**, sống như Singleton → service Scoped phải nhận ở **tham số `InvokeAsync`**, không nhận qua constructor. Cần lifetime Scoped / Transient cho cả middleware thì implement `IMiddleware` và đăng ký nó vào DI. → xem [mục 2](#2-middleware-pipeline)
+
+**Câu 3: Configuration trong ASP.NET Core đọc từ đâu, nguồn nào thắng?**
+Thứ tự mặc định: `appsettings.json` → `appsettings.{Env}.json` → User Secrets (chỉ Dev) → biến môi trường → command line. Nguồn đọc **sau** ghi đè nguồn trước, **theo từng key**.
+Biến môi trường dùng `__` thay `:` (`Greeting__Message`). → xem [mục 3](#3-configuration)
+
+**Câu 4: `IOptions`, `IOptionsSnapshot`, `IOptionsMonitor` khác nhau thế nào?**
+- `IOptions<T>`: Singleton, đọc một lần, sửa file không thấy giá trị mới.
+- `IOptionsSnapshot<T>`: Scoped, đọc lại mỗi request; không inject được vào Singleton.
+- `IOptionsMonitor<T>`: Singleton, luôn có giá trị mới (`CurrentValue`, `OnChange`) → dùng trong Singleton / background service.
+→ xem [mục 4](#4-options-pattern)
+
+**Câu 5: Làm sao để app báo lỗi ngay khi config sai, thay vì chạy rồi mới lỗi?**
+Dùng Options pattern + validate: `AddOptions<T>().BindConfiguration(...).ValidateDataAnnotations().ValidateOnStart()`. Thiếu `ValidateOnStart()` thì lỗi chỉ ném ra khi `.Value` được đọc lần đầu.
+Bẫy: `[Required]` trên `int` không bắt được thiếu key (thiếu → `0`) → dùng `[Range(1, ...)]` hoặc `int?`. → xem [mục 4](#4-options-pattern)
+
+**Câu 6: Secret (connection string, API key) nên để ở đâu?**
+Không để trong `appsettings.json` vì lộ cả trong lịch sử Git. Dev dùng User Secrets, server / container dùng biến môi trường hoặc Docker / K8s secret, cloud dùng Key Vault / Secrets Manager. → xem [mục 3](#3-configuration)
+
+**Câu 7: `[ApiController]` làm gì?**
+- Tham số kiểu class tự lấy từ JSON body.
+- Dữ liệu sai → tự trả **400** `ValidationProblemDetails`, action không chạy (không cần check `ModelState.IsValid`).
+- Bắt buộc attribute routing; lỗi 4xx có body ProblemDetails.
+→ xem [mục 6](#6-controller-và-minimal-api)
+
+**Câu 8: Controller và Minimal API khác nhau thế nào, khi nào dùng cái nào?**
+Controller: class + attribute, có đủ 5 loại filter, hợp API lớn và team quen MVC. Minimal API: lambda trong `Map...`, nhẹ, khởi động nhanh, hỗ trợ Native AOT, hợp microservice nhỏ; nhóm bằng `MapGroup`, filter bằng endpoint filter.
+Một app có thể dùng cả hai. → xem [mục 6](#6-controller-và-minimal-api)
+
+**Câu 9: Model binding lấy dữ liệu từ đâu? `[FromBody]` dùng được mấy lần trong một action?**
+Route, query, body, header, form, DI. Với `[ApiController]` / Minimal API: tên có trong route → route; kiểu đơn giản → query; kiểu class → body. Header phải ghi rõ `[FromHeader]`.
+Chỉ **một** tham số đọc từ body trong mỗi action (body là stream, đọc một lần). → xem [mục 8](#8-model-binding-và-validation)
+
+**Câu 10: `{id}` và `{id:int}` khác nhau gì khi gọi `/api/todos/abc`?**
+`{id}` khớp route nhưng convert sang `int` lỗi → **400**. `{id:int}` không khớp route → **404**.
+Route constraint dùng để **chọn route**, không phải để validate input. Validate dùng DataAnnotations / FluentValidation. → xem [mục 7](#7-routing)
+
+**Câu 11: Xử lý exception toàn cục trong ASP.NET Core thế nào?**
+`AddProblemDetails()` + `AddExceptionHandler<GlobalExceptionHandler>()` + `app.UseExceptionHandler()` đặt đầu pipeline. Handler implement `IExceptionHandler`, log lỗi, đặt status code, trả ProblemDetails (RFC 9457).
+Production không trả stack trace cho client, chỉ log phía server. → xem [mục 9](#9-kết-quả-trả-về-và-problemdetails)
+
+**Câu 12: Middleware và Filter khác nhau thế nào? Khi nào dùng cái nào?**
+Middleware chạy cho **mọi** request, chỉ thấy `HttpContext`. Filter chỉ chạy cho request vào controller, sau khi chọn action, thấy được action, `ActionArguments`, `ModelState`, kết quả.
+Việc toàn cục (log request, exception, CORS, auth) → middleware. Việc gắn với action (log tham số, quyền theo action) → filter. Exception filter không bắt được lỗi ở middleware. → xem [mục 10](#10-filters)
+
+**Câu 13: Kể các loại filter và thứ tự chạy.**
+Authorization → Resource → (model binding) → Action → Action thực thi → Result; Exception filter chạy khi action / filter ném lỗi. Cùng loại: Global → Controller → Action khi vào, ngược lại khi ra.
+Filter cần DI: `[ServiceFilter]` (phải đăng ký trong DI) hoặc `[TypeFilter]`. → xem [mục 10](#10-filters)
+
+**Câu 14: Frontend gọi API bị lỗi CORS, bạn xử lý thế nào? CORS có phải cơ chế bảo mật không?**
+Thêm policy `AddCors` với `WithOrigins(...)` cụ thể, `app.UseCors(...)` đặt sau routing, **trước** auth. Request PUT / DELETE / JSON có preflight `OPTIONS`, nên kiểm tra preflight có trả header không. Không được ghép `AllowAnyOrigin()` với `AllowCredentials()`.
+CORS chỉ là luật của **trình duyệt**; Postman, server-to-server không bị chặn → không thay được auth. → xem [mục 11](#11-static-files-cors-health-checks)
+
+**Câu 15: Liveness và readiness health check khác nhau thế nào?**
+Liveness: "process còn sống không?" — rất nhẹ, không gọi DB; fail thì restart. Readiness: "nhận traffic được chưa?" — kiểm DB, Redis, queue; fail thì rút khỏi load balancer, không restart.
+Nếu liveness kiểm DB, DB chết sẽ làm restart app liên tục vô ích. → xem [mục 11](#11-static-files-cors-health-checks)

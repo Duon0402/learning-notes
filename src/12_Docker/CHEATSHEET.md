@@ -20,6 +20,7 @@
 - [10. Dọn dẹp](#10-dọn-dẹp)
 - [11. Xử lý sự cố](#11-xử-lý-sự-cố)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -600,3 +601,57 @@ Lệnh soi chung: `docker logs X` → `docker inspect X` → `docker exec -it X 
 - **`depends_on` tưởng là chờ DB sẵn sàng** — chỉ chờ container khởi động → `condition: service_healthy` + healthcheck, app có retry
 - **`docker compose down -v` nhầm** — xóa luôn volume database → chỉ dùng `-v` khi muốn làm lại từ đầu
 - **Shell form `ENTRYPOINT`** — app không nhận `SIGTERM`, bị kill sau 10 giây → exec form `["dotnet", "Api.dll"]`
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Docker giải quyết vấn đề gì?**
+Đóng gói app cùng mọi thứ nó cần (runtime, thư viện, cấu hình, OS rút gọn) thành image; máy nào có Docker cũng chạy y hệt → hết "máy em chạy được". Dựng / xóa database, Redis trong một lệnh, không để rác trên máy. → xem [mục 1](#1-khái-niệm)
+
+**Câu 2: Image và container khác nhau thế nào?**
+Image là khuôn **chỉ đọc** gồm nhiều layer, không chạy. Container = image + lớp ghi riêng + process đang chạy. Một image tạo được nhiều container, giống class → object. Xóa container là mất lớp ghi. → xem [mục 1](#1-khái-niệm)
+
+**Câu 3: Container khác máy ảo thế nào?**
+VM ảo hóa phần cứng, mỗi VM một OS đầy đủ → GB, khởi động phút, cô lập mạnh. Container là process được cô lập bằng namespace / cgroup, **dùng chung kernel** host → MB, khởi động giây, cô lập yếu hơn.
+Trên Windows, image Linux chạy nhờ Docker Desktop dựng một máy Linux nhỏ trong WSL 2. → xem [mục 1](#1-khái-niệm)
+
+**Câu 4: Layer là gì? Vì sao trong Dockerfile .NET phải copy `.csproj` và `restore` trước khi copy code?**
+Mỗi `RUN` / `COPY` / `ADD` tạo một layer được cache; một layer đổi thì **mọi layer phía sau** build lại. Copy `.csproj` + `dotnet restore` trước → khi chỉ sửa code, layer restore vẫn dùng cache, build nhanh hơn nhiều. Copy cả code trước thì sửa một dòng là restore lại từ đầu. → xem [mục 2](#2-image)
+
+**Câu 5: Multi-stage build là gì, lợi ích?**
+Stage `build` dùng image SDK (to, có compiler) để `dotnet publish`; stage cuối chỉ `COPY --from=build` output sang image `aspnet` (runtime). Image chạy nhỏ hơn, không chứa SDK và source code → ít bề mặt tấn công hơn. → xem [mục 3](#3-dockerfile)
+
+**Câu 6: `CMD` và `ENTRYPOINT` khác nhau thế nào? `RUN` khác `CMD` thế nào?**
+`RUN` chạy lúc **build** (cài gói), tạo layer. `CMD` / `ENTRYPOINT` chạy lúc **container khởi động**.
+`docker run img abc`: `CMD` bị thay bằng `abc`; với `ENTRYPOINT` thì `abc` được nối thành tham số. Hay dùng `ENTRYPOINT` = chương trình, `CMD` = tham số mặc định. Nên dùng exec form `["dotnet", "Api.dll"]` để app nhận `SIGTERM` và tắt êm. → xem [mục 3](#3-dockerfile)
+
+**Câu 7: `EXPOSE` có mở cổng không? Chạy ASP.NET Core trong container mà gọi từ máy không được thì kiểm tra gì?**
+Không, `EXPOSE` chỉ là ghi chú. Phải `-p <cổng host>:<cổng container>`.
+Image .NET 8+ lắng nghe cổng **8080**, không phải 80 / 5000 → map `-p 5000:8080`. Kiểm tra thêm: `docker ps -a` xem container có `Exited` không, rồi `docker logs`. → xem [mục 5](#5-port-mapping)
+
+**Câu 8: Volume và bind mount khác nhau thế nào? Dữ liệu database nên để đâu?**
+Named volume do Docker quản lý, sống qua `docker rm`, ít rắc rối quyền file → dùng cho dữ liệu database. Bind mount trỏ thư mục thật trên host, sửa từ host dễ → dùng cho file cấu hình, source code khi dev.
+Không gắn volume thì `rm` rồi `run` lại là mất dữ liệu. → xem [mục 7](#7-lưu-trữ-volume-và-bind-mount)
+
+**Câu 9: Đổi `POSTGRES_PASSWORD` rồi chạy lại container nhưng vẫn báo sai mật khẩu, vì sao?**
+Các biến `POSTGRES_*` chỉ có tác dụng **khi volume rỗng** (lần khởi tạo đầu). Volume đã có dữ liệu → mật khẩu cũ vẫn dùng. Sửa bằng `ALTER USER postgres PASSWORD '...'` hoặc xóa volume để khởi tạo lại. → xem [mục 6](#6-biến-môi-trường-và-cấu-hình)
+
+**Câu 10: Hai container gọi nhau thế nào? Vì sao API trong container gọi `localhost:5432` không vào được DB?**
+Trong container, `localhost` là **chính container đó**, không phải host. Hai container phải cùng một user-defined network (Compose tự tạo) và gọi bằng **tên service / tên container** với cổng **trong container**: `db:5432`. Network `bridge` mặc định không có DNS theo tên.
+App trên máy host thì gọi `localhost:<cổng host>`. → xem [mục 8](#8-network)
+
+**Câu 11: Docker Compose dùng để làm gì?**
+Khai báo nhiều service, network, volume trong một file `compose.yaml`, bật / tắt cả cụm bằng `docker compose up -d` / `down`. Compose tự tạo network riêng nên các service gọi nhau bằng tên service. `down` giữ volume, `down -v` xóa luôn volume (mất dữ liệu). → xem [mục 9](#9-docker-compose)
+
+**Câu 12: `depends_on` có đảm bảo DB sẵn sàng trước khi API chạy không?**
+Không. `depends_on` không có `condition` chỉ chờ container **khởi động**, Postgres có thể chưa nhận kết nối. Dùng `condition: service_healthy` + `healthcheck` (`pg_isready`), và app vẫn nên có retry khi kết nối DB. → xem [mục 9](#9-docker-compose)
+
+**Câu 13: Secret (mật khẩu, connection string) truyền vào container thế nào cho an toàn?**
+Không `ENV` / `ARG` secret trong Dockerfile (nằm vĩnh viễn trong `docker image history`), không `COPY` file secret vào image. Truyền lúc chạy bằng biến môi trường (`ConnectionStrings__Default`), `.env` không commit; môi trường thật dùng secret manager (Docker secrets, Kubernetes Secret, Key Vault) vì `-e` vẫn lộ ở `docker inspect`. → xem [mục 6](#6-biến-môi-trường-và-cấu-hình)
+
+**Câu 14: Container chạy `-d` rồi biến mất, bạn debug thế nào?**
+`docker ps -a` → thấy `Exited (1)` nghĩa là process chính thoát. Xem `docker logs X`, `docker inspect X` (env, mount, exit code). Container còn chạy thì `docker exec -it X sh` vào xem, `docker stats` xem CPU / RAM. → xem [mục 11](#11-xử-lý-sự-cố)
+
+**Câu 15: Kể vài thực hành tốt khi viết Dockerfile.**
+Ghim tag image nền (không `latest`); thứ ít đổi lên trên để tận dụng cache; multi-stage; chạy bằng user không phải root (`USER $APP_UID`); có `.dockerignore` (loại `bin/obj`, `.git`, secret); không đưa secret vào image; một container một process chính, log ra stdout. → xem [mục 3](#3-dockerfile)

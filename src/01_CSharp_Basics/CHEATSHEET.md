@@ -19,6 +19,7 @@
 - [12. Tính năng ngôn ngữ hiện đại](#12-tính-năng-ngôn-ngữ-hiện-đại)
 - [13. So sánh nhanh](#13-so-sánh-nhanh)
 - [14. Bẫy hay gặp](#14-bẫy-hay-gặp)
+- [15. Câu hỏi phỏng vấn hay gặp](#15-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -829,3 +830,83 @@ var props = typeof(CreateUserDto).GetProperties();   // reflection: chậm, trá
 - **Tràn số im lặng** — `int.MaxValue + 1` ra số âm → `checked` hoặc dùng `long`.
 - **`Dictionary[key]` khi chưa chắc có key** — `KeyNotFoundException` → `TryGetValue`.
 - **Không bật analyzer** — lỗi style/null lọt vào code → bật `<Nullable>enable</Nullable>`, analyzer (StyleCop) và `TreatWarningsAsErrors` trong CI; chỉnh severity rule trong `.editorconfig`.
+
+---
+
+## 15. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Value type và reference type khác nhau thế nào? Value type có luôn nằm trên stack không?**
+- Value type chứa dữ liệu trực tiếp, gán là copy giá trị. Reference type chứa reference tới object trên heap, gán là copy reference.
+- Không. Value type nằm "nơi khai báo": biến local → stack; field của class, phần tử array, giá trị bị box → heap.
+- Reference type luôn trên managed heap. → xem [mục 2](#2-hệ-thống-kiểu)
+
+**Câu 2: Boxing và unboxing là gì? Vì sao nên tránh?**
+- Boxing: value type → `object`/interface, cấp phát object mới trên heap và copy giá trị vào. Unboxing: lấy giá trị ra, phải cast đúng kiểu gốc.
+- Tốn cấp phát và tạo rác cho GC. Unbox sai kiểu (`(long)boxedInt`) ném `InvalidCastException`.
+- Tránh bằng generic (`List<int>` thay `ArrayList`). → xem [mục 2](#2-hệ-thống-kiểu)
+
+**Câu 3: Class, struct, record khác nhau thế nào? Khi nào dùng struct?**
+- `class`: reference, so sánh `==` theo reference, có kế thừa → lựa chọn mặc định (entity, service).
+- `struct`: value, không kế thừa. Dùng cho giá trị nhỏ (≤ ~16 byte), bất biến, ít bị box.
+- `record`: so sánh theo giá trị, có sẵn `Equals`/`ToString`/`with` → DTO, value object, message. → xem [mục 3](#3-class-struct-record)
+
+**Câu 4: Interface và abstract class khác nhau thế nào? Khi nào chọn cái nào?**
+- Interface: hợp đồng "can-do", một class implement nhiều interface, không có instance field. Hợp cho DI, mock test.
+- Abstract class: khung chung "is-a", có field, constructor, chỉ kế thừa được 1. Hợp khi các lớp con cùng họ cần chia sẻ code + state.
+- Từ C# 8 interface có default implementation, nhưng vẫn không có state. → xem [mục 4](#4-oop)
+
+**Câu 5: `override` và `new` trên method khác nhau thế nào?**
+- `override` (method base phải `virtual`/`abstract`): đa hình thật, gọi theo kiểu runtime.
+- `new`: che giấu method base, gọi theo kiểu khai báo.
+- `Base b = new Derived();` → `b.Hi()` (override) ra "Derived", `b.Name()` (new) ra "Base". → xem [mục 4](#4-oop)
+
+**Câu 6: `==` và `Equals()` khác nhau thế nào?**
+- `==` là operator static, chọn theo kiểu khai báo; với class mặc định so reference.
+- `Equals` là virtual, chạy theo kiểu runtime.
+- Bẫy: hai `object` cùng chứa chuỗi "hello" (tạo khác nhau) → `oa == ob` là False, `oa.Equals(ob)` là True. `string` và `record` override cả hai để so giá trị. → xem [mục 13](#13-so-sánh-nhanh)
+
+**Câu 7: `const` và `readonly` khác nhau thế nào?**
+- `const`: compile-time, chỉ kiểu nguyên thủy/string, giá trị được chép thẳng vào assembly gọi tới.
+- `readonly`: gán lúc khai báo hoặc trong constructor, mọi kiểu, đọc lúc runtime.
+- Bẫy: đổi `public const` trong library mà không build lại app gọi → app vẫn dùng giá trị cũ. Hằng dùng chung nên là `static readonly`. → xem [mục 2](#2-hệ-thống-kiểu)
+
+**Câu 8: `ref`, `out`, `in` khác nhau thế nào? Truyền object vào method rồi gán `p = new ...` thì caller có thấy không?**
+- `ref`: phải gán trước, method đọc/ghi được. `out`: không cần gán trước, method bắt buộc gán (`TryParse`). `in`: chỉ đọc, dùng để truyền struct lớn không copy.
+- Mặc định là by value: với reference type là copy reference. Sửa `p.X` thì caller thấy, gán `p = new ...` thì caller không thấy (trừ khi dùng `ref`). → xem [mục 2](#2-hệ-thống-kiểu)
+
+**Câu 9: Vì sao string là immutable? Khi nào dùng `StringBuilder`?**
+- Mọi thao tác "sửa" string đều tạo chuỗi mới. Lợi: an toàn khi dùng chung, thread-safe, dùng được làm key, có interning cho literal.
+- Nối chuỗi nhiều lần trong vòng lặp → tạo nhiều chuỗi rác → dùng `StringBuilder` (sửa trên buffer) hoặc `string.Join`. → xem [mục 7](#7-string)
+
+**Câu 10: `throw;` và `throw ex;` khác nhau thế nào?**
+- `throw;` ném lại, giữ nguyên stack trace gốc → nên dùng.
+- `throw ex;` reset stack trace về dòng hiện tại → mất vị trí lỗi gốc.
+- Muốn thêm ngữ cảnh: `throw new AppException("msg", ex);`, lỗi gốc nằm trong `InnerException`. → xem [mục 9](#9-exception)
+
+**Câu 11: GC hoạt động thế nào? Generation và LOH là gì?**
+- GC tìm object không còn được tham chiếu từ root (biến local, static, register) và thu hồi.
+- Chia Gen0/Gen1/Gen2 vì đa số object chết trẻ: Gen0 dọn thường xuyên, rẻ; Gen2 chứa object sống lâu, dọn ít, đắt.
+- LOH: object ≥ 85.000 byte, chỉ dọn cùng Gen2, mặc định không compact → tránh cấp phát mảng lớn liên tục (dùng `ArrayPool<T>`). Không gọi `GC.Collect()` trong code ứng dụng. → xem [mục 10](#10-bộ-nhớ-gc-và-idisposable)
+
+**Câu 12: Đã có GC rồi thì sao còn cần `IDisposable`? `Dispose` khác finalizer thế nào?**
+- GC chỉ quản lý bộ nhớ managed. File handle, DB connection, socket phải giải phóng chủ động qua `Dispose()` (`using`/`await using`).
+- `Dispose`: code gọi, chạy ngay, deterministic. Finalizer: GC gọi, thời điểm không xác định, object sống thêm 1 vòng GC; chỉ cần khi giữ trực tiếp unmanaged handle (hiếm).
+- Quên `using` với connection → rò rỉ handle, cạn connection pool. → xem [mục 10](#10-bộ-nhớ-gc-và-idisposable)
+
+**Câu 13: Delegate và event khác nhau thế nào? Event gây memory leak ra sao?**
+- `event` là delegate được bảo vệ: bên ngoài chỉ `+=`/`-=`, chỉ class sở hữu được raise hoặc gán đè. Field delegate `public` thì ai cũng gọi được và gán `=` xóa hết handler khác.
+- Leak: publisher sống lâu hơn subscriber mà quên `-=` → publisher giữ reference tới subscriber, GC không thu hồi được. → xem [mục 11](#11-delegate-lambda-event)
+
+**Câu 14: Đoạn code này in ra gì? Vì sao?**
+```csharp
+var actions = new List<Action>();
+for (int i = 0; i < 3; i++) actions.Add(() => Console.Write(i));
+actions.ForEach(a => a());
+```
+- In `333`. Lambda capture biến `i` (không phải giá trị lúc tạo), cả 3 closure dùng chung một `i` đã thành 3.
+- Sửa: copy ra biến local trong vòng (`int copy = i;`). `foreach` từ C# 5 mỗi vòng là biến mới nên không bị. → xem [mục 11](#11-delegate-lambda-event)
+
+**Câu 15: `int?` và `string?` khác nhau thế nào? Bật nullable reference type có chặn được `NullReferenceException` không?**
+- `int?` là kiểu thật `Nullable<int>` (struct có `HasValue` + `Value`).
+- `string?` chỉ là annotation compile-time: compiler cảnh báo khả năng null, runtime không đổi gì.
+- Nên không chặn tuyệt đối: `!` chỉ tắt cảnh báo, null thật vẫn ném NRE. Vẫn cần guard (`ArgumentNullException.ThrowIfNull`). → xem [mục 6](#6-nullable)

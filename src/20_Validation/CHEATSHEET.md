@@ -18,6 +18,7 @@
 - [10. Unit test validator](#10-unit-test-validator)
 - [11. DataAnnotations của .NET 10](#11-dataannotations-của-net-10)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -369,3 +370,50 @@ DTO nhỏ, rule đơn giản → DataAnnotations; cần mã lỗi, rule dùng ch
 | Validator đọc DB cho mọi thứ | Chậm, chạy trước kiểm quyền, không chặn được race | Để use case / domain / `UNIQUE` |
 | Quên gắn filter vào endpoint mới | Request sai lọt vào | Domain vẫn giữ bất biến; test endpoint |
 | Tưởng validator bắt thiếu field `required` | Binding chặn trước → không có `errorCodes` | Biết hai loại 400 khác nhau |
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Validation input nên đặt ở tầng nào? Đã có validator thì domain còn cần kiểm tra không?**
+Nhiều lớp: binding (cú pháp JSON, kiểu, `required`) → validator (hình dạng input, không cần dữ liệu / trạng thái) → domain (quy tắc theo trạng thái) → DB (lớp cuối: độ dài cột, `UNIQUE`, cả race condition). Domain vẫn giữ kiểm tra vì entity có thể được tạo từ đường không qua validator: job, seed, test, consumer message, endpoint quên gắn filter. → xem [mục 1](#1-dữ-liệu-sai-bị-chặn-ở-đâu)
+
+**Câu 2: Không có validator thì có chuyện gì? (ví dụ thực tế)**
+Trong TicketHub trước khi thêm validator: `title` 250 ký tự → 500 (`22001 value too long`), `price` 100 tỷ → 500 (`numeric field overflow`), `venue` rỗng → 201 lưu luôn, nhiều lỗi chỉ báo từng cái một. Sau khi thêm: 400 kèm đủ lỗi + mã lỗi trong một lần. → xem [mục 1](#1-dữ-liệu-sai-bị-chặn-ở-đâu)
+
+**Câu 3: FluentValidation và DataAnnotations khác nhau thế nào? Khi nào dùng cái nào?**
+DataAnnotations: attribute trên DTO; .NET 10 có `AddValidation()` để Minimal API tự validate; hợp DTO nhỏ, rule đơn giản. FluentValidation: class riêng, DTO sạch, rule phức tạp / `When` / async / cần service, có `WithErrorCode`, dễ unit test; Minimal API cần tự gắn filter. → xem [mục 11](#11-dataannotations-của-net-10)
+
+**Câu 4: `NotNull()` và `NotEmpty()` khác nhau thế nào?**
+`NotNull()` chỉ chặn null. `NotEmpty()` chặn null, `""`, chuỗi toàn khoảng trắng, collection rỗng và giá trị `default` (vd. `0`, `Guid.Empty`). → xem [mục 3](#3-rule-có-sẵn)
+
+**Câu 5: Mặc định FluentValidation dừng ở lỗi đầu hay gom hết lỗi? Muốn dừng sớm thì sao?**
+Mặc định chạy mọi rule và gom mọi lỗi → người dùng sửa một lượt. Muốn dừng ở lỗi đầu của một property (rỗng thì không báo thêm "quá ngắn"): `.Cascade(CascadeMode.Stop)`; cho cả class: `RuleLevelCascadeMode = CascadeMode.Stop`. → xem [mục 5](#5-điều-kiện-danh-sách-gộp-dừng-sớm)
+
+**Câu 6: Làm sao validate một danh sách con và rule có điều kiện?**
+`RuleForEach(x => x.Lines).SetValidator(new LineValidator())` → key lỗi dạng `Lines[0].Quantity`. Điều kiện: `.When(x => ...)` / `.Unless(...)`, hoặc `When(x => ..., () => { RuleFor... })` cho cả nhóm rule. → xem [mục 5](#5-điều-kiện-danh-sách-gộp-dừng-sớm)
+
+**Câu 7: Viết `RuleFor(x => x.StartsAt).GreaterThan(DateTime.UtcNow)` có vấn đề gì?**
+"Bây giờ" bị chốt lúc tạo validator: Scoped thì mỗi request, nhưng nếu validator là Singleton thì chốt mãi mãi. Đúng: dùng lambda + `TimeProvider` để tính lúc validate, và test được bằng `FakeTimeProvider`.
+```csharp
+rule.GreaterThan(_ => time.GetUtcNow().UtcDateTime)
+```
+→ xem [mục 6](#6-rule-dùng-chung-và-rule-theo-thời-gian)
+
+**Câu 8: Có rule `MustAsync` mà gọi `validator.Validate(...)` thì sao? Có nên kiểm "tên đã tồn tại" trong validator?**
+Ném `AsyncValidatorInvokedSynchronouslyException` → 500; phải dùng `ValidateAsync`. Kiểm tra cần DB nên cân nhắc để use case / domain / `UNIQUE` lo: validator chạy trước cả kiểm quyền, và chỉ `UNIQUE` mới chặn được hai request đồng thời. → xem [mục 7](#7-rule-async)
+
+**Câu 9: Gắn FluentValidation vào Minimal API thế nào?**
+Đăng ký `AddValidatorsFromAssemblyContaining<T>()` (validator là Scoped). Viết `IEndpointFilter` generic: lấy request từ `context.Arguments`, `ValidateAsync`, không hợp lệ → trả `ValidationProblem`; gắn bằng `.AddEndpointFilter<ValidationFilter<CreateEventRequest>>()`. Filter thêm trước chạy trước — TicketHub đặt validation trước idempotency. MVC thì có `FluentValidation.AspNetCore`. → xem [mục 8](#8-gắn-vào-minimal-api)
+
+**Câu 10: Response lỗi validation nên có hình dạng thế nào?**
+ProblemDetails (RFC 9457), status 400, `errors` nhóm theo field với key camelCase (khớp JSON client gửi, gắn được vào ô input), trả mọi lỗi một lần, thêm `errorCodes` (vd. `event.title.required`) để client đa ngôn ngữ và xử lý theo mã, kèm `traceId` để tìm log. → xem [mục 9](#9-response-lỗi-chuẩn)
+
+**Câu 11: Vì sao nên có mã lỗi riêng (`WithErrorCode`) thay vì chỉ câu báo lỗi?**
+Câu chữ đổi theo culture máy chủ (`vi-VN` ra tiếng Việt) và có thể sửa bất cứ lúc nào. Mã lỗi ổn định: client dịch đa ngôn ngữ, xử lý theo mã, thống kê lỗi. Bẫy: `WithErrorCode` gắn cho rule **ngay trước** nó. → xem [mục 4](#4-câu-báo-lỗi-mã-lỗi-tên-field)
+
+**Câu 12: Unit test validator thế nào?**
+Dùng `FluentValidation.TestHelper`: `validator.TestValidate(request)` rồi `ShouldHaveValidationErrorFor(x => x.Title).WithErrorCode(...)`, `ShouldNotHaveValidationErrorFor(...)`, `ShouldNotHaveAnyValidationErrors()`. Rule theo thời gian thì tiêm `FakeTimeProvider` (chỉ tua tới được). → xem [mục 10](#10-unit-test-validator)
+
+**Câu 13: Client gửi body thiếu field `required`, tại sao response không có `errorCodes` như lỗi validator?**
+Vì binding chặn trước khi validator chạy: JSON thiếu property `required` → `BadHttpRequestException` → 400 "Invalid request" (phải map sang 400, không thì thành 500). Có hai loại 400 khác nhau: lỗi binding và `ValidationProblem` của validator. → xem [mục 12](#12-bẫy-hay-gặp)

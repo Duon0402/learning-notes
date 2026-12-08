@@ -17,6 +17,7 @@
 - [10. Scrutor](#10-scrutor)
 - [11. Options và DI](#11-options-và-di)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -629,3 +630,69 @@ Cấu hình options phụ thuộc service khác: `AddOptions<T>().Configure<IHos
 - **Đăng ký Singleton bằng instance tự `new`** — container không dispose → dùng `AddSingleton<T>()` để container quản lý, hoặc tự dispose
 - **Inject quá nhiều phụ thuộc (constructor 8–10 tham số)** — class làm quá nhiều việc → tách service (Single Responsibility)
 - **Forwarding sai: `AddSingleton<IA, Impl>()` + `AddSingleton<IB, Impl>()`** — 2 instance khác nhau → đăng ký `Impl` một lần rồi `sp => sp.GetRequiredService<Impl>()`
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: DI, IoC và Dependency Inversion khác nhau thế nào?**
+- DIP (chữ D trong SOLID): module cấp cao phụ thuộc abstraction, không phụ thuộc class cụ thể.
+- IoC: class không tự tạo phụ thuộc, bên ngoài tạo và đưa vào.
+- DI: một cách làm IoC — phụ thuộc được truyền vào, thường qua constructor; DI container tự dựng cả cây phụ thuộc.
+→ xem [mục 1](#1-khái-niệm-di)
+
+**Câu 2: Lợi ích của DI là gì?**
+Thay cài đặt không sửa code dùng (Email → SMS), unit test dễ bằng mock, vòng đời và dispose được quản lý tập trung, phụ thuộc của class hiện rõ trên constructor. → xem [mục 1](#1-khái-niệm-di)
+
+**Câu 3: Ba lifetime Transient, Scoped, Singleton khác nhau thế nào? Lấy ví dụ.**
+- Transient: instance mới mỗi lần inject — service nhẹ, không state.
+- Scoped: một instance mỗi scope = mỗi HTTP request — `DbContext`, service nghiệp vụ, repository.
+- Singleton: một instance cả đời app, phải thread-safe — cache, config, `IHttpClientFactory`.
+Lab `/lifetimes`: trong một request Transient khác Guid, Scoped giống; giữa hai request Scoped khác, Singleton giống mãi. → xem [mục 2](#2-lifetime)
+
+**Câu 4: Captive dependency là gì? Ví dụ thực tế?**
+Service sống lâu giữ service sống ngắn hơn → service ngắn bị "bắt giữ", sống mãi. Ví dụ Singleton nhận `DbContext` (Scoped) qua constructor → mọi request dùng chung một context: lỗi song song, dữ liệu cũ, tracker phình.
+Quy tắc: chỉ phụ thuộc service sống lâu bằng hoặc lâu hơn mình. → xem [mục 5](#5-captive-dependency-và-kiểm-tra-scope)
+
+**Câu 5: Vì sao captive dependency chạy Dev thì lỗi mà Production lại không lỗi?**
+`CreateBuilder` chỉ bật `ValidateScopes` / `ValidateOnBuild` ở Development (vì tốn chi phí). Production không kiểm → dùng chung một instance im lặng. Muốn bắt mọi môi trường thì bật tay trong `UseDefaultServiceProvider`.
+Bẫy: Singleton nhận **Transient** thì không môi trường nào báo lỗi. → xem [mục 5](#5-captive-dependency-và-kiểm-tra-scope)
+
+**Câu 6: Trong `BackgroundService` hoặc Singleton muốn dùng service Scoped thì làm sao?**
+Inject `IServiceScopeFactory`, tạo scope **trong method** mỗi lần làm việc (`CreateAsyncScope()` + `await using`), lấy service từ scope đó. Riêng EF có thể dùng `IDbContextFactory<T>`.
+Không tạo scope trong constructor Singleton — vẫn captive, còn giấu khỏi `ValidateOnBuild`. → xem [mục 6](#6-dùng-scoped-trong-singleton-và-backgroundservice)
+
+**Câu 7: Đăng ký hai cài đặt cho cùng một interface thì inject nhận cái nào? Muốn lấy tất cả hoặc chọn một thì sao?**
+Inject đơn lẻ nhận cái đăng ký **cuối**. Inject `IEnumerable<T>` nhận tất cả theo thứ tự đăng ký. Muốn chọn theo tên → keyed services (.NET 8+): `AddKeyedSingleton<I, T>("sms")` + `[FromKeyedServices("sms")]`. → xem [mục 3](#3-api-đăng-ký)
+
+**Câu 8: `Add...`, `TryAdd...`, `Replace` khác nhau thế nào?**
+`Add` thêm nữa (cái cuối thắng khi inject đơn lẻ), `TryAdd` bỏ qua nếu service type đã có, `TryAddEnumerable` bỏ qua nếu cùng cặp service + implementation, `Replace` thay đăng ký. Thư viện dùng `TryAdd` để app ghi đè được mặc định. → xem [mục 3](#3-api-đăng-ký)
+
+**Câu 9: Service Locator là gì, vì sao bị coi là anti-pattern?**
+Inject `IServiceProvider` rồi tự `GetService` khắp nơi. Phụ thuộc bị giấu khỏi constructor, khó test, `ValidateOnBuild` không kiểm được. Chỉ chấp nhận ở chỗ hạ tầng: factory, middleware, tạo scope. → xem [mục 4](#4-resolve-service)
+
+**Câu 10: Container có tự dispose service không?**
+Có, với instance `IDisposable` / `IAsyncDisposable` **do nó tạo**: Scoped / Transient trong request dispose khi hết request; Singleton dispose khi app tắt. Instance tự `new` rồi `AddSingleton(obj)` thì container không dispose.
+Bẫy: resolve Transient disposable từ root → chỉ dispose khi app tắt → rò bộ nhớ. → xem [mục 2](#2-lifetime)
+
+**Câu 11: Có nên viết Repository / Unit of Work bọc EF Core không?**
+EF Core đã là Repository (`DbSet<T>`) + Unit of Work (`DbContext` + `SaveChanges` trong một transaction). Generic repository thường gây hại: mất `Include`, projection, `AsNoTracking`; trả `IEnumerable<T>` thì lọc trong RAM; `Save()` trong repo phá UoW.
+Chỉ thêm repository **riêng theo nghiệp vụ** khi query phức tạp / lặp lại hoặc trộn EF + Dapper. → xem [mục 8](#8-repository-và-unit-of-work)
+
+**Câu 12: Vì sao repository không nên tự gọi `SaveChanges()`?**
+Một nghiệp vụ dùng nhiều repository: repo 1 lưu xong, repo 2 lỗi → dữ liệu nửa vời. Repository chỉ đánh dấu thay đổi; service gọi `IUnitOfWork.SaveChangesAsync()` **một lần** cuối nghiệp vụ để tất cả nằm trong một transaction. → xem [mục 8](#8-repository-và-unit-of-work)
+
+**Câu 13: Decorator pattern là gì? Đăng ký decorator trong DI thế nào?**
+Bọc service bằng class cùng interface để thêm hành vi (cache, log, retry) mà không sửa class gốc — Open/Closed. Không thư viện: đăng ký class gốc dưới chính nó, interface trỏ factory tạo decorator. Với Scrutor: `services.Decorate<ITodoService, CachedTodoService>()`; decorator đăng ký sau cùng nằm ngoài cùng. → xem [mục 9](#9-decorator-pattern)
+
+**Câu 14: Muốn một class implement hai interface mà cả hai trả về cùng một instance Singleton thì đăng ký thế nào?**
+Đăng ký class một lần, rồi forward từng interface về nó:
+```csharp
+services.AddSingleton<ClockAndId>();
+services.AddSingleton<IClock>(sp => sp.GetRequiredService<ClockAndId>());
+services.AddSingleton<IIdGen>(sp => sp.GetRequiredService<ClockAndId>());
+```
+Viết `AddSingleton<IA, Impl>()` + `AddSingleton<IB, Impl>()` sẽ tạo hai instance khác nhau. Với Scrutor dùng `AsSelfWithInterfaces()`. → xem [mục 3](#3-api-đăng-ký)
+
+**Câu 15: Quên đăng ký service mà controller cần thì khi nào mới phát hiện? Làm sao phát hiện sớm?**
+Controller không được đăng ký trong DI nên `ValidateOnBuild` không kiểm constructor của nó → app vẫn khởi động, gọi endpoint mới 500. Phát hiện sớm: gom đăng ký vào extension `AddApplicationServices()`, viết integration test gọi endpoint, hoặc quét bằng Scrutor theo quy ước. → xem [mục 5](#5-captive-dependency-và-kiểm-tra-scope)

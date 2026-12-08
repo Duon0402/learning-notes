@@ -23,6 +23,7 @@
 - [15. Compose mẫu](#15-compose-mẫu)
 - [16. Lệnh hay dùng](#16-lệnh-hay-dùng)
 - [17. Bẫy hay gặp](#17-bẫy-hay-gặp)
+- [18. Câu hỏi phỏng vấn hay gặp](#18-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -487,3 +488,60 @@ Giao diện: RabbitMQ http://localhost:15672 · Mailpit http://localhost:8025 ·
 | Tin `HttpClient.Timeout` khi có resilience handler | Bị đặt vô hạn | `TotalRequestTimeout` |
 | Health check với `HealthyOrPanic` | Destination chết vẫn nhận request | `HealthyAndUnknown` |
 | VS ghi đè file đang mở bằng bản cũ | Mất sửa đổi đã làm ngoài VS | Tải lại file trước khi sửa / lưu |
+
+## 18. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Service A cần gọi service B. Khi nào gọi đồng bộ, khi nào dùng message?**
+- Cần kết quả **ngay** để trả lời người dùng → HTTP / gRPC.
+- Việc phụ, chậm, hoặc chỉ báo "đã xảy ra" → message / job. Gọi đồng bộ trong request chính tạo **temporal coupling**: B chết thì A lỗi theo.
+- TicketHub: gửi email xác nhận không làm trong request thanh toán — publish `OrderConfirmedEvent`, Notification chết thì thanh toán vẫn 200, email tới sau. → xem [mục 3](#3-đồng-bộ-hay-bất-đồng-bộ)
+
+**Câu 2: REST và gRPC khác nhau thế nào? Khi nào chọn gRPC?**
+- gRPC: hợp đồng `.proto`, nhị phân protobuf trên HTTP/2, sinh code client / server, hỗ trợ streaming. Đo trong TicketHub: protobuf 93 byte, JSON 213 byte.
+- Chọn gRPC cho gọi **nội bộ** service ↔ service, hợp đồng chặt. Giữ REST cho API công khai, trình duyệt, dễ thử. → xem [mục 5](#5-grpc)
+
+**Câu 3: Sửa file `.proto` thế nào để không làm hỏng client cũ?**
+Trên đường truyền chỉ có **field number**: đổi tên field an toàn, đổi số → sai im lặng. Bỏ field thì đánh dấu `reserved`. Lưu ý proto3 không gửi giá trị mặc định (`0`, `false`, `""`). → xem [mục 5](#5-grpc)
+
+**Câu 4: Exchange, queue, binding trong RabbitMQ là gì?**
+Producer publish vào **exchange**; exchange **không lưu**, chỉ chép message sang các **queue** đã **bind**. Message nằm trong queue tới khi consumer nhận và **ack**. Loại exchange: fanout (MassTransit dùng), direct, topic. Không có binding → message mất. → xem [mục 6](#6-rabbitmq)
+
+**Câu 5: `Publish` và `Send` trong MassTransit khác nhau thế nào?**
+`Publish` gửi **event** — 0, 1 hay nhiều bên nhận, bên phát không biết ai. `Send` gửi **command** tới đúng một queue, bên gửi phải biết địa chỉ. → xem [mục 7](#7-masstransit-publish-và-consume)
+
+**Câu 6: Competing consumers và fan-out khác nhau thế nào?**
+- Competing consumers: nhiều instance **cùng service** đọc **cùng** queue → mỗi message một instance nhận → scale (đã thử 4 đơn → 2 / 2).
+- Fan-out: nhiều **service khác nhau**, mỗi service một queue riêng bind vào exchange → mỗi service nhận một bản, thêm bên nhận không phải sửa bên phát. → xem [mục 9](#9-competing-consumers-và-fan-out)
+
+**Câu 7: Consumer xử lý lỗi thì sao? Dead-letter queue là gì?**
+- Cấu hình `UseMessageRetry` với khoảng chờ tăng dần cho lỗi tạm thời; lỗi chắc chắn không qua được (email bị từ chối) thì `Ignore` để không retry vô ích.
+- Hết retry → MassTransit chuyển message vào queue `_error` kèm header `MT-Fault-*`. Sửa nguyên nhân rồi **Move messages** về queue chính để xử lý lại.
+- Bẫy: `Intervals(1, 5, 15)` là mili-giây. → xem [mục 10](#10-retry-và-dead-letter-queue)
+
+**Câu 8: Idempotent consumer là gì? Cài đặt thế nào?**
+RabbitMQ giao **ít nhất một lần** → có thể nhận trùng → xử lý hai lần phải cho cùng kết quả. Khóa theo **nghiệp vụ** (`orderId`), không theo `MessageId`. TicketHub: trong transaction, `INSERT ... ON CONFLICT (order_id) DO NOTHING` vào `email_log` trước, 0 dòng → đã gửi, bỏ qua; gửi lỗi → rollback để lần sau gửi lại. → xem [mục 11](#11-idempotent-consumer)
+
+**Câu 9: "SELECT kiểm tra đã gửi chưa rồi mới gửi" có chống trùng được không?**
+Không, khi hai bản chạy song song cả hai cùng thấy "chưa gửi". Đã thử 5 bản cùng lúc → 5 / 1 / 1 email tùy lần. Phải dựa vào ràng buộc UNIQUE của DB (giữ chỗ bằng INSERT trước). → xem [mục 11](#11-idempotent-consumer)
+
+**Câu 10: Hai service dùng chung class message thế nào? Lệch hợp đồng thì sao?**
+MassTransit khớp theo `urn:message:<namespace>:<TênLớp>`, không theo hình dạng JSON. Cách: mỗi bên một bản cùng namespace (TicketHub), gói `Contracts` chung, hoặc `[MessageUrn]`. Lệch namespace: build vẫn qua, không log lỗi, message vào `_skipped` hoặc bị bỏ. → xem [mục 8](#8-hợp-đồng-message)
+
+**Câu 11: API Gateway làm gì? Có còn cần service tự kiểm JWT không?**
+- Gateway (TicketHub dùng YARP): một cửa vào, định tuyến, kiểm JWT + scope theo route, rate limit, CORS; không làm nghiệp vụ.
+- Vẫn cần — **phòng thủ nhiều lớp**: gọi thẳng `api:8080` không token vẫn 401. Phân quyền cần dữ liệu ("ban tổ chức của sự kiện này") nằm ở service. → xem [mục 12](#12-api-gateway-bằng-yarp)
+
+**Câu 12: Sau gateway, service thấy IP client là IP gateway. Sửa thế nào?**
+Gateway gửi `X-Forwarded-For` / `-Proto` / `-Host`; service bật `UseForwardedHeaders` ở đầu pipeline và khai báo proxy tin cậy (`KnownIPNetworks`). Không khai báo thì header bị **lặng lẽ bỏ qua** (mặc định chỉ tin loopback). → xem [mục 13](#13-ip-và-host-thật-sau-gateway)
+
+**Câu 13: Retry, timeout, circuit breaker là gì? Dùng trong .NET thế nào?**
+- Retry: thử lại lỗi tạm thời. Timeout: không chờ mãi. Circuit breaker: lỗi nhiều thì "ngắt mạch", trả lỗi ngay một lúc thay vì tiếp tục đập vào service đang chết.
+- .NET: `AddStandardResilienceHandler()` (Polly) gồm rate limiter → tổng timeout → retry → circuit breaker → timeout mỗi lần.
+- Handler đặt `HttpClient.Timeout` vô hạn → giới hạn bằng `TotalRequestTimeout`. → xem [mục 14](#14-resilience-giữa-các-service)
+
+**Câu 14: Retry ở nhiều lớp có vấn đề gì?**
+Số lần gọi **nhân** lên: TicketHub Hangfire 10 lượt × Polly (1 + 3) = 40 lời gọi cho một email lỗi → retry storm đè service đang yếu. Lớp ngoài bền (Hangfire, queue) lo lỗi kéo dài; lớp trong ít lần, tổng thời gian ngắn. Chỉ retry khi bên nhận idempotent; gateway không retry `POST`. → xem [mục 14](#14-resilience-giữa-các-service)
+
+**Câu 15: Khách nhận 502, 503, 504 từ gateway. Phân biệt và xử lý thế nào?**
+- 502: service từ chối kết nối / trả phản hồi hỏng. 504: kết nối được nhưng không trả lời kịp. 503: gateway biết trước không còn destination dùng được.
+- TicketHub: `api` treo → mặc định 504 sau 100 giây; đặt `ActivityTimeout` 10 giây; thêm health check chủ động + `HealthyAndUnknown` → 503 ngay vài ms. → xem [mục 14](#14-resilience-giữa-các-service)

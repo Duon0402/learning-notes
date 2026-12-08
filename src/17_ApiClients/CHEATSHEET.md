@@ -20,6 +20,7 @@
 - [12. REST, GraphQL, gRPC](#12-rest-graphql-grpc)
 - [13. Checklist một REST API tốt](#13-checklist-một-rest-api-tốt)
 - [14. Bẫy hay gặp](#14-bẫy-hay-gặp)
+- [15. Câu hỏi phỏng vấn hay gặp](#15-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -772,3 +773,54 @@ flowchart TD
 | Tưởng client timeout là server đã hủy | Hủy đơn rồi thanh toán lại → trừ 2 lần | `Pending` + cùng key + đối soát |
 | Typed client tiêm vào Singleton | Giữ `HttpClient` mãi, mất làm mới DNS | Dùng trong scoped / transient |
 | Quên `HttpMethod.Post` / không truyền `CancellationToken` | 405 không retry → 502 mọi lúc; request bị hủy vẫn chạy tiếp | Kiểm tra method; truyền `ct` tới `SendAsync` |
+
+---
+
+## 15. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Thiết kế URL REST đúng thế nào?**
+URL là danh từ số nhiều, chữ thường, gạch nối; hành động nằm ở HTTP method: `POST /api/events`, `GET /api/events/7`, `DELETE /api/events/7`. Lọc / sắp xếp / phân trang đi bằng query string. Hành động không phải CRUD thì chấp nhận sub-resource: `POST /api/organizer/events/{id}/publish`. → xem [mục 1.1](#11-url-là-danh-từ-hành-động-nằm-ở-method)
+
+**Câu 2: Safe và idempotent khác nhau thế nào? `PUT`, `PATCH`, `POST`, `DELETE` thuộc loại nào?**
+Safe = không đổi dữ liệu server (`GET`, `HEAD`, `OPTIONS`). Idempotent = gọi N lần, trạng thái server như gọi 1 lần (response có thể khác). `PUT`, `DELETE` idempotent (lần 2 `DELETE` trả 404 nhưng bản ghi vẫn "không còn"); `POST`, `PATCH` không idempotent theo chuẩn. Safe ⇒ idempotent, ngược lại không đúng. → xem [mục 1.2](#12-safe-và-idempotent)
+
+**Câu 3: 401 và 403 khác nhau thế nào? Khi nào trả 404 thay vì 403?**
+401 = chưa xác thực (thiếu / sai / hết hạn token). 403 = đã xác thực nhưng không đủ quyền. Resource tồn tại nhưng không thuộc về người gọi → trả 404 để không lộ sự tồn tại (chống IDOR). → xem [mục 2.1](#21-bảng-tra)
+
+**Câu 4: 400, 409, 422 khác nhau thế nào?**
+400: sai cú pháp / không qua validation. 409: xung đột trạng thái (concurrency, trùng, cùng `Idempotency-Key` đang chạy). 422: đúng cú pháp nhưng sai ngữ nghĩa (vd. cùng key mà body khác). Lỗi trả theo ProblemDetails (RFC 9457), có `traceId`, không lộ stack trace. → xem [mục 2](#2-status-code-và-problemdetails)
+
+**Câu 5: Khi nào cần version API? Có những cách versioning nào?**
+Khi có breaking change: đổi tên / xóa field, đổi kiểu, đổi hình dạng response. Thêm field / endpoint thì không cần. Cách: URL segment (`/api/v2/...`, rõ, dễ test), query string, header, media type. Bỏ version cũ: đánh dấu deprecated → báo thời hạn → log xem ai còn gọi → tắt. → xem [mục 3.1](#31-khi-nào-cần)
+
+**Câu 6: Client gửi `POST` thanh toán, response bị mất, client gửi lại. Làm sao không trừ tiền 2 lần?**
+Dùng `Idempotency-Key` do client sinh (UUID). Server lưu kết quả theo `{sub}:{key}`: gửi lại khi đã xong → trả response y hệt; lần đầu đang chạy → 409; cùng key mà body khác (fingerprint SHA-256) → 422; lần đầu lỗi → xóa key cho gửi lại. Đặt vé / thanh toán nên lưu key trong database cùng transaction + `UNIQUE (sub, key)`. Trong TicketHub làm bằng endpoint filter `IdempotencyFilter`. → xem [mục 4.2](#42-quy-tắc)
+
+**Câu 7: Offset pagination và keyset (cursor) pagination khác nhau thế nào?**
+- Offset: nhảy tới trang bất kỳ, nhưng trang sâu chậm dần (lab 200.000 dòng: `OFFSET 190000` ~37–58 ms) và bị trôi trang khi dữ liệu thay đổi.
+- Keyset: `WHERE (starts_at, id) > (...)` nhảy thẳng vào index, tốc độ không đổi (~0,2–0,3 ms), không trôi trang; chỉ đi trang kế / trước.
+Offset hợp danh sách có số trang; keyset hợp feed cuộn mãi, lịch sử giao dịch. → xem [mục 5.2](#52-offset-và-keyset)
+
+**Câu 8: Vì sao khi sắp xếp phải thêm `ThenBy(e => e.Id)`?**
+Nhiều dòng trùng giá trị sort (vd. cùng `StartsAt`) thì DB trả thứ tự tùy ý → dòng nhảy trang, lặp hoặc mất. Thêm cột phụ duy nhất cho thứ tự ổn định. Thêm nữa: sort theo whitelist, giá trị lạ → 400. → xem [mục 6.1](#61-sắp-xếp-whitelist--ổn-định)
+
+**Câu 9: Vì sao không nên `new HttpClient()` mỗi request, cũng không nên `static HttpClient` dùng mãi?**
+`new` mỗi lần: mở TCP mới, socket đóng còn `TIME_WAIT` → cạn socket. `static` mãi: kết nối giữ lâu → không thấy DNS đổi. `IHttpClientFactory` gom và tái dùng `HttpMessageHandler` (vòng đời 2 phút) → vừa giữ kết nối vừa làm mới DNS, lại là chỗ gắn handler (resilience, log). Không có DI thì dùng `SocketsHttpHandler` với `PooledConnectionLifetime`. → xem [mục 8.1](#81-ba-cách-dùng)
+
+**Câu 10: Named client và typed client khác nhau? Bẫy khi dùng typed client?**
+Named: lấy bằng chuỗi `factory.CreateClient("gw")`, gõ sai không lỗi biên dịch. Typed: class nhận `HttpClient`, tiêm interface, gói URL / header / JSON một chỗ. Bẫy: typed client là Transient → tiêm vào Singleton thì giữ `HttpClient` mãi (captive dependency), mất làm mới DNS. → xem [mục 8.2](#82-named-và-typed-client)
+
+**Câu 11: Lỗi nào nên retry? Backoff và jitter để làm gì?**
+Chỉ lỗi tạm thời: 408, 429, 5xx, `HttpRequestException`, timeout. Không retry 400 / 401 / 403 / 404 / 422. Backoff (0,5 → 1 → 2 s) vì bên kia thường lỗi do quá tải, retry dồn dập chỉ đè thêm. Jitter để nhiều client không retry cùng lúc (thundering herd). → xem [mục 9](#9-lỗi-tạm-thời-và-chiến-lược-resilience)
+
+**Câu 12: Circuit breaker hoạt động thế nào?**
+Ba trạng thái: Closed (gọi bình thường, đếm lỗi) → Open khi tỉ lệ lỗi vượt ngưỡng (ném `BrokenCircuitException` ngay, không gọi mạng) → Half-Open sau thời gian ngắt (cho 1 request thử; thành công → Closed, lỗi → Open). Trạng thái dùng chung cho cả client. Đo trong TicketHub: mạch mở thì request trả 503 trong ~0,002 s. → xem [mục 9](#9-lỗi-tạm-thời-và-chiến-lược-resilience)
+
+**Câu 13: Thứ tự các strategy trong pipeline Polly v8 quan trọng thế nào?**
+`Add...` trước = nằm ngoài. Đúng: timeout tổng → retry → circuit breaker → timeout mỗi lần. Sai: timeout mỗi lần đặt ngoài retry → cắt cả chuỗi retry; breaker ngoài retry → 4 lần thử chỉ đếm là 1; không có timeout tổng → người dùng chờ rất lâu. `AddStandardResilienceHandler` có sẵn: timeout tổng 30 s, retry 3 lần, breaker, timeout mỗi lần 10 s. → xem [mục 10.2](#102-pipeline-tự-cấu-hình-tickethub)
+
+**Câu 14: Gọi cổng thanh toán bị timeout. Có nên coi là thất bại và cho người dùng thanh toán lại không?**
+Không. Client timeout ≠ server đã dừng: trong lab TicketHub, trả 504 rồi cổng vẫn trừ tiền. Kết quả là "chưa biết" → đánh dấu `Pending`, gửi lại / hỏi trạng thái bằng **cùng** `Idempotency-Key`, chờ webhook, job đối soát chốt kết quả. Key phải sinh một lần trước pipeline để mọi lần retry cùng key; pipeline chuẩn retry cả `POST`. → xem [mục 11](#11-retry-an-toàn-và-timeout-không-rõ-kết-quả)
+
+**Câu 15: REST, GraphQL, gRPC — khi nào dùng cái nào?**
+REST: API công khai, CRUD, dễ cache HTTP, trình duyệt gọi được. GraphQL: nhiều màn hình / client cần dữ liệu khác nhau, một request lấy đúng field (BFF). gRPC: service ↔ service nội bộ, HTTP/2 + Protobuf, hợp đồng `.proto`, có streaming; trình duyệt cần gRPC-Web. Việc không cần kết quả ngay → message broker + Outbox. → xem [mục 12.1](#121-so-sánh)

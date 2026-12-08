@@ -17,6 +17,7 @@
 - [9. Chọn database](#9-chọn-database)
 - [10. Lab và psql](#10-lab-và-psql)
 - [11. Bẫy hay gặp](#11-bẫy-hay-gặp)
+- [12. Câu hỏi phỏng vấn hay gặp](#12-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -638,3 +639,58 @@ Chuỗi luôn **nháy đơn** `'...'`; nháy kép `"..."` = tên cột / bảng.
 - **`EXPLAIN ANALYZE` câu `UPDATE` / `DELETE`** — chạy thật, đổi dữ liệu → bọc trong `begin; ... rollback;`
 - **Quên `analyze` sau khi nạp nhiều dữ liệu / tạo index** — planner ước tính sai, chọn plan tệ → `analyze <bảng>;`
 - **Đọc từ read replica ngay sau khi ghi** — thấy dữ liệu cũ (replication lag) → đọc lại từ primary cho thao tác cần nhất quán
+
+---
+
+## 12. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: SQL và NoSQL khác nhau thế nào?**
+- Relational: bảng, schema cố định lúc ghi, `JOIN`, ràng buộc PK / FK / CHECK, transaction ACID; scale chủ yếu dọc + read replica.
+- NoSQL: nhiều họ (key-value, document, wide-column, graph, search), mỗi họ tối ưu cho một kiểu truy cập, bỏ bớt join / ràng buộc / transaction nhiều bản ghi, thường dễ scale ngang hơn.
+- "NoSQL nhanh hơn" sai nếu nói chung chung: Redis nhanh theo key nhưng không lọc được theo điều kiện bất kỳ. → xem [mục 2](#2-nosql-và-các-họ)
+
+**Câu 2: ACID là gì? Cho ví dụ.**
+Atomicity (tất cả hoặc không gì), Consistency (ràng buộc vẫn đúng sau transaction), Isolation (transaction song song không thấy dở dang của nhau), Durability (commit xong không mất). Ví dụ giữ vé: trừ vé + tạo đơn trong một transaction, lỗi giữa chừng thì rollback, không mất vé. → xem [mục 3.1](#31-acid)
+
+**Câu 3: Định lý CAP nói gì? Hay bị hiểu sai ở đâu?**
+Hệ phân tán khi mạng giữa các node bị đứt (Partition) phải chọn: C — từ chối trả lời để không sai, hoặc A — vẫn trả lời, có thể dữ liệu cũ. Hiểu sai hay gặp: "chọn 2 trong 3 mọi lúc". Thật ra P không tránh được; mạng không đứt thì không phải chọn. Ví dụ CP: giữ vé, ngân hàng. AP: Cassandra, DNS, giỏ hàng. → xem [mục 3.3](#33-cap)
+
+**Câu 4: BASE / eventual consistency là gì? Nghiệp vụ nào chấp nhận được?**
+Luôn trả lời được, các bản sao cuối cùng mới giống nhau → có lúc đọc ra dữ liệu cũ. Chấp nhận được cho lượt xem, feed, gợi ý, kết quả tìm kiếm. Không chấp nhận cho tiền, tồn kho, giữ vé. Ví dụ đã gặp: Redis cache + PostgreSQL, sai tối đa một TTL. → xem [mục 3.2](#32-base-và-eventual-consistency)
+
+**Câu 5: Replication và sharding khác nhau thế nào?**
+- Replication: chép dữ liệu sang bản sao → chia tải đọc, chịu lỗi; ghi vẫn ở một primary. Có replication lag.
+- Sharding: chia dữ liệu theo khóa ra nhiều máy → chia được tải ghi; query chéo shard khó. → xem [mục 3.4](#34-scale-dọc-scale-ngang-replication-sharding)
+
+**Câu 6: Vừa ghi xong, đọc lại thì thấy dữ liệu cũ. Nguyên nhân và cách xử lý?**
+Thường do đọc từ read replica khi replication chưa kịp chép (replication lag). Cách xử lý: thao tác cần nhất quán (đọc ngay sau ghi, thanh toán) thì đọc từ primary; còn lại chấp nhận nhất quán cuối cùng. → xem [mục 3.4](#34-scale-dọc-scale-ngang-replication-sharding)
+
+**Câu 7: Index là gì? Có những loại nào trong PostgreSQL? Index có nhược điểm gì?**
+Cấu trúc phụ giúp tìm dòng không phải đọc cả bảng. B-tree (mặc định: `=`, range, `ORDER BY`), GIN (inverted index: `jsonb`, mảng, full-text, `pg_trgm`), GiST, BRIN (bảng rất lớn tăng dần theo thời gian), Hash. Nhược điểm: tốn chỗ, làm chậm `INSERT` / `UPDATE` vì phải cập nhật index. → xem [mục 6.1](#61-các-loại-index-trong-postgresql)
+
+**Câu 8: Composite index `(city, starts_at)` có dùng được cho `WHERE starts_at > ...` không?**
+Thường không hiệu quả: composite index dùng được theo cột **bên trái** trước. `WHERE city = ...` hoặc `WHERE city = ... AND starts_at > ...` dùng tốt; lọc riêng `starts_at` thì cần index khác. Luôn kiểm bằng `EXPLAIN`. → xem [mục 6.1](#61-các-loại-index-trong-postgresql)
+
+**Câu 9: Vì sao `WHERE title LIKE '%rock%'` không dùng index?**
+B-tree xếp chuỗi theo phần đầu, `'%...'` không có điểm bắt đầu → Seq Scan. Thêm bẫy: với collation `en_US.utf8`, B-tree thường còn không phục vụ cả `LIKE 'abc%'` → cần `text_pattern_ops`. Tìm giữa chuỗi → GIN `pg_trgm`; tìm theo từ → full-text search. → xem [mục 6.2](#62-b-tree-và-like)
+
+**Câu 10: Query chậm, bạn điều tra thế nào?**
+- Chạy `EXPLAIN ANALYZE`: xem `Seq Scan` hay `Index Scan`, `Filter:` hay `Index Cond:`.
+- So `rows=` ước tính với `actual rows=`: chênh lớn → thống kê cũ → `analyze <bảng>`.
+- Index có mà không dùng → kiểm index có khớp đúng toán tử / biểu thức trong `WHERE`.
+- Lưu ý: bảng nhỏ thì planner chủ động chọn Seq Scan; `EXPLAIN ANALYZE` câu `UPDATE` / `DELETE` chạy thật → bọc `begin; ... rollback;`. → xem [mục 6.3](#63-đọc-explain)
+
+**Câu 11: Đã tạo GIN trên cột `jsonb` mà `attrs->>'genre' = 'rock'` vẫn Seq Scan. Vì sao?**
+GIN `jsonb_ops` chỉ phục vụ toán tử `@>`, `?`, `?|`, `?&`, `@?`. Sửa: viết `attrs @> '{"genre":"rock"}'`, hoặc tạo B-tree trên biểu thức `((attrs->>'genre'))`. → xem [mục 5.5](#55-index-cho-jsonb)
+
+**Câu 12: `json` và `jsonb` khác nhau? Khi nào dùng cột `jsonb` thay vì thêm MongoDB?**
+`json` lưu nguyên văn; `jsonb` lưu nhị phân đã phân tích, có GIN và toán tử `@>` `?` → mặc định dùng `jsonb`. Khi đã có PostgreSQL và chỉ một phần dữ liệu đổi hình dạng theo loại → cột thường cho phần cố định + `jsonb` cho phần thay đổi, không thêm hệ mới. Trong TicketHub: thuộc tính riêng từng loại sự kiện để ở `jsonb` + GIN. → xem [mục 5.1](#51-json-và-jsonb)
+
+**Câu 13: Schema-on-write và schema-on-read khác nhau thế nào? Rủi ro của schema-on-read?**
+Schema-on-write: database kiểm cấu trúc lúc `INSERT`, sai bị từ chối ngay. Schema-on-read: ghi gì cũng nhận, lỗi lộ ra lúc đọc (ép kiểu lỗi, sai tên key → `NULL` không báo lỗi), code app phải chịu mọi phiên bản cũ. Giảm rủi ro: thêm `CHECK` trên `jsonb`. → xem [mục 4](#4-schema-lúc-ghi-và-schema-lúc-đọc)
+
+**Câu 14: Full-text search trong PostgreSQL hơn `LIKE` ở đâu? Khi nào cần Elasticsearch?**
+Full-text dùng inverted index (GIN) theo từ: nhanh (lab 200.003 dòng: ~0,4 ms so với ~128 ms của `ILIKE`), có xếp hạng `ts_rank`, tìm cụm, phủ định; bỏ dấu với `unaccent`. Cần Elasticsearch khi cần fuzzy, đồng nghĩa, autocomplete, BM25 tinh chỉnh, facet nhiều chiều, khối lượng lớn cần scale ngang. Cái giá: thêm hệ vận hành và phải đồng bộ dữ liệu. → xem [mục 8.3](#83-khi-nào-cần-elasticsearch-thay-vì-full-text-của-postgresql)
+
+**Câu 15: Có nên dùng Elasticsearch làm database chính? Đồng bộ dữ liệu sang ES thế nào?**
+Không: ES không có transaction nhiều document, nhất quán cuối cùng (near real-time ~1 giây). Nguồn gốc ở PostgreSQL, đồng bộ sang ES qua Outbox (event ghi cùng transaction) hoặc CDC (đọc WAL); mất index thì dựng lại. → xem [mục 8.4](#84-không-phải-nguồn-dữ-liệu-gốc)

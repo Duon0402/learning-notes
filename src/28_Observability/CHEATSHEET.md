@@ -18,6 +18,7 @@
 - [10. Health check: live và ready](#10-health-check-live-và-ready)
 - [11. Compose và lệnh hay dùng](#11-compose-và-lệnh-hay-dùng)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -326,3 +327,60 @@ docker compose stop db; docker compose exec gateway wget -S -qO- http://api:8080
 | Quên `AllowAnonymous` (có fallback policy) | Health 401 → unhealthy | `.AllowAnonymous()` cho endpoint health |
 | Bỏ mất `/health` khi thêm live / ready | Compose healthcheck 404 → `api` unhealthy → `gateway` không lên | Giữ `/health` hoặc đổi healthcheck sang `/health/ready` |
 | Chưa thấy metrics | Tưởng cấu hình hỏng | Đợi chu kỳ xuất 60 giây |
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Observability là gì? Khác monitoring thế nào?**
+Monitoring: theo dõi các chỉ số đã biết trước (CPU, % lỗi) và cảnh báo. Observability: từ dữ liệu hệ thống phát ra (log, trace, metrics) trả lời được cả câu hỏi **chưa lường trước** — "vì sao request này chậm". Trong microservices một request đi qua nhiều service nên thiếu observability là không debug được. → xem [mục 1](#1-ba-trụ-log-trace-metrics)
+
+**Câu 2: Ba trụ log, trace, metrics khác nhau thế nào? Dùng cùng nhau ra sao?**
+- Log: chuyện gì đã xảy ra, chi tiết. Trace: request đi qua đâu, mỗi đoạn mất bao lâu. Metrics: hệ thống tổng thể theo thời gian (request / giây, p95, % lỗi).
+- Quy trình: metrics báo chậm / lỗi → mở trace chậm xem chặng nào → lọc log theo TraceId của trace đó. → xem [mục 1](#1-ba-trụ-log-trace-metrics)
+
+**Câu 3: Trace, span, TraceId là gì? Header `traceparent` gồm gì?**
+- Span: một đoạn việc (request HTTP, câu SQL, gửi / nhận message), có `SpanId`, `ParentSpanId`. Trace: cây span của một request, chung TraceId.
+- `traceparent` (chuẩn W3C): `version-TraceId-SpanId-flags`, ví dụ `00-55f5…-8507…-01` (`01` = sampled).
+- Trong .NET, `Activity` chính là span. → xem [mục 2](#2-trace-span-traceid-traceparent)
+
+**Câu 4: Correlation ID và TraceId khác nhau thế nào?**
+`X-Correlation-Id` là header tự đặt, middleware tự viết, mỗi kênh phải tự chuyển tiếp; hợp để trả client làm "mã yêu cầu". TraceId theo chuẩn W3C, .NET / YARP / HttpClient / MassTransit tự truyền, công cụ tracing hiểu → dùng để ghép log / trace giữa các service. → xem [mục 2](#2-trace-span-traceid-traceparent)
+
+**Câu 5: TraceId được truyền qua các service thế nào, kể cả qua message broker?**
+- HTTP: ASP.NET Core đọc `traceparent` đến, HttpClient / YARP gắn `traceparent` vào request đi — tự động.
+- RabbitMQ: MassTransit ghi header `MT-Activity-Id` vào message (kể cả trong `outbox_message`), bên nhận đọc và tạo span con.
+- Bẫy trong TicketHub: MassTransit chỉ tạo Activity khi nguồn `MassTransit` có listener → không có thì chuỗi đứt ở RabbitMQ mà không báo lỗi. Sửa: `AddSource("MassTransit")` ở cả bên gửi và bên nhận. → xem [mục 3](#3-traceid-đi-qua-từng-chặng)
+
+**Câu 6: Vì sao cần log tập trung? Structured logging là gì?**
+Nhiều service, nhiều instance, container bị xóa → không thể đọc log từng máy. Gom về một chỗ (TicketHub: Serilog → Seq) và lọc theo `@TraceId`, `Application`. Structured logging: ghi log dạng thuộc tính có tên (`{OrderId}`), không chỉ chuỗi → lọc / truy vấn được. → xem [mục 4](#4-log-tập-trung-serilog--seq)
+
+**Câu 7: OpenTelemetry là gì? Gồm những phần nào?**
+Chuẩn mở + SDK để sinh và gửi trace / metrics / log, không phụ thuộc nhà cung cấp.
+- Resource: dữ liệu của service nào (`service.name`).
+- Instrumentation: chỗ sinh span (ASP.NET Core, HttpClient, `AddSource`).
+- Sampler: giữ / bỏ span. Exporter: gửi đi bằng OTLP.
+- Nhờ OTLP, đổi backend (Aspire Dashboard → Jaeger / Tempo / Datadog) chỉ đổi biến môi trường, không sửa code. → xem [mục 5](#5-opentelemetry--các-thành-phần)
+
+**Câu 8: Cấu hình OpenTelemetry cho một ASP.NET Core service thế nào?**
+`AddOpenTelemetry().ConfigureResource(r => r.AddService(name))`, `.WithTracing(...)` với instrumentation ASP.NET Core, HttpClient, `AddSource(...)`, `AddOtlpExporter()`; `.WithMetrics(...)` tương tự + runtime. Endpoint đọc từ `OTEL_EXPORTER_OTLP_ENDPOINT`. Bẫy TicketHub: gọi cấu hình của nhiều service trong một `Program.cs` → `AddService` cuối thắng, Api hiện sai tên `gateway`. → xem [mục 6](#6-cấu-hình-opentelemetry-cho-một-service)
+
+**Câu 9: Một API bị chậm trên production. Bạn tìm nguyên nhân thế nào?**
+- Metrics: endpoint nào p95 tăng, từ lúc nào, có đi cùng % lỗi không.
+- Trace: mở trace chậm, tìm span dài nhất (TicketHub: thanh toán 657 ms, cổng thanh toán chiếm 174 ms); xem có nhiều câu SQL lặp (N+1) không.
+- Log: lọc theo TraceId của trace đó để xem lỗi / retry / timeout. → xem [mục 7](#7-đọc-một-trace)
+
+**Câu 10: Sampling là gì? Vì sao cần?**
+Không giữ mọi trace vì tốn lưu trữ và trace thật chìm trong rác. TicketHub: việc nền (Hangfire quét DB, YARP health check) sinh ~140 trace / phút → lọc bằng `ParentBasedSampler(DropRootSpansSampler)` về 0, SQL trong request vẫn giữ. Production thường dùng `ParentBased` + `TraceIdRatioBasedSampler(0.1)`: giữ 10%, cả trace cùng giữ / cùng bỏ. → xem [mục 8](#8-sampler--lọc-trace-rác)
+
+**Câu 11: Service vừa khởi động, trace đã có mà metrics chưa thấy. Vì sao?**
+Trace gửi gần như ngay theo lô; metrics được gom và xuất theo chu kỳ (mặc định 60 giây). Đợi một chu kỳ rồi kiểm lại trước khi nghĩ cấu hình hỏng. → xem [mục 9](#9-metrics)
+
+**Câu 12: Liveness và readiness khác nhau thế nào?**
+- Liveness: process còn sống không → hỏng thì orchestrator **restart**. Không kiểm phụ thuộc bên ngoài.
+- Readiness: nhận traffic được không → kiểm DB, RabbitMQ; hỏng thì **ngừng gửi traffic**, không restart.
+- TicketHub đã thử: tắt DB → `/health/live` 200, `/health/ready` 503. → xem [mục 10](#10-health-check-live-và-ready)
+
+**Câu 13: Vì sao không nên kiểm DB trong liveness probe?**
+DB chập chờn → liveness của **mọi** instance fail cùng lúc → orchestrator restart hàng loạt, không giúp gì vì lỗi nằm ở DB, còn làm tệ hơn. Phụ thuộc bên ngoài đặt ở readiness. → xem [mục 10](#10-health-check-live-và-ready) và [mục 12](#12-bẫy-hay-gặp)
+
+**Câu 14: Health check trả `Degraded` thì HTTP status là gì? Có bẫy gì?**
+Mặc định `Degraded` trả **200**, `Unhealthy` trả 503. TicketHub: RabbitMQ tắt → `masstransit-bus: Degraded` mà ready vẫn 200 → load balancer coi là khỏe. Nếu Degraded nghĩa là không nên nhận traffic: đổi `ResultStatusCodes[HealthStatus.Degraded]` sang 503. Ngoài ra có fallback policy thì nhớ `AllowAnonymous()` cho endpoint health. → xem [mục 10](#10-health-check-live-và-ready)

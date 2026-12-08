@@ -17,6 +17,7 @@
 - [10. Pipeline CI](#10-pipeline-ci)
 - [11. So sánh nhanh](#11-so-sánh-nhanh)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -618,3 +619,79 @@ jobs:
 - **Lỗi build lạ sau khi đổi package/TFM** — cache trong `obj/` → xóa `bin/` `obj/`, build lại.
 - **Mỗi người một version SDK / tool** — build khác nhau giữa máy → `global.json` + local tool manifest.
 - **Secret trong `appsettings.json`** commit lên git → `dotnet user-secrets` cho dev, biến môi trường / secret store cho server.
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: .NET SDK và .NET Runtime khác nhau thế nào? Server chạy Web API cần cài gì?**
+- SDK: để build (compiler, MSBuild, NuGet, CLI, template) và có kèm runtime. Cài ở máy dev, CI, Docker stage build.
+- Runtime: chỉ để chạy app. Web API framework-dependent → cài ASP.NET Core Runtime (`Microsoft.AspNetCore.App`), không cần SDK.
+- Docker: build bằng image `sdk`, chạy bằng image `aspnet`. → xem [mục 1](#1-tổng-quan-sdk-và-cli)
+
+**Câu 2: Solution và project khác nhau thế nào? `.sln` khác `.slnx` ra sao?**
+- Project (`.csproj`) là đơn vị compile, ra một assembly.
+- Solution chỉ là danh sách project để build/mở cùng nhau, không ảnh hưởng cách mỗi project compile. Solution folder chỉ là nhóm logic, không phải thư mục thật.
+- `.sln`: định dạng cũ có GUID, khó merge. `.slnx`: XML gọn, mặc định từ SDK 10. → xem [mục 2](#2-tạo-project-và-solution)
+
+**Câu 3: Bạn chia solution nhiều project thế nào? Hướng reference ra sao?**
+- Ví dụ: `Shop.Core` (entity, interface, business logic), `Shop.Api` (endpoint, DI), `Shop.Core.Tests`.
+- Reference một chiều: tầng ngoài phụ thuộc tầng lõi. `Core` không reference `Api`; MSBuild cấm reference vòng.
+- `Core` cần `ILogger<T>` → thêm `Microsoft.Extensions.Logging.Abstractions`, không kéo cả ASP.NET Core vào. → xem [mục 2](#2-tạo-project-và-solution)
+
+**Câu 4: Project reference, package reference, framework reference khác nhau thế nào? Transitive dependency là gì?**
+- Project reference: project trong cùng solution. Package reference: package NuGet. Framework reference: cả shared framework (vd. `Microsoft.AspNetCore.App` cho library cần API ASP.NET Core).
+- Transitive: A reference B thì A thấy luôn package mà B khai báo.
+- Package bắc cầu có lỗ hổng → thêm `PackageReference` trực tiếp bản đã vá; kiểm tra bằng `dotnet package list --vulnerable --include-transitive`. → xem [mục 3](#3-reference-và-package)
+
+**Câu 5: `PrivateAssets="all"` dùng khi nào?**
+- Khi package chỉ cần lúc build, không được lan sang project tham chiếu: analyzer (StyleCop), source generator, `Microsoft.EntityFrameworkCore.Design`.
+- Thiếu nó → analyzer lan sang mọi project tham chiếu. → xem [mục 3](#3-reference-và-package)
+
+**Câu 6: `Directory.Build.props` và Central Package Management dùng để làm gì?**
+- `Directory.Build.props`: property chung (`TargetFramework`, `Nullable`, `TreatWarningsAsErrors`) cho mọi project bên dưới. MSBuild chỉ dùng file gần nhất, không tự gộp file cha → muốn kế thừa phải `Import`.
+- CPM (`Directory.Packages.props`): version package khai báo một chỗ, `.csproj` chỉ ghi tên. Ghi `Version` trong `.csproj` khi bật CPM → lỗi; cần khác version thì `VersionOverride`. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
+
+**Câu 7: Máy bạn build được, máy đồng nghiệp hoặc CI build ra khác. Bạn kiểm tra gì?**
+- Version SDK khác nhau → ghim bằng `global.json`.
+- Tool khác version → local tool manifest (`dotnet-tools.json`) + `dotnet tool restore`.
+- Version package lệch → CPM. Lỗi lạ do cache sau khi đổi package/TFM → xóa `bin/` `obj/` rồi build lại. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
+
+**Câu 8: `bin/` và `obj/` khác nhau thế nào? Có commit lên git không?**
+- `obj/`: file trung gian (`project.assets.json`, file `.g.cs` sinh ra, cache build).
+- `bin/`: output cuối (`.dll`, `.pdb`, `.deps.json`, `.runtimeconfig.json`).
+- Không commit cả hai; dùng `dotnet new gitignore`. → xem [mục 6](#6-restore-build-run)
+
+**Câu 9: `dotnet build`, `dotnet run`, `dotnet publish` khác nhau thế nào? Debug khác Release ra sao?**
+- `build`: restore + compile ra `bin/`. `run`: build + chạy (dev). `publish`: gom app + dependency ra thư mục deploy.
+- Debug: tắt tối ưu, có symbol `DEBUG`, dễ debug. Release: bật tối ưu, để deploy.
+- Mặc định `build`/`run`/`test` là Debug; `publish`/`pack` là Release (từ .NET 8). → xem [mục 6](#6-restore-build-run)
+
+**Câu 10: Framework-dependent, self-contained, Native AOT khác nhau thế nào?**
+- Framework-dependent (mặc định): cần runtime trên máy đích, nhỏ, hợp image `aspnet`.
+- Self-contained (`--self-contained -r linux-x64`): kèm runtime, không cần cài .NET, lớn (~70–150 MB).
+- Native AOT: mã máy sẵn, không JIT, khởi động rất nhanh; đổi lại hạn chế reflection, phải trim-safe.
+- Bẫy: self-contained trong image `aspnet` → image to vô ích. → xem [mục 8](#8-publish-và-triển-khai)
+
+**Câu 11: `launchSettings.json` và `appsettings.json` khác nhau thế nào? Trên server đặt môi trường ở đâu?**
+- `launchSettings.json`: chỉ dùng khi chạy local (`dotnet run`/IDE): port, `ASPNETCORE_ENVIRONMENT`. Không đi theo app khi deploy.
+- `appsettings.json` + `appsettings.{Env}.json`: cấu hình runtime, được publish theo app.
+- Server/container → đặt `ASPNETCORE_ENVIRONMENT` bằng biến môi trường thật. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
+
+**Câu 12: Connection string, API key ở dev lưu ở đâu? Có để trong `appsettings.json` không?**
+- Không commit secret vào `appsettings.json`.
+- Dev: `dotnet user-secrets` (lưu ngoài repo). Server: biến môi trường hoặc secret store. → xem [mục 9](#9-dotnet-tools-và-lệnh-tiện-ích)
+
+**Câu 13: Global tool và local tool khác nhau thế nào?**
+- Global (`-g`): cài theo máy, mỗi máy một version.
+- Local: ghi vào `dotnet-tools.json` trong repo, commit lên git, cả team cùng version; clone về chạy `dotnet tool restore`. Ví dụ `dotnet-ef`. → xem [mục 9](#9-dotnet-tools-và-lệnh-tiện-ích)
+
+**Câu 14: Pipeline CI cho .NET gồm những bước gì? Bẫy hay gặp?**
+- `restore` → `build --no-restore -c Release` → (`format --verify-no-changes`) → `test --no-build -c Release` → `publish --no-build`.
+- `dotnet test` trả exit code khác 0 khi có test fail → pipeline dừng.
+- Bẫy: build `-c Release` rồi `test --no-build` không ghi `-c` (Debug) → không tìm thấy assembly. → xem [mục 10](#10-pipeline-ci)
+
+**Câu 15: Unit test và integration test khác nhau thế nào? `[Fact]` khác `[Theory]` ra sao?**
+- Unit test: 1 class/method, mock phụ thuộc (xUnit + NSubstitute/Moq). Integration test: nhiều thành phần, DB thật/container (`WebApplicationFactory`, Testcontainers).
+- `[Fact]`: test không tham số. `[Theory]` + `[InlineData]`: chạy một test với nhiều bộ dữ liệu.
+- Cấu trúc Arrange – Act – Assert, tên `Method_Scenario_Expected`. → xem [mục 7](#7-test)

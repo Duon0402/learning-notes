@@ -22,6 +22,7 @@
 - [14. Compiled query và DbContext pooling](#14-compiled-query-và-dbcontext-pooling)
 - [15. Checklist hiệu năng](#15-checklist-hiệu-năng)
 - [16. Bẫy hay gặp](#16-bẫy-hay-gặp)
+- [17. Câu hỏi phỏng vấn hay gặp](#17-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -802,3 +803,84 @@ Tái dùng instance context (reset state) thay vì tạo mới mỗi request. Co
 - **Quên `IgnoreQueryFilters()` ở màn admin** — không thấy bản ghi đã soft delete.
 - **`EnableSensitiveDataLogging` ở production** — lộ dữ liệu người dùng trong log → chỉ bật ở Development.
 - **Dùng hàm C# không dịch được trong `Where`** — `InvalidOperationException ... could not be translated` → viết lại bằng biểu thức EF hiểu, hoặc lọc sau `ToListAsync()` khi dữ liệu nhỏ.
+
+---
+
+## 17. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: Change Tracker là gì? Entity có những trạng thái nào?**
+- Change Tracker theo dõi các entity mà context biết. 5 trạng thái: `Detached`, `Added` (→ `INSERT`), `Unchanged`, `Modified` (→ `UPDATE` chỉ cột đổi), `Deleted` (→ `DELETE`).
+- Query tracking → EF lưu snapshot giá trị gốc. `DetectChanges()` (tự chạy trong `SaveChanges`) so giá trị hiện tại với snapshot để biết cột nào đổi.
+- Identity resolution: trong một context, một PK chỉ có một instance; query lại trả instance cũ, không lấy giá trị DB. → xem [mục 1](#1-change-tracker-và-trạng-thái-entity)
+
+**Câu 2: `AsNoTracking()` là gì? Khi nào dùng?**
+- Không lưu snapshot, không đưa vào Change Tracker → nhanh hơn, ít bộ nhớ hơn.
+- Dùng cho API GET, báo cáo (đọc không sửa). Đọc để sửa thì dùng tracking (mặc định).
+- `Select` ra DTO thì không có entity để track → không cần `AsNoTracking()`.
+- Graph có cha lặp lại nhiều lần → `AsNoTrackingWithIdentityResolution()` để cùng PK là cùng object. → xem [mục 2](#2-tracking-và-no-tracking)
+
+**Câu 3: Đọc entity bằng `AsNoTracking`, sửa property rồi `SaveChanges` nhưng DB không đổi. Vì sao?**
+- Entity đang `Detached`, Change Tracker không biết nó → `SaveChanges` không sinh gì (0 dòng).
+- Sửa: query tracking, hoặc `Attach` + đánh dấu `IsModified`, hoặc `Update`. → xem [mục 3](#3-cập-nhật-entity-không-được-track)
+
+**Câu 4: Cập nhật entity từ DTO client gửi lên thế nào? `Update()` có vấn đề gì?**
+- Nạp rồi gán property: 2 lệnh SQL, chỉ `UPDATE` cột đổi, biết được không tồn tại để trả 404.
+- `Update(entity)`: đánh dấu mọi cột `Modified` → ghi đè cả cột client không gửi.
+- `Attach` + `Property(...).IsModified = true`: cập nhật một phần, không cần nạp trước.
+- `ExecuteUpdateAsync`: một lệnh `UPDATE ... WHERE`, không qua tracking. → xem [mục 3](#3-cập-nhật-entity-không-được-track)
+
+**Câu 5: Eager, explicit, lazy loading khác nhau thế nào?**
+- Mặc định EF không nạp navigation.
+- Eager: `Include`/`ThenInclude`, nạp cùng query. Explicit: `Entry(x).Collection(...).LoadAsync()`, nạp khi cần. Lazy: proxy, truy cập navigation là query (cần package Proxies + `virtual`).
+- Web API thường tắt lazy loading: N+1 ẩn, query đồng bộ chặn thread, serializer JSON duyệt navigation là kích hoạt query. → xem [mục 4](#4-nạp-dữ-liệu-liên-quan)
+
+**Câu 6: N+1 query là gì? Phát hiện và sửa thế nào?**
+- 1 query lấy danh sách cha + N query lấy con (mỗi cha một query). Nguyên nhân: query trong vòng lặp hoặc lazy loading.
+- Phát hiện: bật log SQL, thấy cùng một câu SQL lặp lại chỉ khác tham số.
+- Sửa: `Include` hoặc `Select` (vd `b.Posts.Count` trong projection → 1 query có subquery `COUNT`). → xem [mục 5](#5-n1-query)
+
+**Câu 7: Cartesian explosion là gì? Split query giải quyết thế nào, đánh đổi gì?**
+- `Include` collection là `JOIN`, mỗi dòng con lặp lại cột cha. Include 2+ collection ngang hàng → số dòng nhân nhau (50 posts × 20 contributors = 1000 dòng thay vì 70).
+- `AsSplitQuery()`: mỗi collection một câu SQL, ghép object trong RAM → không trùng dữ liệu.
+- Đánh đổi: nhiều round-trip hơn; có thể lệch dữ liệu nếu DB đổi giữa các câu; `Skip/Take` cần `OrderBy` duy nhất. → xem [mục 6](#6-single-query-split-query-và-cartesian-explosion)
+
+**Câu 8: Vì sao projection (`Select` ra DTO) thường tốt hơn `Include` cho API đọc?**
+- Chỉ lấy cột cần, không tracking, không cartesian explosion, không N+1; số tổng hợp (`Count`) chạy trong SQL.
+- `Include` trước `Select` bị bỏ qua — projection tự quyết cột nào cần.
+- Không ra entity nên không dùng để sửa. → xem [mục 7](#7-projection)
+
+**Câu 9: Dùng raw SQL trong EF Core thế nào cho an toàn?**
+- `FromSql($"... WHERE Name = {name}")`: giá trị interpolated tự thành tham số → an toàn, ghép LINQ tiếp được.
+- `FromSqlRaw("... {0}", value)`: placeholder an toàn; nối chuỗi `"... '" + input + "'"` → SQL injection.
+- `FromSql` phải trả đủ cột của entity. Tên bảng/cột không tham số hóa được → tự whitelist. → xem [mục 8](#8-raw-sql)
+
+**Câu 10: `ExecuteUpdateAsync`/`ExecuteDeleteAsync` khác nạp + `SaveChanges` thế nào?**
+- Dịch thẳng thành một `UPDATE`/`DELETE`, chạy ngay, trả số dòng → hợp thao tác hàng loạt.
+- Bỏ qua Change Tracker: entity đang track vẫn giữ giá trị cũ; interceptor `SaveChanges` (audit) không chạy; không tự kiểm tra concurrency token; cascade chỉ ở DB.
+- Cần chung transaction với `SaveChanges` → `BeginTransaction`. → xem [mục 9](#9-executeupdate-và-executedelete)
+
+**Câu 11: Làm soft delete trong EF Core thế nào?**
+- Cột `IsDeleted` + global query filter `HasQueryFilter(p => !p.IsDeleted)` → mọi query tự thêm `WHERE`.
+- `SaveChangesInterceptor` đổi entry `Deleted` → `Modified` + `IsDeleted = true` → `Remove()` thành "ẩn".
+- Màn admin cần thấy bản ghi đã xóa → `IgnoreQueryFilters()`. Cùng cơ chế dùng cho multi-tenant (`TenantId`). → xem [mục 10](#10-global-query-filter)
+
+**Câu 12: Hai user cùng sửa một bản ghi. EF Core xử lý concurrency thế nào?**
+- Optimistic: khai báo concurrency token (`[Timestamp]`/`rowversion` trên SQL Server, `xmin` trên PostgreSQL, `[ConcurrencyCheck]` với version app tự tăng).
+- EF thêm `WHERE Token = @original` vào `UPDATE/DELETE`; 0 dòng khớp → `DbUpdateConcurrencyException`.
+- Xử lý: client wins / database wins qua `GetDatabaseValuesAsync`, hoặc Web API trả 409 để client tải lại.
+- Pessimistic (`FOR UPDATE`, `UPDLOCK`) EF không hỗ trợ sẵn → raw SQL trong transaction. → xem [mục 11](#11-concurrency-token)
+
+**Câu 13: `SaveChanges` có transaction không? Khi nào cần transaction thủ công?**
+- Mỗi `SaveChanges` tự chạy trong một transaction.
+- Cần thủ công khi gộp nhiều `SaveChanges` / `ExecuteUpdate` / raw SQL: `BeginTransactionAsync` → `CommitAsync` (dispose không commit thì tự rollback). Chọn isolation level hoặc savepoint được.
+- Bật `EnableRetryOnFailure` thì transaction tự mở phải bọc trong `CreateExecutionStrategy().ExecuteAsync(...)`. → xem [mục 12](#12-transaction)
+
+**Câu 14: Làm sao xem SQL EF sinh ra? Interceptor dùng để làm gì?**
+- `LogTo(...)` hoặc bật category `Microsoft.EntityFrameworkCore.Database.Command` trong appsettings; `ToQueryString()` để xem SQL không chạy. `EnableSensitiveDataLogging` chỉ bật ở dev.
+- Interceptor chặn các điểm của EF: `SaveChangesInterceptor` (audit `CreatedAt`, soft delete, tăng version), `DbCommandInterceptor` (đo SQL chậm), `DbConnectionInterceptor`. → xem [mục 13](#13-log-sql-và-interceptor)
+
+**Câu 15: API dùng EF Core chậm hoặc background service ngốn RAM dần. Bạn kiểm tra những gì?**
+- Bật log SQL: N+1? cartesian explosion? lấy thừa cột? → projection, `AsSplitQuery`, `AsNoTracking`.
+- `AnyAsync` thay `CountAsync() > 0`; phân trang có `OrderBy` ổn định, trang sâu dùng keyset; `AddRange` + 1 `SaveChanges` thay vì `SaveChanges` trong vòng lặp; index cho cột hay lọc/FK.
+- Background service giữ một context sống lâu → Change Tracker giữ hàng triệu entity → OOM. Sửa: scope ngắn, `AsNoTracking`, `ChangeTracker.Clear()` theo lô.
+- Đo bằng log SQL, `ToQueryString`, BenchmarkDotNet, không đoán. → xem [mục 15](#15-checklist-hiệu-năng)

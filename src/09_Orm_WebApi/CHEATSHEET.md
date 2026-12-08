@@ -17,6 +17,7 @@
 - [9. SQL injection](#9-sql-injection)
 - [10. Đo hiệu năng](#10-đo-hiệu-năng)
 - [11. Bẫy hay gặp](#11-bẫy-hay-gặp)
+- [12. Câu hỏi phỏng vấn hay gặp](#12-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -744,3 +745,68 @@ Rút ra: tracking ≈ ×2; N+1 ≈ ×12 và tệ dần theo dữ liệu; EF có 
 - **Gọi `.Result` / `.Wait()` trên query async** — chặn thread, nguy cơ deadlock → `await` suốt chuỗi.
 - **`Task.WhenAll` nhiều query trên cùng `DbContext`** — `A second operation was started...` → tuần tự, hoặc mỗi task một context từ factory.
 - **Dapper: mở transaction nhưng quên truyền `tx`** — lệnh chạy ngoài transaction / lỗi → luôn truyền `transaction: tx`.
+
+---
+
+## 12. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: `DbContext` nên đăng ký lifetime gì? Vì sao?**
+Scoped (mặc định của `AddDbContext`): một request = một context = một unit of work. `DbContext` không thread-safe và Change Tracker giữ mọi entity đã nạp, nên không được sống lâu hay dùng chung giữa các request.
+Inject vào Singleton là captive dependency; Development báo `Cannot consume scoped service ... from singleton`. → xem [mục 1](#1-dbcontext-trong-di)
+
+**Câu 2: Trong `BackgroundService` (Singleton) muốn dùng `DbContext` thì làm thế nào?**
+Inject `IServiceScopeFactory`, mỗi lần làm việc thì `CreateAsyncScope()` rồi lấy `DbContext` từ scope đó. Cần nhiều context chạy song song thì dùng `IDbContextFactory<T>` (`AddDbContextFactory`). → xem [mục 1](#1-dbcontext-trong-di)
+
+**Câu 3: `AsNoTracking` là gì, khi nào dùng?**
+Query không đưa entity vào Change Tracker → nhanh hơn, ít bộ nhớ hơn. Dùng cho query chỉ đọc (GET list, báo cáo).
+Kết quả đo ở mục này với 2000 dòng: tracking 4.35 ms, `AsNoTracking` 2.32 ms, Dapper 1.98 ms → phần lớn "EF chậm" là do tracking. → xem [mục 10](#10-đo-hiệu-năng)
+
+**Câu 4: Vì sao API nên nhận / trả DTO thay vì entity?**
+- Nhận entity → **overposting**: client gửi được cả `id`, `categoryId`… mà bạn không muốn cho sửa.
+- Trả entity → lộ cột nội bộ, vòng lặp navigation khi serialize JSON (`Category → Todos → Category`).
+- DTO tách hợp đồng API khỏi schema DB, đổi DB không làm vỡ client.
+→ xem [mục 2](#2-crud-web-api-async-với-ef-core)
+
+**Câu 5: Cập nhật một entity trong EF Core có những cách nào?**
+- Tracked: tìm → gán property → `SaveChangesAsync`; chỉ `UPDATE` cột đổi, biết được 404. Dùng cho PUT thông thường.
+- `Update(entity)`: `UPDATE` mọi cột; id không tồn tại → `DbUpdateConcurrencyException`.
+- `ExecuteUpdateAsync`: một lệnh `UPDATE` chạy ngay, bỏ qua Change Tracker và interceptor, trả số dòng → hợp cập nhật hàng loạt.
+→ xem [mục 3](#3-chiến-lược-cập-nhật-và-xóa)
+
+**Câu 6: Vì sao web API nên dùng async (`ToListAsync`, `SaveChangesAsync`)? Gọi `.Result` có sao không?**
+Async giải phóng thread về thread pool trong lúc chờ I/O → server phục vụ được nhiều request hơn với cùng số thread. Nên truyền `CancellationToken` để hủy query khi client ngắt.
+`.Result` / `.Wait()` chặn thread, có nguy cơ deadlock và cạn thread pool → `await` suốt chuỗi. → xem [mục 2](#2-crud-web-api-async-với-ef-core)
+
+**Câu 7: Chạy `Task.WhenAll` hai query trên cùng một `DbContext` thì sao?**
+Lỗi `A second operation was started on this context instance...` vì `DbContext` không thread-safe. Sửa: chạy tuần tự, hoặc mỗi task một context riêng lấy từ `IDbContextFactory`. → xem [mục 11](#11-bẫy-hay-gặp)
+
+**Câu 8: N+1 là gì? Phát hiện và sửa thế nào?**
+1 query lấy danh sách + 1 query cho mỗi dòng. Dấu hiệu: log SQL thấy cùng một câu lặp lại chỉ khác tham số. Ở mục này 50 category → 51 câu SQL, chậm ~×12 so với 1 query (6.61 ms vs 0.542 ms).
+Sửa: projection `Select` (tốt nhất cho API đọc), `Include` khi cần entity con đầy đủ, hoặc `JOIN` + `GROUP BY` bằng SQL. → xem [mục 8](#8-n1-trong-api)
+
+**Câu 9: EF Core và Dapper khác nhau thế nào? Khi nào dùng Dapper?**
+EF Core: LINQ kiểm tra lúc compile, Change Tracker, migration, quan hệ, đổi DB dễ. Dapper: micro-ORM, tự viết SQL, map kết quả, gần ADO.NET thuần, sai tên cột chỉ lộ lúc chạy.
+Mặc định dùng EF cho ghi / CRUD; Dapper cho query đọc phức tạp, báo cáo, chỗ đã **đo** thấy EF chậm. Hai cái dùng chung một project được. → xem [mục 7](#7-ef-core-hay-dapper)
+
+**Câu 10: SQL injection là gì? EF Core và Dapper có tự chống không?**
+Nối chuỗi input vào SQL → input thành lệnh (`x' OR '1'='1` trả mọi dòng). Chống bằng tham số: database coi input là dữ liệu.
+- EF LINQ, `FromSql($"...")`, `ExecuteSqlAsync($"...")`: an toàn (nội suy thành tham số). `FromSqlRaw("..." + input)`: không an toàn.
+- Dapper chỉ an toàn khi dùng `@Param`; tự nối chuỗi thì Dapper không bảo vệ.
+- Tên cột / `ORDER BY` động không tham số hóa được → so với whitelist.
+→ xem [mục 9](#9-sql-injection)
+
+**Câu 11: Migration trên production nên chạy thế nào? Có nên gọi `Database.Migrate()` lúc app khởi động?**
+`MigrateAsync()` lúc khởi động tiện cho Dev / demo / app một instance, nhưng app cần quyền DDL, nhiều instance có thể tranh nhau, migrate lỗi thì app không lên.
+Production: sinh `migrations script -i` (idempotent, DBA review được) hoặc `migrations bundle` rồi chạy trong bước deploy, trước khi deploy app mới. → xem [mục 5](#5-migration-trong-vòng-đời-ứng-dụng)
+
+**Câu 12: Migration đã lên production bị sai thì làm gì?**
+Không xóa migration đã áp dụng. Tạo migration mới để sửa. Trước khi rollback phải đọc `Down`: ví dụ `DropColumn` làm mất dữ liệu cột. Migration chưa lên DB dùng chung thì `database update <TênTrước>` + `migrations remove` thoải mái. → xem [mục 5](#5-migration-trong-vòng-đời-ứng-dụng)
+
+**Câu 13: Hai request cùng tạo bản ghi trùng giá trị unique, xử lý thế nào?**
+Kiểm tra trước bằng `AnyAsync` để trả lỗi rõ ràng, **và** vẫn giữ unique index trong DB, bắt `DbUpdateException` có inner là lỗi unique (SQL Server 2627 / 2601, PostgreSQL `23505`, SQLite 19) → trả 409. Chỉ kiểm tra trước thì hai request chen nhau vẫn lọt. → xem [mục 4](#4-xử-lý-lỗi-database-trong-api)
+
+**Câu 14: Dùng Dapper với transaction cần lưu ý gì?**
+Connection phải mở sẵn, `BeginTransactionAsync()`, và **mọi lệnh phải truyền `transaction: tx`**; quên truyền thì lệnh chạy ngoài transaction hoặc provider báo lỗi. Không `Commit` thì dispose tự rollback. → xem [mục 6](#6-dapper)
+
+**Câu 15: Bạn đo hiệu năng một query thế nào để kết quả đáng tin?**
+Chạy bản Release, tắt log SQL, chạy nháp trước (JIT, mở pool), lấy trung bình nhiều lần, hoặc dùng BenchmarkDotNet (`[MemoryDiagnoser]`). So tỉ lệ và ghi rõ điều kiện đo. Đo khi log console bật làm EF chậm gấp đôi → kết luận sai. → xem [mục 10](#10-đo-hiệu-năng)

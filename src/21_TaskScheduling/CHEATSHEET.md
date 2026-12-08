@@ -18,6 +18,7 @@
 - [10. Dashboard và bảo mật](#10-dashboard-và-bảo-mật)
 - [11. Chọn công cụ](#11-chọn-công-cụ)
 - [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
+- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
 
 ---
 
@@ -384,3 +385,53 @@ flowchart TD
 | Dashboard công khai | Lộ dữ liệu, xóa / chạy lại job | `IDashboardAuthorizationFilter` |
 | Bỏ qua NU1903 của gói phụ thuộc | Lỗ hổng `Newtonsoft.Json` 11.0.1 | Ghi đè bản mới, `--vulnerable --include-transitive` |
 | Báo cáo tính cả đơn `Pending`, khoảng ngày `<=` | Doanh số sai, đơn tính hai ngày | Chỉ `Confirmed`, `[from, to)` |
+
+---
+
+## 13. Câu hỏi phỏng vấn hay gặp
+
+**Câu 1: `IHostedService` và `BackgroundService` khác nhau thế nào?**
+`IHostedService` có `StartAsync` / `StopAsync` — hợp việc một lần lúc khởi động / tắt. `BackgroundService` là lớp trừu tượng cài sẵn hai hàm đó, mình chỉ viết `ExecuteAsync` (vòng lặp) — hợp việc liên tục / định kỳ. Đăng ký bằng `AddHostedService<T>()`. → xem [mục 1](#1-chạy-nền-trong-aspnet-core)
+
+**Câu 2: Hosted service có lifetime gì? Tiêm `DbContext` vào được không?**
+`AddHostedService` đăng ký Singleton; `DbContext` là Scoped → tiêm thẳng là captive dependency (Development báo lỗi lúc khởi động "Cannot consume scoped service ... from singleton"). Đúng: tiêm `IServiceScopeFactory`, mỗi lượt `CreateScope()` rồi lấy service → `DbContext` mới mỗi lượt. → xem [mục 3](#3-di-scope-mỗi-lượt)
+
+**Câu 3: Exception thoát khỏi `ExecuteAsync` thì chuyện gì xảy ra?**
+Từ .NET 6, mặc định `BackgroundServiceExceptionBehavior.StopHost` → cả app tắt (đã thử). Đặt `Ignore` thì app sống nhưng job chết lặng lẽ — không nên. Đúng: `try / catch` từng lượt, log lỗi, không throw, lượt sau chạy tiếp. → xem [mục 2](#2-vòng-đời-trên-net-10)
+
+**Câu 4: Viết một job định kỳ chắc chắn bằng `BackgroundService` cần chú ý gì?**
+- `PeriodicTimer` + vòng `do ... while (await timer.WaitForNextTickAsync(stoppingToken))`.
+- Scope mới mỗi lượt; `try / catch` từng lượt, không throw.
+- Tôn trọng `stoppingToken`: bắt `OperationCanceledException` khi đang tắt thì `break`.
+- Xử lý theo lô + `OrderBy` + index; bản ghi hỏng thì log rồi bỏ qua, không ném cả lô.
+- Idempotent để chạy lại / chạy trùng không sao. → xem [mục 4](#4-job-định-kỳ-chắc-chắn)
+
+**Câu 5: `PeriodicTimer`, `Task.Delay`, `System.Threading.Timer` khác nhau thế nào?**
+`PeriodicTimer`: async, nhịp đều, lượt sau không chồng lượt trước. `Task.Delay` trong vòng lặp: nhịp trôi dần (interval + thời gian xử lý). `System.Threading.Timer`: callback có thể chồng nhau nếu lượt trước chưa xong. → xem [mục 4](#4-job-định-kỳ-chắc-chắn)
+
+**Câu 6: Vì sao phải tôn trọng `stoppingToken`?**
+App tắt → token bị hủy, host chỉ chờ `ShutdownTimeout` (mặc định 30 giây). Bỏ qua token → tắt app phải chờ hết timeout và job bị cắt ngang giữa lượt. Truyền token cho timer và truy vấn DB. → xem [mục 2](#2-vòng-đời-trên-net-10)
+
+**Câu 7: Chạy 2 instance app thì job `BackgroundService` có vấn đề gì? Cách xử lý?**
+Mỗi instance chạy một bản job → cùng quét cùng dữ liệu. Lab TicketHub 2 instance, 40 đơn quá hạn: A nhả 40 đơn, B gặp `DbUpdateConcurrencyException` (`xmin`) và rollback → dữ liệu đúng nhưng làm thừa công. Cách: optimistic concurrency + một transaction, `FOR UPDATE SKIP LOCKED` để chia việc, distributed lock (Redis, `pg_advisory_lock`), chỉ một worker chạy job, hoặc dùng Hangfire. → xem [mục 5](#5-nhiều-instance)
+
+**Câu 8: Hangfire là gì? Khác `BackgroundService` ở đâu?**
+Hangfire lưu job vào storage (TicketHub dùng PostgreSQL, schema `hangfire`), có worker, retry tự động, cron, dashboard, và chạy recurring job đúng một lần dù nhiều server. `BackgroundService` chỉ là vòng lặp trong bộ nhớ: deploy / crash là mất lượt, không có lịch sử. → xem [mục 6](#6-hangfire-cài-đặt)
+
+**Câu 9: Các loại job trong Hangfire?**
+Fire-and-forget `Enqueue` (chạy ngay), delayed `Schedule` (chạy sau một khoảng), continuation `ContinueJobWith` (sau job khác), recurring `AddOrUpdate` với cron và id cố định (khởi động lại chỉ cập nhật, không tạo trùng). → xem [mục 7](#7-các-loại-job-cron-múi-giờ)
+
+**Câu 10: Recurring job đặt cron `0 23 * * *` nhưng chạy lúc 6:00 sáng. Vì sao?**
+Không đặt `TimeZone` thì Hangfire hiểu cron theo UTC → 23:00 UTC = 6:00 sáng VN. Sửa: `new RecurringJobOptions { TimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh") }`. → xem [mục 7](#7-các-loại-job-cron-múi-giờ)
+
+**Câu 11: Vì sao tham số job Hangfire nên là id, không phải entity?**
+Hangfire lưu lời gọi method, tham số serialize thành JSON lúc enqueue. Truyền entity → lúc chạy là dữ liệu cũ, DB phình, đổi class là vỡ job cũ, lộ dữ liệu. Truyền id, job tự đọc dữ liệu mới trong scope DI của nó. → xem [mục 8](#8-job-được-lưu-và-chạy-thế-nào)
+
+**Câu 12: Job Hangfire ném exception hoặc server chết giữa chừng thì sao? Vì sao job phải idempotent?**
+Exception → tự retry với thời gian chờ tăng dần, mặc định 10 lần (`[AutomaticRetry(Attempts = ...)]` để đổi), app không tắt. Server chết khi đang `Processing` → job kẹt tới `InvisibilityTimeout` (30 phút) rồi chạy lại. Hangfire đảm bảo at-least-once → job có thể chạy hơn một lần → phải idempotent (kiểm "đã làm chưa", khóa duy nhất), nếu không sẽ gửi email / trừ tiền hai lần. → xem [mục 9](#9-lỗi-server-chết-nhiều-server)
+
+**Câu 13: Bảo vệ Hangfire Dashboard ở production thế nào?**
+Mặc định chỉ cho request từ chính máy chạy app. Production cài `IDashboardAuthorizationFilter` (vd. chỉ user đã đăng nhập có role `admin`) truyền vào `DashboardOptions.Authorization`. Dashboard công khai → lộ dữ liệu, người lạ xóa / chạy lại job. → xem [mục 10](#10-dashboard-và-bảo-mật)
+
+**Câu 14: Khi nào dùng `BackgroundService`, Hangfire / Quartz, message broker?**
+`BackgroundService`: vòng lặp liên tục / chu kỳ dưới 1 phút, mất một lượt không sao (TicketHub: nhả vé hết hạn mỗi 30 giây). Hangfire / Quartz: cần lưu, retry, cron, dashboard, chạy một lần dù nhiều instance (TicketHub: báo cáo doanh số 23:00 giờ VN); Quartz cho lịch phức tạp. Message broker: việc phát sinh từ sự kiện giữa các service (gửi email khi đơn `Confirmed`). → xem [mục 11](#11-chọn-công-cụ)
