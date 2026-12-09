@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 76 | 110 |
+| Tất cả | 76 | 111 |
 | 🔴 Bắt buộc | 48 | 71 |
-| ⭐ Trọng tâm | 29 | 37 |
+| ⭐ Trọng tâm | 29 | 38 |
 
-**Đang học:** #74 — ⭐ Ôn phỏng vấn microservices: 20 câu kinh điển + trình bày kiến trúc project trong 5 phút (tiếp theo theo thứ tự)
+**Đang học:** #111 — ⭐ Kafka thực hành trên TicketHub (tiếp theo, học trước #74)
 
 ## Learn the Basics of C#
 
@@ -121,6 +121,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 > | Gateway | Một cửa vào cho client, xác thực tập trung | #66 YARP |
 > | Toàn hệ thống | Log, tracing, container, CI/CD, deploy, tính năng AI | #35–37, #57–59, #70–71, #75–78, #84–88 |
 > | Kubernetes | Chạy cả hệ thống trên cluster local, scale nhiều replica → thấy vì sao cần Redis, idempotent consumer, job không chạy trùng | #73, #109 |
+> | Kafka | Đẩy sự kiện đơn xác nhận sang topic cho hệ phân tích đọc lại — so với RabbitMQ đang dùng | #111 |
 
 - [x] **#79** ⭐ Clean Architecture và Onion Architecture · 🔴 Bắt buộc · 90′ ✅ **xong** → [src/13_CleanArchitecture](../src/13_CleanArchitecture/)
   - Kết quả: Chọn kiến trúc cho TicketHub (modular monolith, mỗi module chia tầng) kèm sơ đồ; học trước #45 để dùng khi chốt cấu trúc solution
@@ -261,6 +262,12 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
   - Kết quả: 2 service chạy trên K8s local (kind hoặc Docker Desktop), gọi được nhau qua Service
 - [x] **#109** ⭐ PROJECT: đưa TicketHub lên Kubernetes local và scale (học ngay sau #73) · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/29_Orchestration](../src/29_Orchestration/)
   - Kết quả: Mỗi service một Deployment, cấu hình qua ConfigMap / Secret, readiness / liveness probe dùng health check của #71; scale Booking lên 2 replica mà đặt vé vẫn đúng (cache dùng Redis, consumer idempotent, job nhả ghế không chạy trùng). RabbitMQ / Redis / DB trong cluster dùng manifest có sẵn
+
+## Microservices — Kafka
+
+- [ ] **#111** ⭐ Kafka thực hành: chạy Kafka (KRaft) bằng Docker, TicketHub đẩy `OrderConfirmedEvent` sang topic, consumer `analytics` riêng; offset, consumer group, partition và thứ tự, đọc lại (replay) · 🟡 Nên học · 150′
+  - Kết quả: Topic nhiều partition có message đơn xác nhận; group mới đọc lại từ đầu; thử số consumer vượt số partition, cùng key giữ thứ tự, lưu offset trước / sau khi xử lý; ghi lại khi nào chọn Kafka thay RabbitMQ
+  - Học trước #74. Bổ sung 09/12/2026: #56 mới có Kafka ở mức khái niệm (mô phỏng trong bộ nhớ), JD hay yêu cầu Kafka
 
 ## Microservices — Chốt
 
