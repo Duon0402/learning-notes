@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 76 | 111 |
+| Tất cả | 77 | 111 |
 | 🔴 Bắt buộc | 48 | 71 |
-| ⭐ Trọng tâm | 29 | 38 |
+| ⭐ Trọng tâm | 30 | 38 |
 
-**Đang học:** #111 — ⭐ Kafka thực hành trên TicketHub (tiếp theo, học trước #74)
+**Đang học:** #74 — ⭐ Ôn phỏng vấn microservices (tiếp theo)
 
 ## Learn the Basics of C#
 
@@ -265,7 +265,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Microservices — Kafka
 
-- [ ] **#111** ⭐ Kafka thực hành: chạy Kafka (KRaft) bằng Docker, TicketHub đẩy `OrderConfirmedEvent` sang topic, consumer `analytics` riêng; offset, consumer group, partition và thứ tự, đọc lại (replay) · 🟡 Nên học · 150′
+- [x] **#111** ⭐ Kafka thực hành: chạy Kafka (KRaft) bằng Docker, TicketHub đẩy `OrderConfirmedEvent` sang topic, consumer `analytics` riêng; offset, consumer group, partition và thứ tự, đọc lại (replay) · 🟡 Nên học · 150′ ✅ **xong** → [src/30_Kafka](../src/30_Kafka/)
   - Kết quả: Topic nhiều partition có message đơn xác nhận; group mới đọc lại từ đầu; thử số consumer vượt số partition, cùng key giữ thứ tự, lưu offset trước / sau khi xử lý; ghi lại khi nào chọn Kafka thay RabbitMQ
   - Học trước #74. Bổ sung 09/12/2026: #56 mới có Kafka ở mức khái niệm (mô phỏng trong bộ nhớ), JD hay yêu cầu Kafka
 

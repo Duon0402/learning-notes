@@ -1,0 +1,304 @@
+# 30. Kafka (buổi #111)
+# Phiên bản tham chiếu: TicketHub .NET 10; Kafka 4.3.1 (apache/kafka, KRaft); Confluent.Kafka 2.16.0; MassTransit.RabbitMQ 8.5.12
+
+# ================================================================ THEORY
+
+[[theory]]
+term = "Kafka là log, RabbitMQ là queue"
+explain = """
+| | RabbitMQ (queue) | Kafka (log) |
+|---|---|---|
+| Sau khi xử lý | ack → **xóa** | **giữ** tới hết retention (mặc định 7 ngày) |
+| Ai nhớ vị trí | broker (ack từng message) | **consumer group** (offset) |
+| Nhiều bên nhận | mỗi bên một queue | mỗi bên một group, cùng đọc một topic |
+| Đọc lại | không | **có** (group mới / reset offset) |
+| Retry, DLQ, routing | có sẵn | tự làm |
+
+TicketHub bước 5: group `analytics-replay` đọc lại cả 5 đơn; queue `order-confirmed` của RabbitMQ đã `0`.
+"""
+level = "core"
+topics = ["log-vs-queue"]
+
+[[theory]]
+term = "Topic, partition, offset"
+explain = """
+- **Topic**: tên luồng dữ liệu, chỉ ghi thêm
+- **Partition**: topic chia thành N log độc lập, mỗi cái có thứ tự riêng — đơn vị **song song** và đơn vị **thứ tự**
+- **Offset**: số thứ tự **trong một partition** → định danh message = (topic, partition, offset)
+- Thứ tự chỉ có **trong một partition**; consumer đọc hết partition này rồi mới sang partition khác
+
+Bước 2: 10 message key A–E vào 3 partition → `D` ở p0, `A B C E` ở p1, p2 trống; in ra p0 trước (d1 gửi thứ 9 mà in đầu).
+"""
+level = "core"
+topics = ["topic-partition-offset"]
+
+[[theory]]
+term = "Key quyết định partition"
+explain = """
+- Có key → `partition = hash(key) % số partition` → **cùng key → cùng partition → giữ thứ tự** cho key đó
+- Không key → "sticky": dồn cả lô vào **một** partition ngẫu nhiên (bước 2: 6 message không key cùng vào một partition)
+- Ít key / key lệch → partition lệch (hot partition)
+- Tăng số partition → `% N` đổi → key đổi partition; **không giảm** được partition
+
+TicketHub: key = `orderId` → mọi event của một đơn cùng partition.
+"""
+level = "core"
+topics = ["key-partitioning"]
+
+[[theory]]
+term = "Consumer group"
+explain = """
+- Cùng `GroupId` → **chia nhau** partition; mỗi partition chỉ thuộc **một** consumer trong group
+- Consumer > partition → phần dư nhận `[]` (bước 6: 4 consumer, 3 partition → C ngồi chơi)
+- Group khác nhau **độc lập**: offset riêng, mỗi group đọc đủ mọi message
+- **Rebalance** khi consumer vào / ra: mọi consumer bị thu hồi rồi giao lại
+"""
+level = "core"
+topics = ["consumer-group"]
+
+[[theory]]
+term = "Offset commit: trước hay sau khi xử lý"
+explain = """
+| Thứ tự | Sập giữa hai bước | Ngữ nghĩa |
+|---|---|---|
+| Commit → Process | offset đã qua → **mất** | at-most-once |
+| Process → Commit | đọc lại → **trùng** | at-least-once |
+| Auto commit (mặc định) | commit nền theo vị trí đã đọc | khó đoán |
+
+- Giá trị lưu = **offset kế tiếp cần đọc** (commit offset 7 → lưu 8), trong topic `__consumer_offsets`
+- `AutoOffsetReset = Earliest` chỉ áp dụng khi group **chưa có** offset
+
+Thực tế: `EnableAutoCommit = false`, commit **sau** khi xử lý + consumer idempotent.
+"""
+level = "core"
+topics = ["offset-commit"]
+
+[[theory]]
+term = "KRaft và advertised listener"
+explain = """
+- **KRaft**: metadata nằm trong Kafka, không ZooKeeper (bắt buộc từ 4.0); lab một node = `broker,controller`
+- Client: **bootstrap** hỏi metadata → broker trả **advertised listener** → client **kết nối lại theo địa chỉ đó**
+
+```yaml
+KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:9092
+```
+- Api trong compose → `kafka:19092`; Analytics / CLI trên máy → `localhost:9092`
+- Host trống chỉ hợp lệ ở `KAFKA_LISTENERS` (nghe mọi địa chỉ)
+"""
+level = "core"
+topics = ["kraft-listeners"]
+
+[[theory]]
+term = "TicketHub: outbox → RabbitMQ → bridge → Kafka"
+explain = """
+- Không gọi Kafka trong transaction thanh toán (= ghi hai nơi, #68)
+- Outbox → exchange `OrderConfirmedEvent` → queue `order-confirmed` (Notification) **và** queue `order-confirmed-kafka-bridge`
+- `OrderConfirmedKafkaBridge` (MassTransit consumer): `await producer.ProduceAsync(topic, {Key = orderId, Value = JSON})` → Kafka ghi xong mới ack RabbitMQ → **at-least-once**
+- Bridge chỉ bật khi có `Kafka:BootstrapServers` (không có → tắt im lặng)
+
+Ngoài đời: Kafka Connect, Debezium đọc outbox từ WAL (CDC).
+"""
+level = "core"
+topics = ["bridge-outbox"]
+
+[[theory]]
+term = "Consumer Confluent.Kafka trong BackgroundService"
+explain = """
+```csharp
+var config = new ConsumerConfig { BootstrapServers = "localhost:9092", GroupId = "analytics",
+    AutoOffsetReset = AutoOffsetReset.Earliest, EnableAutoCommit = false };
+using var consumer = new ConsumerBuilder<string, string>(config).Build();
+consumer.Subscribe("order-confirmed");
+try
+{
+    while (!ct.IsCancellationRequested)
+    {
+        var result = consumer.Consume(ct); // chặn
+        Process(result);
+        consumer.Commit(result);
+    }
+}
+catch (OperationCanceledException) { }
+finally { consumer.Close(); } // rời group ngay
+```
+`Consume` không có bản async → chạy trên thread riêng (`Task.Factory.StartNew(..., LongRunning)`).
+"""
+level = "core"
+topics = ["confluent-consumer-loop"]
+
+# ================================================================ Q&A
+
+[[qa]]
+q = "Khi nào chọn Kafka, khi nào RabbitMQ? TicketHub dùng cái nào cho việc gì?"
+a = """
+| RabbitMQ | Kafka |
+|---|---|
+| Giao **việc** cho một bên, xong là thôi | Ghi **sự thật** cho nhiều hệ đọc, kể cả hệ sau này |
+| Routing, retry, delay, DLQ có sẵn | Replay, audit, dựng lại dữ liệu |
+| Hệ nhỏ, vận hành đơn giản | Thông lượng lớn, thứ tự theo key, stream processing |
+
+TicketHub: email xác nhận ở **RabbitMQ** (cần retry / `_error`, không ai đọc lại); phân tích doanh thu ở **Kafka** (đọc lại được khi sửa bug / có hệ mới).
+"""
+level = "core"
+topics = ["kafka-vs-rabbitmq"]
+
+[[qa]]
+q = "At-least-once nghĩa là có trùng. Làm consumer idempotent thế nào?"
+a = """
+- Lưu **id đã xử lý** (bảng `processed_orders`, Redis set, Inbox của MassTransit) **cùng transaction** với kết quả → gặp lại id thì bỏ qua
+- Hoặc ghi kiểu **ghi đè / upsert theo id** thay vì cộng dồn
+
+TicketHub: đơn `1111…` phát 2 lần → Notification gửi **1** email (`email_log`), Kafka giữ **2** message, Analytics (chưa idempotent) cộng **2** lần.
+"""
+level = "core"
+topics = ["idempotent-consumer"]
+
+[[qa]]
+q = "Muốn tính lại doanh thu từ đầu topic — hai cách?"
+a = """
+1. **Group mới**: `dotnet run -- --Kafka:GroupId=analytics-replay` → chưa có offset → `Earliest` đọc từ 0; group cũ không bị ảnh hưởng
+2. **Reset offset group cũ**: dừng **hết** consumer của group →
+```powershell
+kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group analytics --topic order-confirmed --reset-offsets --to-earliest --dry-run
+# xem bảng NEW-OFFSET rồi thay --dry-run bằng --execute
+```
+Chỉ đọc được dữ liệu còn trong **retention**; kết quả cũ phải xóa hoặc xử lý idempotent, không thì cộng chồng.
+"""
+level = "core"
+topics = ["replay-reset"]
+
+[[qa]]
+q = "Lag là gì, xem bằng gì?"
+a = """
+**Lag = LOG-END-OFFSET − CURRENT-OFFSET** của từng partition = số message group còn nợ.
+
+```
+GROUP     TOPIC           PARTITION CURRENT-OFFSET LOG-END-OFFSET LAG
+analytics order-confirmed 1         2              7              5
+```
+`kafka-consumer-groups.sh --describe --group analytics`. Lag tăng đều = consumer chậm hơn producer → thêm consumer (≤ số partition) hoặc xử lý nhanh hơn. Là chỉ số cần cảnh báo khi vận hành.
+"""
+level = "basic"
+topics = ["lag"]
+
+[[qa]]
+q = "`Acks.All` và `EnableIdempotence` của producer làm gì? Có chống trùng giữa hai lần gửi không?"
+a = """
+- `acks=0`: không chờ · `acks=1`: leader ghi xong · `acks=all`: mọi bản sao đồng bộ ghi xong mới báo thành công
+- **Idempotence**: producer gắn id + số thứ tự → broker bỏ bản **gửi lại** do lỗi mạng của **cùng một** lần gửi; bật idempotence tự buộc `acks=all`
+- **Không** chống trùng giữa hai lần `ProduceAsync` khác nhau (bridge nhận 2 message RabbitMQ → 2 bản ghi trong topic)
+"""
+level = "basic"
+topics = ["producer-acks-idempotence"]
+
+# ================================================================ QUIZ
+
+[[quiz]]
+q = "Group `analytics` có 3 consumer. Một consumer bị **giết cứng** (không chạy `Close()`). Partition của nó có chủ mới khi nào?"
+options = [
+    "Ngay lập tức — broker thấy kết nối TCP đứt",
+    "**Sau khoảng 45 giây — broker chờ hết `session.timeout.ms` mới coi consumer chết**",
+    "Sau 5 phút — `max.poll.interval.ms`",
+    "Không bao giờ — phải khởi động lại cả group",
+]
+answer = "B"
+explain = "Bước 7: sập 10:17:26 → bản chạy lại chỉ được giao partition lúc 10:18:11. Ctrl+C (gọi `Close()` → LeaveGroup) thì chia lại sau ~4 giây (bước 6). Vì vậy `Close()` phải nằm trong `finally`."
+level = "core"
+topics = ["rebalance"]
+pitfall = true
+
+[[quiz]]
+q = "Analytics commit offset **trước** khi xử lý, rồi process sập ngay sau commit. Chạy lại thì message đó?"
+options = [
+    "Được xử lý lại — Kafka giao lại message chưa ack",
+    "Được xử lý lại sau 45 giây",
+    "**Không bao giờ được group này xử lý — offset đã qua (at-most-once)**",
+    "Chuyển vào topic DLQ tự động",
+]
+answer = "C"
+explain = "Bước 7b: `LAG 0` ngay sau khi sập, chạy lại im lặng. Message vẫn nằm trong log → group mới / reset offset đọc lại được. Commit **sau** khi xử lý thì ngược lại: xử lý trùng."
+level = "core"
+topics = ["offset-commit"]
+pitfall = true
+
+[[quiz]]
+q = "Service .NET (Confluent.Kafka mặc định) và lệnh `kafka-console-producer` cùng gửi key `A` vào topic 3 partition. Kết quả?"
+options = [
+    "**Có thể vào hai partition khác nhau — .NET mặc định băm CRC32, Java băm murmur2**",
+    "Luôn cùng partition — Kafka broker tự băm key",
+    "Lỗi — key phải cùng kiểu serializer",
+    "Cùng partition vì key giống hệt nhau",
+]
+answer = "A"
+explain = "Partition do **producer** chọn. Lab: .NET mặc định `A→p2`, murmur2 `A→p1`. Trộn ngôn ngữ thì đặt `Partitioner = Partitioner.Murmur2Random` (TicketHub đã đặt)."
+level = "basic"
+topics = ["partitioner-hash"]
+pitfall = true
+
+[[quiz]]
+q = "Gửi message vào topic `demo-auto` chưa ai tạo (cấu hình broker mặc định). Kết quả?"
+options = [
+    "Lỗi `UnknownTopicOrPartitionException`, message bị bỏ",
+    "Topic được tạo với 3 partition (mặc định của Kafka 4)",
+    "Message nằm chờ tới khi có người tạo topic",
+    "**Producer cảnh báo `UNKNOWN_TOPIC_OR_PARTITION` (recoverable), broker tự tạo topic với 1 partition, message vẫn gửi được**",
+]
+answer = "D"
+explain = "`auto.create.topics.enable=true`, `num.partitions=1`. Gõ nhầm tên topic → âm thầm có topic mới; quên tạo topic → chỉ 1 partition, thêm consumer không nhanh hơn. Production tạo topic bằng script và tắt auto create."
+level = "basic"
+topics = ["auto-create-topic"]
+pitfall = true
+
+[[quiz]]
+q = "Compose có `KAFKA_ADVERTISED_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092` (trống host). Điều gì xảy ra?"
+options = [
+    "Kafka không khởi động — thiếu host",
+    "**Kafka `(healthy)`, CLI trong container chạy được, nhưng Analytics trên máy Windows lỗi `Failed to resolve '<id container>:9092'`**",
+    "Mọi client đều kết nối được qua `localhost`",
+    "Chỉ api trong compose lỗi, máy host vẫn chạy",
+]
+answer = "B"
+explain = "Trống host → broker quảng bá **hostname của container**. Trong container tên đó trỏ về chính nó nên healthcheck / CLI ổn; máy host không phân giải được. Advertised phải là tên **người gọi** dùng được: `kafka:19092`, `localhost:9092`."
+level = "basic"
+topics = ["kraft-listeners"]
+pitfall = true
+
+[[quiz]]
+q = "Tắt Kafka 20 giây trong lúc có đơn xác nhận. Message trong queue `order-confirmed-kafka-bridge` thế nào?"
+options = [
+    "**Nằm unacked — `ProduceAsync` tự thử lại tới `message.timeout.ms` (5 phút); Kafka lên lại thì ghi tiếp**",
+    "Vào `_error` ngay sau 3 lần retry của MassTransit",
+    "Mất — bridge đã nhận message",
+    "Thanh toán lỗi theo vì Kafka chết",
+]
+answer = "A"
+explain = "Bước 9: queue bridge `1 message, 1 unacknowledged`, email vẫn gửi; Kafka bật lại ~5 giây sau ghi `partition 2 offset 4`. Quá 5 phút mới ném lỗi → retry → `_error`. Api vẫn `(healthy)` vì `/health/ready` không kiểm Kafka."
+level = "basic"
+topics = ["bridge-outbox"]
+
+[[quiz]]
+q = "Đơn `1111…` được phát lên RabbitMQ 2 lần. Notification, topic Kafka và Analytics (chưa idempotent) thấy gì?"
+options = [
+    "1 email, 1 message Kafka, cộng 1 lần",
+    "2 email, 2 message Kafka, cộng 2 lần",
+    "**1 email, 2 message Kafka cùng partition, Analytics cộng 2 lần**",
+    "1 email, 1 message Kafka (idempotent producer lọc), cộng 1 lần",
+]
+answer = "C"
+explain = "Notification lọc trùng bằng `email_log` (#68). Idempotence của producer chỉ lọc bản gửi lại trong **một** lần `ProduceAsync` — hai lần gọi là hai bản ghi, cùng key nên cùng partition. Consumer phải tự idempotent."
+level = "basic"
+topics = ["idempotent-consumer"]
+
+[[quiz]]
+q = "Analytics đang chạy, bạn chạy `kafka-consumer-groups --group analytics --reset-offsets --to-earliest --execute`. Kết quả?"
+options = [
+    "Offset về 0, Analytics đọc lại ngay",
+    "Offset về 0 sau lần rebalance kế tiếp",
+    "Analytics bị đá khỏi group rồi đọc lại",
+    "**Lỗi `Assignments can only be reset if the group 'analytics' is inactive, but the current state is Stable`**",
+]
+answer = "D"
+explain = "Phải dừng **mọi** consumer của group trước. Chạy `--dry-run` để xem bảng `NEW-OFFSET` rồi mới `--execute`."
+level = "basic"
+topics = ["replay-reset"]

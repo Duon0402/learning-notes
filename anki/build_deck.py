@@ -62,6 +62,7 @@ SECTIONS = {
     "27-data-consistency": "27. Data Consistency",
     "28-observability": "28. Observability",
     "29-orchestration": "29. Orchestration",
+    "30-kafka": "30. Kafka",
 }
 
 # Quy mô mong muốn mỗi mục (mức mềm ±10%)
@@ -95,6 +96,7 @@ TARGETS = {
     "27-data-consistency": (16, 24),
     "28-observability": (18, 26),
     "29-orchestration": (22, 30),
+    "30-kafka": (18, 24),
 }
 
 # Mỗi gạch đầu dòng "Trọng tâm" trong spec = một topic, cần ít nhất một thẻ
@@ -226,6 +228,11 @@ EXPECTED_TOPICS = {
         "pod-lifecycle", "deployment-replicaset", "k8s-service", "service-load-balancing", "configmap-secret", "k8s-probes",
         "rolling-update", "kind-image-loading", "statefulset-pvc", "k8s-job", "secret-from-file", "no-depends-on",
         "pod-host-networking", "stateless-scaling", "db-pod-restart", "hpa",
+    ],
+    "30-kafka": [
+        "log-vs-queue", "topic-partition-offset", "key-partitioning", "partitioner-hash", "consumer-group", "rebalance",
+        "offset-commit", "idempotent-consumer", "replay-reset", "lag", "kraft-listeners", "bridge-outbox",
+        "producer-acks-idempotence", "auto-create-topic", "kafka-vs-rabbitmq", "confluent-consumer-loop",
     ],
 }
 
