@@ -10,9 +10,9 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 77 | 111 |
-| 🔴 Bắt buộc | 48 | 71 |
-| ⭐ Trọng tâm | 30 | 38 |
+| Tất cả | 78 | 111 |
+| 🔴 Bắt buộc | 49 | 71 |
+| ⭐ Trọng tâm | 31 | 38 |
 
 **Đang học:** #74 — ⭐ Ôn phỏng vấn microservices (tiếp theo)
 
@@ -287,7 +287,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## Software Design and Architecture
 
-- [ ] **#80** ⭐ Refactor project theo tầng rõ ràng hơn. SOLID với ví dụ thật trong project · 🔴 Bắt buộc · 150′
+- [x] **#80** ⭐ Refactor project theo tầng rõ ràng hơn. SOLID với ví dụ thật trong project · 🔴 Bắt buộc · 150′ ✅ **xong** → [src/13_CleanArchitecture](../src/13_CleanArchitecture/)
   - Kết quả: Mỗi nguyên tắc SOLID có 1 ví dụ vi phạm và cách sửa lấy từ project
 
 ## Ứng dụng AI trong .NET

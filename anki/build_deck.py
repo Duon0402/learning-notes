@@ -79,7 +79,7 @@ TARGETS = {
     "10-dependency-injection": (30, 40),
     "11-caching": (35, 45),
     "12-docker": (15, 25),
-    "13-clean-architecture": (15, 25),
+    "13-clean-architecture": (22, 32),
     "14-tickethub": (20, 30),
     "15-databases": (12, 18),
     "16-logging": (24, 32),
@@ -149,7 +149,7 @@ EXPECTED_TOPICS = {
     ],
     "13-clean-architecture": [
         "dependency-rule", "dependency-inversion", "layers-in-dotnet", "rich-domain", "modular-monolith",
-        "clean-vs-onion", "when-not-to-layer", "concurrency",
+        "clean-vs-onion", "when-not-to-layer", "concurrency", "solid",
     ],
     "14-tickethub": [
         "requirements", "data-ownership", "multi-dbcontext", "rich-entity-mapping", "xmin-concurrency",

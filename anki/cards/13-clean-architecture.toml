@@ -1,7 +1,7 @@
 # 13. Clean Architecture — roadmap.sh/aspnet-core: Architectural Patterns
 # (dependency rule, đảo chiều phụ thuộc, 4 tầng trong .NET, domain giàu, modular monolith)
 # Phiên bản tham chiếu: .NET 10, lab ArchLab (Domain / Application / Infrastructure / Api)
-# #80 (SOLID trên TicketHub) bổ sung sau
+# #80: SOLID với ví dụ thật trên TicketHub (Program.cs, Notification transport, gRPC tiền, IInventoryStore, PaymentGateway)
 
 # ================================================================ THEORY
 
@@ -75,6 +75,29 @@ TicketHub: Events, Booking đủ 4 tầng + Contracts; Payment, Notification 1 p
 level = "core"
 topics = ["modular-monolith"]
 
+[[theory]]
+term = "SOLID — 5 ví dụ thật trong TicketHub"
+explain = """
+- **S**: `Program.cs` 294 dòng, ~75 dòng chi tiết Notification / Kafka → `AddNotifications(config)`; composition root chỉ **ghép** module (216 dòng)
+- **O**: `if (Transport == "Grpc") … else` → mỗi transport một class `INotificationTransport`; tên lạ → dừng lúc khởi động
+- **L**: `GrpcNotificationClient` ép `(long)decimal` → gRPC gửi `301501`, REST gửi `301501.50` → proto thêm `total_nanos`
+- **I**: `IBookingStore` 6 method, handler tồn kho dùng 3 → `IInventoryStore`, `IBookingStore : IInventoryStore`
+- **D**: `PaymentService` bắt exception **Polly** → `PaymentGatewayUnavailableException` thuộc abstraction
+"""
+level = "core"
+topics = ["solid"]
+
+[[theory]]
+term = "DIP khác DI"
+explain = """
+- **DI**: kỹ thuật — đưa dependency từ ngoài vào (constructor)
+- **DIP**: nguyên tắc — cấp cao và cấp thấp cùng phụ thuộc **abstraction**; abstraction **không lộ chi tiết** cấp thấp
+- Dùng DI vẫn vi phạm DIP được: `PaymentService` nhận `IPaymentGateway` qua constructor nhưng `catch (TimeoutRejectedException)` của Polly
+- Sửa: exception thuộc abstraction (`PaymentGatewayUnavailableException` cạnh `IPaymentGateway`), `HttpPaymentGateway` gói lỗi Polly / `HttpRequestException`
+"""
+level = "core"
+topics = ["solid"]
+
 # ================================================================ Q&A
 
 [[qa]]
@@ -130,6 +153,30 @@ a = """
 level = "basic"
 topics = ["concurrency"]
 pitfall = true
+
+[[qa]]
+q = "Vì sao contract test là cách tự nhiên để bắt vi phạm LSP? Có mấy kiểu vi phạm?"
+a = """
+- Contract test: **một** bộ test chạy cho **mọi** cài đặt (`[Theory]` theo tên cài đặt) → cài đặt nào lệch hợp đồng là đỏ
+- Test riêng từng cài đặt thì mỗi test tự đặt kỳ vọng → lệch nhau vẫn xanh
+- Nới hậu điều kiện: trả kết quả kém hơn (gRPC cắt phần lẻ tiền)
+- Siết tiền điều kiện: từ chối input mà bản khác nhận (ném lỗi khi tiền có phần lẻ — "sửa" sai)
+- BCL: `ReadOnlyCollection<T>.Add` ném `NotSupportedException`, `NetworkStream.Seek` → phải hỏi `IsReadOnly` / `CanSeek`
+"""
+level = "core"
+topics = ["solid"]
+
+[[qa]]
+q = "Tách `IInventoryStore` ra khỏi `IBookingStore` (một class `BookingStore` cài cả hai). Đăng ký DI thế nào, vì sao?"
+a = """
+- `services.AddScoped<IBookingStore, BookingStore>();`
+- `services.AddScoped<IInventoryStore>(sp => sp.GetRequiredService<IBookingStore>());` → **cùng một instance** trong scope
+- `AddScoped<IInventoryStore, BookingStore>()` cũng chạy nhưng tạo **hai** instance mỗi scope; state riêng (cache, danh sách chờ lưu) sẽ lệch nhau
+- Quên đăng ký: build xanh, Development (`ValidateOnBuild`) dựng app lỗi
+- ISP tách **interface**, không bắt tách class
+"""
+level = "core"
+topics = ["solid"]
 
 # ================================================================ QUIZ
 
@@ -266,3 +313,58 @@ answer = "B"
 explain = "`classlib` không tự có thư viện của ASP.NET Core. Thêm đúng package nhỏ cần dùng; không biến Infrastructure thành project web."
 level = "basic"
 topics = ["layers-in-dotnet"]
+
+[[quiz]]
+q = "`GrpcNotificationClient` gửi `Total = (long)email.Total` với `email.Total = 301501.50m`. Build và chạy thế nào?"
+options = [
+    "Lỗi biên dịch CS0266 vì mất dữ liệu",
+    "Build có warning, chạy gửi `301502` (làm tròn)",
+    "Build 0 warning, chạy gửi `301501` (cắt phần lẻ) trong khi REST gửi `301501.50`",
+    "Chạy ném `OverflowException`",
+]
+answer = "C"
+explain = "Ép kiểu tường minh → compiler coi như bạn tự chịu, không cảnh báo; `(long)decimal` cắt phần lẻ. Hai cài đặt cùng `INotificationClient` cho kết quả khác nhau → vi phạm LSP. Sửa: proto thêm `total_nanos` (trường mới, số mới)."
+level = "core"
+topics = ["solid"]
+pitfall = true
+
+[[quiz]]
+q = "Code cũ: `if (Transport == \"Grpc\") { gRPC } else { HTTP }`. Cấu hình `Notification:Transport = \"grpc\"` (chữ thường). Chuyện gì xảy ra?"
+options = [
+    "App dừng lúc khởi động vì cấu hình sai",
+    "Email gửi qua gRPC vì .NET so sánh cấu hình không phân biệt hoa thường",
+    "Email không được gửi, log báo lỗi",
+    "App chạy bình thường, email lặng lẽ đi qua HTTP",
+]
+answer = "D"
+explain = "`==` của string phân biệt hoa thường, nhánh `else` nuốt mọi giá trị lạ. Sửa (OCP + fail fast): mỗi transport một class, tìm theo tên với `OrdinalIgnoreCase`, không khớp → `InvalidOperationException` lúc khởi động."
+level = "basic"
+topics = ["solid"]
+pitfall = true
+
+[[quiz]]
+q = "`PaymentService` chỉ `catch (Exception ex) when (ex is TimeoutRejectedException or BrokenCircuitException)`. Cổng thanh toán tắt hẳn (connection refused). `POST /pay` trả gì?"
+options = [
+    "503 — Polly gói mọi lỗi thành `BrokenCircuitException`",
+    "500 — retry xong pipeline ném `HttpRequestException`, không ai bắt",
+    "504 — timeout",
+    "402 — thanh toán thất bại",
+]
+answer = "B"
+explain = "Chính sách liệt kê chi tiết của tầng dưới và liệt kê thiếu → vi phạm DIP. Sửa: `HttpPaymentGateway` gói `TimeoutRejectedException` / `BrokenCircuitException` / `HttpRequestException` thành `PaymentGatewayUnavailableException`; `PaymentService` chỉ bắt exception đó."
+level = "basic"
+topics = ["solid"]
+pitfall = true
+
+[[quiz]]
+q = "Test API thay `IPaymentGateway` bằng `FakePaymentGateway`. Bạn quên gói lỗi trong `HttpPaymentGateway`. Test nào phát hiện?"
+options = [
+    "Không test API nào — `HttpPaymentGateway` không chạy trong đó; cần test riêng cho cài đặt thật",
+    "`PaymentEndpointsTests` vì gọi `/pay` thật",
+    "Architecture test",
+    "Compiler báo thiếu `catch`",
+]
+answer = "A"
+explain = "Bản giả xanh không chứng minh bản thật đúng. Mỗi cài đặt có logic riêng (gói lỗi, đổi kiểu) cần test của chính nó — TicketHub: `HttpPaymentGatewayTests`, contract test Notification."
+level = "core"
+topics = ["solid"]

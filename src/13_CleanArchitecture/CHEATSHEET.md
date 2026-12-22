@@ -502,13 +502,106 @@ Chia tầng **theo độ phức tạp**: Events, Booking nhiều quy tắc → 4
 
 ## 12. SOLID tóm tắt
 
-| Chữ | Nguyên tắc | Một dòng | Ví dụ |
+SOLID là **công cụ chẩn đoán**: "thay đổi nào sắp tới sẽ đau, nguyên tắc nào giải thích vì sao đau?". Không phải checklist phải đủ.
+
+| Chữ | Nguyên tắc | Một dòng | Dấu hiệu vi phạm |
 |---|---|---|---|
-| **S** | Single Responsibility | Một class một lý do để thay đổi | Tách `CachedEventQueries` khỏi `EventQueries` |
-| **O** | Open/Closed | Mở để mở rộng, đóng để sửa | Thêm cache bằng decorator, không sửa lớp cũ |
-| **L** | Liskov Substitution | Lớp con / cài đặt thay được cho kiểu cha mà không đổi hành vi mong đợi | Mọi `IEventRepository` đều trả `null` khi không có |
-| **I** | Interface Segregation | Interface nhỏ theo nhu cầu người dùng | `IEventQueries` (đọc) tách `IEventRepository` (ghi) |
-| **D** | Dependency Inversion | Phụ thuộc abstraction; tầng cao định nghĩa interface | `IEventRepository` ở Application |
+| **S** | Single Responsibility | Một **lý do thay đổi** (một actor), không phải "class nhỏ" | File bị sửa ở gần như mọi tính năng (`Program.cs` 26 commit) |
+| **O** | Open/Closed | Thêm hành vi = thêm code mới, không sửa code đang đúng | Chuỗi `if / switch` theo **loại**, mỗi loại mới chen một nhánh |
+| **L** | Liskov Substitution | Mọi cài đặt giữ **cùng hợp đồng** (cả hành vi, không chỉ chữ ký) | Đổi cài đặt → kết quả khác; cài đặt con ném lỗi với input mà bản khác nhận |
+| **I** | Interface Segregation | Client không phụ thuộc method nó không dùng | Fake viết tay phải cài cả đống method không liên quan |
+| **D** | Dependency Inversion | Cấp cao và cấp thấp cùng phụ thuộc abstraction; abstraction **không lộ chi tiết** | Chính sách `using` thư viện của tầng dưới (`using Polly…` trong service) |
+
+### Ví dụ thật trong TicketHub (buổi 80)
+
+| | Vi phạm | Hậu quả đo được | Cách sửa | Test chứng minh |
+|---|---|---|---|---|
+| **S** | `Program.cs` 294 dòng, ~75 dòng chi tiết Notification + MassTransit + Kafka | Không test riêng được phần chọn transport | `services.AddNotifications(config)` → `Program.cs` 216 dòng | `new ServiceCollection().AddNotifications(cfg)`, không dựng cả app |
+| **O** | `if (Transport == "Grpc") … else …` | `"grpc"`, `"Grpcc"` lặng lẽ chạy HTTP | Mỗi transport một class `INotificationTransport`, sai tên → dừng lúc khởi động | `Unknown_transport_fails_at_startup` |
+| **L** | `GrpcNotificationClient`: `(long)email.Total` | REST gửi `301501.50`, gRPC gửi `301501`, **0 warning** | Proto thêm `total_nanos = 6` (kiểu `google.type.Money`) | Contract test `[Theory("Http","Grpc")]` |
+| **I** | `IBookingStore` 6 method, `TicketTypeCreatedHandler` dùng 3 | Fake cho handler: CS0535 × 6 | `IInventoryStore` (4), `IBookingStore : IInventoryStore` | Fake chỉ còn 4 method |
+| **D** | `PaymentService` bắt exception **Polly** | Cổng tắt hẳn → `HttpRequestException` lọt → **500** thay vì 503 | `PaymentGatewayUnavailableException` thuộc abstraction, `HttpPaymentGateway` gói lỗi | `HttpPaymentGatewayTests` (4 test) |
+
+Ví dụ nhỏ hơn từ các buổi trước: S — `CachedEventQueries` tách khỏi `EventQueries`; O — thêm cache bằng decorator; I — `IEventQueries` (đọc) tách `IEventRepository` (ghi); D — `IEventRepository` đặt ở Application.
+
+### O — strategy thay chuỗi `if`
+
+```mermaid
+flowchart LR
+    P["Program.cs<br/>AddNotifications(config)"] --> R["NotificationsRegistration<br/>tìm theo tên, OrdinalIgnoreCase"]
+    R -->|"Http"| H["HttpNotificationTransport"]
+    R -->|"Grpc"| G["GrpcNotificationTransport"]
+    R -->|"Bus"| B["BusNotificationTransport"]
+    R -->|"tên khác"| X["InvalidOperationException<br/>app dừng lúc khởi động"]
+```
+
+```csharp
+public interface INotificationTransport
+{
+    string Name { get; }
+    void Register(IServiceCollection services, IConfiguration configuration, NotificationOptions options);
+}
+
+var transport = Transports.SingleOrDefault(t => string.Equals(t.Name, options.Transport, StringComparison.OrdinalIgnoreCase))
+    ?? throw new InvalidOperationException($"Unsupported notification transport '{options.Transport}'. Available transports: {availableTransports}");
+transport.Register(services, configuration, options);
+```
+
+Thêm transport mới = **một class + một dòng trong danh sách**; 3 class cũ không đụng. OCP không bao giờ tuyệt đối — điểm cần là chỗ phải sửa nằm ở composition root.
+
+### L — sửa đúng và sửa sai
+
+```csharp
+// SAI: siết tiền điều kiện — gRPC từ chối đơn mà REST nhận → vẫn không thay thế được
+if (amount % 1 != 0) throw new ArgumentException(...);
+
+// ĐÚNG: hợp đồng chở đủ thông tin (units + nanos, trường MỚI số MỚI → tương thích ngược)
+Total = (long)decimal.Truncate(x), TotalNanos = (int)((x - decimal.Truncate(x)) * 1_000_000_000m)
+```
+
+### I — một class, hai interface, một instance
+
+```csharp
+public interface IInventoryStore { /* InventoryExistsAsync, GetInventoriesAsync, AddInventory, SaveChangesAsync */ }
+public interface IBookingStore : IInventoryStore { /* AddOrder, GetOrderAsync */ }
+
+services.AddScoped<IBookingStore, BookingStore>();
+services.AddScoped<IInventoryStore>(sp => sp.GetRequiredService<IBookingStore>());  // cùng instance trong scope
+// services.AddScoped<IInventoryStore, BookingStore>();  // chạy được nhưng HAI instance mỗi scope
+```
+
+### D — exception thuộc abstraction
+
+```mermaid
+flowchart LR
+    subgraph Truoc["Trước"]
+        PS1["PaymentService"] -->|"catch TimeoutRejected / BrokenCircuit"| Polly1["Polly"]
+        Fake1["FakePaymentGateway (test)"] -->|"throw TimeoutRejected"| Polly1
+    end
+    subgraph Sau["Sau"]
+        PS2["PaymentService"] -->|"catch"| Ex["PaymentGatewayUnavailableException<br/>(cạnh IPaymentGateway)"]
+        Fake2["FakePaymentGateway"] -->|"throw"| Ex
+        Http["HttpPaymentGateway"] -->|"gói Polly + HttpRequestException"| Ex
+        Http --> Polly2["Polly"]
+    end
+```
+
+```csharp
+try { sent = await httpClient.SendAsync(request, ct); }
+catch (Exception ex) when (ex is TimeoutRejectedException or BrokenCircuitException or HttpRequestException)
+{
+    throw new PaymentGatewayUnavailableException($"Payment gateway is unavailable: {ex.Message}", ex);
+}
+```
+
+**DIP ≠ DI**: DI là kỹ thuật đưa dependency qua constructor; DIP là hướng phụ thuộc. `PaymentService` nhận `IPaymentGateway` qua DI mà vẫn phụ thuộc Polly qua exception.
+
+### Refactor an toàn
+
+1. Test mô tả hành vi mong muốn → chạy thấy **đỏ đúng chỗ**.
+2. Sửa nhỏ nhất để xanh.
+3. Build 0 lỗi + chạy **toàn bộ** test (TicketHub: 68 → 79 test, chỉ `FakePaymentGateway` cũ phải sửa vì nó là một cài đặt của abstraction vừa đổi).
+4. Refactor thuần (S) không đổi hành vi — test cũ đỏ vẫn phải đỏ y như trước; thay đổi hành vi cố ý (O, L, D) mỗi cái một test.
 
 ---
 
@@ -540,6 +633,16 @@ Kiến trúc để **dễ thay đổi**, không phải để đủ tầng. Repos
 - **Trả entity Domain ra API** — lộ cấu trúc nội bộ, vòng lặp serialize, client phụ thuộc entity → trả DTO
 - **Application dùng `IQueryable` / `DbContext` của EF** — Application dính EF → interface trả kết quả đã xong (`Task<T>`), hoặc chấp nhận có chủ đích cho phía query
 - **Dùng MediatR / CQRS chỉ vì "chuẩn"** — thêm gián tiếp, khó lần theo code → class handler thường là đủ khi chưa cần pipeline
+- **Dán code sang namespace khác → tên đổi nghĩa** — `Notifications.NotificationsClient` thành `CS0234` → bí danh `using NotificationsGrpc = …;` ([README 4.I](README.md))
+- **So sánh cấu hình phân biệt hoa thường + `else` mặc định** — `"grpc"` lặng lẽ chạy HTTP → `OrdinalIgnoreCase` + tên lạ thì fail fast ([README 4.J](README.md))
+- **Ép kiểu tiền `(long)decimal`** — cắt phần lẻ, explicit cast nên **0 warning** → giữ đủ thông tin (units + nanos) ([README 4.L](README.md))
+- **Sửa LSP bằng cách ném lỗi** — siết tiền điều kiện, vẫn vi phạm → đặt luật ở nguồn (validator) hoặc mở rộng hợp đồng ([README 4.M](README.md))
+- **Đổi kiểu / tái dùng số trường protobuf** — client khác phiên bản đọc sai bit → luôn thêm trường mới, số mới ([README 4.N](README.md))
+- **Tách interface quên đăng ký DI** — build xanh, Development (`ValidateOnBuild`) dựng app lỗi, 37 test đỏ ([README 4.O](README.md))
+- **`AddScoped<IInventoryStore, BookingStore>()`** — hai instance mỗi scope → chuyển tiếp `sp => sp.GetRequiredService<IBookingStore>()` ([README 4.P](README.md))
+- **Fake xanh, bản thật sai** — test API dùng `FakePaymentGateway` nên không chạy `HttpPaymentGateway` → test riêng cho cài đặt thật ([README 4.Q](README.md))
+- **Đổi loại exception còn `catch` cũ** — `catch (BrokenCircuitException)` thành code chết, compiler không báo → tìm mọi chỗ bắt trước khi đổi ([README 4.R](README.md))
+- **SOLID quá tay** — interface một cài đặt, strategy cho 2 nhánh ổn định → thêm tính năng phải sửa nhiều file hơn là dấu hiệu ([README 4.S](README.md))
 
 ---
 
@@ -593,12 +696,12 @@ Không bắt buộc MediatR: TicketHub dùng class handler thường (`Organizer
 Một app deploy, nhưng chia module có ranh giới cứng: mỗi module `DbContext` + schema riêng, chỉ reference `Contracts` của module khác, không join bảng của nhau.
 Giá vận hành thấp như monolith (không mạng lỗi, không transaction phân tán), nhưng ranh giới đã sẵn để tách thành service sau (interface → HTTP, event trong process → message broker). TicketHub đi theo hướng này. → xem [mục 11](#11-modular-monolith)
 
-**Câu 13: Giải thích SOLID kèm ví dụ.**
-- S: một class một lý do thay đổi — tách `CachedEventQueries` khỏi `EventQueries`.
-- O: thêm cache bằng decorator, không sửa lớp cũ.
-- L: mọi cài đặt `IEventRepository` đều trả `null` khi không có.
-- I: `IEventQueries` (đọc) tách khỏi `IEventRepository` (ghi).
-- D: `IEventRepository` đặt ở Application, Infrastructure cài đặt.
+**Câu 13: Giải thích SOLID kèm ví dụ trong project của bạn.**
+- S: `Program.cs` của TicketHub chứa ~75 dòng chi tiết Notification / Kafka → tách `AddNotifications`; `Program.cs` chỉ ghép module (294 → 216 dòng) và phần chọn transport test được riêng.
+- O: chuỗi `if (Transport == "Grpc") … else` → mỗi transport một class `INotificationTransport`; sai tên thì dừng lúc khởi động thay vì lặng lẽ chạy HTTP.
+- L: `GrpcNotificationClient` ép `(long)decimal` → email qua gRPC mất phần lẻ, REST thì không. Bắt bằng contract test, sửa bằng `units + nanos` trong proto.
+- I: `TicketTypeCreatedHandler` chỉ cần tồn kho → tách `IInventoryStore` khỏi `IBookingStore`.
+- D: `PaymentService` bắt exception của Polly → `PaymentGatewayUnavailableException` thuộc abstraction; cổng tắt hẳn trả 503 thay vì 500.
 → xem [mục 12](#12-solid-tóm-tắt)
 
 **Câu 14: Hai request cùng giữ ghế, cả hai đều qua kiểm tra "còn đủ ghế" trong Domain. Xử lý thế nào?**
@@ -606,3 +709,12 @@ Kiểm tra trong entity chỉ đúng trong một request; hai request đọc cù
 
 **Câu 15: Có phải dự án nào cũng nên áp Clean Architecture không?**
 Không. CRUD đơn giản, prototype, tool nội bộ → một project, Minimal API + EF Core thẳng. Áp 4 project cho mọi thứ sinh nhiều file rỗng, sửa một tính năng mở 6 file. Chia tầng theo độ phức tạp: TicketHub cho Events, Booking 4 tầng, còn Payment, Notification chỉ 1 project. Kiến trúc để dễ thay đổi, không phải để đủ tầng. → xem [mục 13](#13-khi-nào-không-chia-tầng)
+
+**Câu 16: DIP khác DI thế nào?**
+DI là **kỹ thuật** đưa dependency từ ngoài vào (constructor). DIP là **nguyên tắc**: cấp cao và cấp thấp cùng phụ thuộc abstraction, và abstraction không lộ chi tiết cấp thấp. Dùng DI vẫn vi phạm DIP được: `PaymentService` nhận `IPaymentGateway` qua constructor nhưng `catch (TimeoutRejectedException)` của Polly → hợp đồng ngầm phụ thuộc thư viện của cài đặt HTTP; fake trong test cũng phải ném exception Polly. → xem [mục 12](#12-solid-tóm-tắt)
+
+**Câu 17: Làm sao phát hiện vi phạm LSP trước khi lên production?**
+Contract test: **một** bộ test chạy cho **mọi** cài đặt của interface (`[Theory]` theo tên cài đặt). Cài đặt nào lệch hợp đồng là đỏ. Hai kiểu vi phạm: nới hậu điều kiện (gRPC cắt phần lẻ) và siết tiền điều kiện (ném lỗi với input mà bản khác nhận). Ví dụ trong BCL: `ReadOnlyCollection<T>.Add` ném `NotSupportedException`, `NetworkStream.Seek` — phải hỏi cờ `IsReadOnly` / `CanSeek`. → xem [mục 12](#12-solid-tóm-tắt)
+
+**Câu 18: Refactor một chỗ quan trọng thế nào cho an toàn?**
+Có test mô tả hành vi **trước** khi sửa và thấy nó đỏ đúng chỗ; sửa từng bước nhỏ; sau mỗi bước build + chạy toàn bộ test. Phân biệt refactor thuần (không đổi hành vi — test cũ giữ nguyên kết quả) với thay đổi hành vi cố ý (mỗi cái một test mới). Chú ý test dùng bản giả: cài đặt thật cần test riêng. → xem [mục 12](#12-solid-tóm-tắt)
