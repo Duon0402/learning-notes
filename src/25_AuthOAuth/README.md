@@ -216,7 +216,7 @@ flowchart TD
     Z -- đạt --> E200[Endpoint chạy]
 ```
 
-Khóa và issuer lấy từ đâu: lần đầu JwtBearer tải `Authority/.well-known/openid-configuration` rồi `jwks_uri`, **cache** lại (tự tải lại sau 24 giờ hoặc khi gặp `kid` lạ). Mỗi request kiểm **cục bộ**, không gọi Identity.
+Khóa và issuer lấy từ đâu: lần đầu JwtBearer tải `Authority/.well-known/openid-configuration` rồi `jwks_uri`, **cache** lại (tự tải lại sau 12 giờ hoặc khi gặp `kid` lạ). Mỗi request kiểm **cục bộ**, không gọi Identity.
 
 | Tham số (`TokenValidationParameters`) | Mặc định | Ghi chú |
 |---|---|---|
@@ -226,7 +226,7 @@ Khóa và issuer lấy từ đâu: lần đầu JwtBearer tải `Authority/.well
 | Chữ ký | luôn kiểm | Khóa sai → `IDX10511`; `kid` không có trong JWKS → `IDX10503` |
 | **`ValidTypes`** | **rỗng = không kiểm** | Token `typ: JWT` (id token) vẫn được nhận nếu aud khớp |
 | `ValidAlgorithms` | rỗng = mọi thuật toán khóa hỗ trợ | Token không ký (`alg: none`) luôn bị từ chối |
-| `NameClaimType` | `name` (sau map) | TicketHub đặt `sub` |
+| `NameClaimType` | `ClaimTypes.Name` (URI dài `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name`) | TicketHub tắt map claim nên đặt `sub` |
 
 `MapInboundClaims = false` (buổi #49): giữ nguyên tên claim `sub`, `scope` thay vì đổi sang URI dài của WS-Federation.
 
@@ -771,7 +771,7 @@ Thay cả đối tượng → mất mọi thứ đặt trước đó (`NameClaim
 
 - **Trả lời**:
   - JwtBearer (xác thực) kiểm: `typ` (nếu đặt `ValidTypes`) → **chữ ký** bằng khóa công khai có `kid` trùng → `iss` = issuer của discovery → `aud` chứa `Audience` → hạn (`nbf` .. `exp` ± `ClockSkew`). Đạt → `HttpContext.User` có claim; không đạt → Fail, 401 `invalid_token`. **Policy / scope không phải việc của JwtBearer** — đó là authorization middleware chạy sau, trả 403.
-  - Khóa: lần đầu tải `/.well-known/openid-configuration` → `jwks_uri` → JWKS, **cache** (tải lại sau 24 giờ hoặc gặp `kid` lạ). Mỗi request kiểm **cục bộ**, **không** gọi Identity — vì vậy token bị thu hồi ở Identity vẫn dùng được ở API tới khi hết hạn (#60).
+  - Khóa: lần đầu tải `/.well-known/openid-configuration` → `jwks_uri` → JWKS, **cache** (tải lại sau 12 giờ hoặc gặp `kid` lạ). Mỗi request kiểm **cục bộ**, **không** gọi Identity — vì vậy token bị thu hồi ở Identity vẫn dùng được ở API tới khi hết hạn (#60).
   - `ClockSkew` mặc định **5 phút**: bù lệch đồng hồ giữa Identity và API, nhưng 5 phút = token sống thêm 1/3 so với 15 phút, token lộ dùng được lâu hơn, test "token vừa hết hạn" xanh giả. Máy chủ đồng bộ NTP lệch vài giây → 30 giây.
   - *Nhận xét:* đúng `typ`, `iss`, `aud`, hạn và ý ClockSkew. Thiếu **chữ ký** — bước quan trọng nhất (không có nó ai cũng tự tạo token được). "Policy" thuộc authorization chứ không phải JwtBearer (401 vs 403). "Có gọi Identity mỗi request" — **sai**: chỉ tải discovery + JWKS rồi cache, kiểm cục bộ.
 

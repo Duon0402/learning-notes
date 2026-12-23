@@ -1,66 +1,80 @@
 # ORM trong Web API: EF Core và Dapper — Sổ tay tra cứu (Mục 09)
 
-> Ôn nhanh: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ. Bài học chi tiết và thực hành: [README.md](README.md).
->
-> Phiên bản: .NET 10, EF Core 10.0.14, Dapper 2.1.86, SQLite. SQL trong sổ tay là **SQLite**, có ghi chú khác biệt SQL Server / PostgreSQL. Entity dùng trong ví dụ là `TodoItem` và `Category` (1 category – n todo) của mục này. Nền tảng EF: [mục 06](../06_EFCore_Basics/CHEATSHEET.md), [mục 07](../07_EFCore_Advanced/CHEATSHEET.md).
+> **Dùng khi:** cần nhớ cách nối Web API với database (DbContext trong DI, CRUD async, cập nhật / xóa, migration lúc deploy), viết query Dapper, sửa N+1, chống SQL injection, đo hiệu năng, ôn phỏng vấn.
+> **Phiên bản:** .NET 10 · EF Core 10.0.14 (`Microsoft.EntityFrameworkCore.Sqlite` + `.Design`) · Dapper 2.1.86 · SQLite. SQL trong sổ tay là **SQLite**, có ghi chú khác biệt SQL Server / PostgreSQL.
+> **Bài học đầy đủ + số đo thật:** [README.md](README.md) · **Code thật:** `src/09_Orm_WebApi` — `Program.cs`, `Data/AppDbContext.cs`, `Data/EfQueries.cs`, `Data/DapperQueries.cs`, `Controllers/` (`TodosController`, `CategoriesController`, `DevController`, `BenchController`), `Migrations/`, `postman/`. Entity: `TodoItem`, `Category` (1 category – n todo). Nền tảng EF: [mục 06](../06_EFCore_Basics/CHEATSHEET.md), [mục 07](../07_EFCore_Advanced/CHEATSHEET.md).
 
 ## Mục lục
 
-- [1. DbContext trong DI](#1-dbcontext-trong-di)
-- [2. CRUD Web API async với EF Core](#2-crud-web-api-async-với-ef-core)
-- [3. Chiến lược cập nhật và xóa](#3-chiến-lược-cập-nhật-và-xóa)
-- [4. Xử lý lỗi database trong API](#4-xử-lý-lỗi-database-trong-api)
-- [5. Migration trong vòng đời ứng dụng](#5-migration-trong-vòng-đời-ứng-dụng)
-- [6. Dapper](#6-dapper)
-- [7. EF Core hay Dapper](#7-ef-core-hay-dapper)
-- [8. N+1 trong API](#8-n1-trong-api)
-- [9. SQL injection](#9-sql-injection)
-- [10. Đo hiệu năng](#10-đo-hiệu-năng)
-- [11. Bẫy hay gặp](#11-bẫy-hay-gặp)
-- [12. Câu hỏi phỏng vấn hay gặp](#12-câu-hỏi-phỏng-vấn-hay-gặp)
+- [0. Tra nhanh](#0-tra-nhanh)
+- **Khái niệm**
+  - [1. DbContext trong DI và lifetime Scoped](#1-dbcontext-trong-di-và-lifetime-scoped)
+  - [2. Đăng ký DbContext và connection string](#2-đăng-ký-dbcontext-và-connection-string)
+  - [3. DbContext ngoài request](#3-dbcontext-ngoài-request)
+  - [4. CRUD async với EF Core](#4-crud-async-với-ef-core)
+  - [5. DTO và overposting](#5-dto-và-overposting)
+  - [6. Phân trang và lọc](#6-phân-trang-và-lọc)
+  - [7. Chiến lược cập nhật và xóa](#7-chiến-lược-cập-nhật-và-xóa)
+  - [8. Lỗi database và xung đột](#8-lỗi-database-và-xung-đột)
+  - [9. Migration trong vòng đời ứng dụng](#9-migration-trong-vòng-đời-ứng-dụng)
+  - [10. Dapper: micro-ORM](#10-dapper-micro-orm)
+  - [11. N+1 trong API](#11-n1-trong-api)
+  - [12. SQL injection](#12-sql-injection)
+- **Thực hành**
+  - [13. Dapper: tham số, ghi, JOIN, transaction](#13-dapper-tham-số-ghi-join-transaction)
+  - [14. Buổi 23: API Todo, migration và rollback](#14-buổi-23-api-todo-migration-và-rollback)
+  - [15. Buổi 24: sửa N+1, Dapper và đo](#15-buổi-24-sửa-n1-dapper-và-đo)
+  - [16. Đo hiệu năng](#16-đo-hiệu-năng)
+- **Tra cứu**
+  - [17. EF Core hay Dapper](#17-ef-core-hay-dapper)
+  - [18. Lệnh dotnet ef](#18-lệnh-dotnet-ef)
+  - [19. Exception và mã lỗi theo database](#19-exception-và-mã-lỗi-theo-database)
+  - [20. Bẫy hay gặp](#20-bẫy-hay-gặp)
+  - [21. Câu hỏi phỏng vấn](#21-câu-hỏi-phỏng-vấn)
+  - [22. Nguồn](#22-nguồn)
 
 ---
 
-## 1. DbContext trong DI
+## 0. Tra nhanh
 
-### 1.1 Đăng ký
-
-**Cú pháp** (code thật của mục)
-```json
-// appsettings.json
-"ConnectionStrings": {
-  "TodoDb": "Data Source=todo.db"
-}
-```
-
-```csharp
-// Program.cs
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("TodoDb")));
-
-// AppDbContext nhận options qua constructor — không còn OnConfiguring
-public class AppDbContext : DbContext
-{
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
-
-    public DbSet<TodoItem> Todos => Set<TodoItem>();
-    public DbSet<Category> Categories => Set<Category>();
-}
-```
-
-| Provider | Package | Connection string mẫu |
+| Cần làm gì | Lệnh / API / cú pháp | Xem |
 |---|---|---|
-| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `Data Source=todo.db` |
-| SQL Server | `Microsoft.EntityFrameworkCore.SqlServer` | `Server=localhost;Database=Todo;Trusted_Connection=True;TrustServerCertificate=True` |
-| PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` | `Host=localhost;Port=5432;Database=todo;Username=postgres;Password=...` |
+| Đăng ký DbContext với SQLite | `AddDbContext<AppDbContext>(o => o.UseSqlite(cfg.GetConnectionString("TodoDb")))` | [2](#2-đăng-ký-dbcontext-và-connection-string) |
+| Dùng DbContext trong Singleton / `BackgroundService` | `IServiceScopeFactory.CreateAsyncScope()` hoặc `IDbContextFactory<T>` | [3](#3-dbcontext-ngoài-request) |
+| GET danh sách chỉ đọc | `AsNoTracking().OrderBy(t => t.Id).ToListAsync(ct)` | [4](#4-crud-async-với-ef-core) |
+| POST trả 201 + `Location` | `Add` → `SaveChangesAsync` → `CreatedAtAction(nameof(GetById), new { id }, dto)` | [4](#4-crud-async-với-ef-core) |
+| Không cho client chọn Id / sửa trường cấm | Nhận DTO không có `Id` (hoặc `todo.Id = 0`) | [5](#5-dto-và-overposting) |
+| PUT có 404 tự nhiên | `FindAsync` → `null` thì 404 → gán property → `SaveChangesAsync` | [7](#7-chiến-lược-cập-nhật-và-xóa) |
+| DELETE / PATCH một lệnh, vẫn biết 404 | `Where(...).ExecuteDeleteAsync()` / `ExecuteUpdateAsync(...)` trả `0` → 404 | [7](#7-chiến-lược-cập-nhật-và-xóa) |
+| Trùng unique → 409 | Giữ unique index + bắt `DbUpdateException` (SQLite 19, SQL Server 2627 / 2601, PG `23505`) | [8](#8-lỗi-database-và-xung-đột) |
+| Rollback migration | `dotnet ef database update <TênTrước>` rồi `migrations remove` | [9](#9-migration-trong-vòng-đời-ứng-dụng) |
+| Deploy migration lên production | `migrations script -i` hoặc `migrations bundle` | [9](#9-migration-trong-vòng-đời-ứng-dụng) |
+| CI: quên tạo migration? | `dotnet ef migrations has-pending-model-changes` | [18](#18-lệnh-dotnet-ef) |
+| Query Dapper có tham số | `conn.QueryAsync<T>("... WHERE Id = @Id", new { Id = id })` | [10](#10-dapper-micro-orm) |
+| JOIN → nhiều object với Dapper | `QueryAsync<A, B, A>(sql, map, splitOn: "Id")` | [13](#13-dapper-tham-số-ghi-join-transaction) |
+| Sửa N+1 | Projection `Select(c => new Dto { Total = c.Todos.Count })` / `JOIN` + `GROUP BY` | [11](#11-n1-trong-api) |
+| Tên cột / `ORDER BY` động | Whitelist (`switch`), không nối chuỗi | [12](#12-sql-injection) |
+| Đo hiệu năng tin được | `-c Release`, tắt log SQL, chạy nháp, BenchmarkDotNet | [16](#16-đo-hiệu-năng) |
 
-> `GetConnectionString("TodoDb")` = `Configuration["ConnectionStrings:TodoDb"]` → ghi đè được bằng biến môi trường `ConnectionStrings__TodoDb`, user-secrets... Mật khẩu thật không để trong `appsettings.json`.
+---
 
-### 1.2 Lifetime: vì sao Scoped
+## 1. DbContext trong DI và lifetime Scoped
 
+**Là gì** — Mục 08 giữ dữ liệu trong `TodoStore` (Singleton, RAM). Mục 09 thay bằng `AppDbContext` đăng ký qua `AddDbContext` → lifetime mặc định **Scoped**: mỗi request một instance.
+
+| | Mục 08: `TodoStore` | Mục 09: `AppDbContext` |
+|---|---|---|
+| Dữ liệu nằm ở | RAM của process — restart là mất | File `todo.db` (SQLite) |
+| Đăng ký | `AddSingleton<TodoStore>()` | `AddDbContext<AppDbContext>(...)` → **Scoped** |
+| Dùng chung giữa request | Có — phải thread-safe (`ConcurrentDictionary`) | Không — mỗi request một instance |
+| Sinh Id | `Interlocked.Increment` | Database (`INTEGER PRIMARY KEY AUTOINCREMENT`) |
+
+**Vì sao Scoped**
 - `DbContext` **không thread-safe** → không dùng chung giữa các request chạy song song.
 - Change Tracker giữ mọi entity đã nạp → sống lâu thì phình bộ nhớ, dữ liệu cũ.
 - Một request = một **unit of work**: nạp → sửa → `SaveChanges` → hết request DI dispose context, connection về pool.
+
+**Sơ đồ**
 
 ```mermaid
 sequenceDiagram
@@ -85,9 +99,60 @@ sequenceDiagram
 |---|---|
 | `AddScoped` | Đúng — cùng scope với context |
 | `AddTransient` | Được — nhận context của scope hiện tại |
-| `AddSingleton` | **Sai** — captive dependency. Development: `Cannot consume scoped service 'AppDbContext' from singleton ...` |
+| `AddSingleton` | **Sai** — captive dependency. Development: `Cannot consume scoped service 'AppDbContext' from singleton 'TodoRepository'` (đã thử). Production không kiểm tra → một context dùng chung mọi request |
 
-### 1.3 Dùng DbContext ngoài request
+**Lưu ý**
+- EF Core có kiểm tra dùng song song: hai thao tác cùng lúc trên một context → `A second operation was started on this context instance...` (vd. `Task.WhenAll` hai query). Sửa: tuần tự, hoặc mỗi task một context từ factory.
+- Lifetime chi tiết (captive dependency, `ValidateScopes`): mục 10.
+
+→ README [2.A](README.md#a-từ-todostore-sang-dbcontext-buổi-23), [4.A](README.md#a-inject-dbcontext-vào-service-singleton-buổi-23)
+
+## 2. Đăng ký DbContext và connection string
+
+**Cú pháp** (code thật của mục)
+
+```json
+// appsettings.json
+"ConnectionStrings": {
+  "TodoDb": "Data Source=todo.db"
+}
+```
+
+```csharp
+// Program.cs
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(builder.Configuration.GetConnectionString("TodoDb")));
+
+// AppDbContext nhận options qua constructor — không còn OnConfiguring như mục 06
+public class AppDbContext : DbContext
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+    public DbSet<TodoItem> Todos => Set<TodoItem>();
+    public DbSet<Category> Categories => Set<Category>();
+}
+```
+
+| Provider | Package | Connection string mẫu |
+|---|---|---|
+| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `Data Source=todo.db` |
+| SQL Server | `Microsoft.EntityFrameworkCore.SqlServer` | `Server=localhost;Database=Todo;Trusted_Connection=True;TrustServerCertificate=True` |
+| PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` | `Host=localhost;Port=5432;Database=todo;Username=postgres;Password=...` |
+
+**`dotnet ef` lấy DbContext từ đâu** — tool build project rồi chạy phần builder của `Program.cs` để lấy `AppDbContext` từ DI → không cần `IDesignTimeDbContextFactory`. Cần package `Microsoft.EntityFrameworkCore.Design` ở startup project.
+
+**Lưu ý**
+- `GetConnectionString("TodoDb")` = `Configuration["ConnectionStrings:TodoDb"]` → ghi đè được bằng mọi nguồn config: biến môi trường `ConnectionStrings__TodoDb`, user-secrets... Mật khẩu thật không để trong `appsettings.json`.
+- Đường dẫn tương đối `todo.db` tính theo thư mục làm việc: `dotnet ef ... --project <dir>` và `dotnet run --project <dir>` đều dùng thư mục project (đã thử) → file nằm cạnh `.csproj`. SQLite tạo thêm `todo.db-shm`, `todo.db-wal` khi chạy — cả ba nằm trong `.gitignore`.
+- EF không tự làm connection pool: pool là việc của driver ADO.NET (cấu hình qua connection string). EF mở connection ngay trước mỗi thao tác và đóng ngay sau.
+
+→ README [2.B](README.md#b-đăng-ký-dbcontext-và-connection-string-buổi-23)
+
+## 3. DbContext ngoài request
+
+**Là gì** — Singleton / `BackgroundService` không có scope của request → tự tạo scope hoặc dùng factory.
+
+**Cú pháp**
 
 ```csharp
 // BackgroundService / Singleton: tự tạo scope
@@ -108,31 +173,28 @@ public class CleanupJob(IServiceScopeFactory scopeFactory) : BackgroundService
 }
 ```
 
-| Cách | Dùng khi |
-|---|---|
-| `IServiceScopeFactory.CreateAsyncScope()` | Background job, cần cả các service scoped khác |
-| `IDbContextFactory<T>` (`AddDbContextFactory`) | Cần nhiều context song song, Blazor Server |
-| `AddDbContextPool<T>` | Tải cao, tái dùng instance context |
+| Cách | Đăng ký | Dùng khi |
+|---|---|---|
+| `IServiceScopeFactory.CreateAsyncScope()` | có sẵn | Background job, cần cả các service scoped khác |
+| `IDbContextFactory<T>` | `AddDbContextFactory<T>` | Cần nhiều context song song, Blazor Server; tự `using var db = factory.CreateDbContext()` |
+| `AddDbContextPool<T>` | thay `AddDbContext` | Tải cao: tái dùng instance context (pool mặc định tối đa **1024**), reset state khi trả về |
+| `AddPooledDbContextFactory<T>` | factory + pool | Vừa cần factory vừa cần pool |
 
-### 1.4 `dotnet ef` lấy DbContext từ đâu
+**Lưu ý** — Context lấy từ pool sống qua nhiều request → không giữ state riêng theo request (tenant id...) trong field của context; `OnConfiguring` chỉ chạy một lần.
 
-Tool build project, chạy phần builder của `Program.cs` để lấy `AppDbContext` từ DI → không cần `IDesignTimeDbContextFactory`. Cần package `Microsoft.EntityFrameworkCore.Design` ở startup project.
+## 4. CRUD async với EF Core
 
----
+**Là gì** — Năm endpoint của `TodosController`, dùng API **async**: chờ I/O không giữ thread của thread pool. Truyền `CancellationToken` để hủy query khi client ngắt kết nối.
 
-## 2. CRUD Web API async với EF Core
-
-### 2.1 Bảng tóm tắt
-
-| Endpoint | EF Core | SQL (SQLite) | Kết quả |
+| Endpoint | EF Core | SQL (SQLite, đã xem log) | Kết quả |
 |---|---|---|---|
 | `GET /api/todos` | `AsNoTracking().OrderBy(t => t.Id).ToListAsync()` | `SELECT ... ORDER BY "Id"` | 200 + list |
-| `GET /api/todos/5` | `FindAsync(id)` / `FirstOrDefaultAsync` | `SELECT ... WHERE "Id" = @id LIMIT 1` | 200 / 404 |
-| `POST /api/todos` | `Add(todo)` + `SaveChangesAsync()` | `INSERT ... RETURNING "Id"` | 201 + `Location` |
+| `GET /api/todos/5` | `FindAsync(id)` (tìm trong Change Tracker trước) | `SELECT ... WHERE "Id" = @id LIMIT 1` | 200 / 404 |
+| `POST /api/todos` | `Add(todo)` + `SaveChangesAsync()` → `todo.Id` đã có giá trị | `INSERT ... RETURNING "Id"` | 201 + `Location` |
 | `PUT /api/todos/5` | tìm → gán property → `SaveChangesAsync()` | `UPDATE ... SET <cột đổi>` | 204 / 404 |
 | `DELETE /api/todos/5` | `Where(...).ExecuteDeleteAsync()` | `DELETE ... WHERE "Id" = @id` | 204 / 404 |
 
-### 2.2 Controller (code thật của mục)
+**Cú pháp** (code thật của mục)
 
 ```csharp
 [ApiController]
@@ -153,22 +215,19 @@ public class TodosController(AppDbContext db) : ControllerBase
     [HttpPost]
     public async Task<ActionResult<TodoItem>> Add(TodoItem todo)
     {
-        todo.Id = 0;                         // không cho client chọn Id
+        todo.Id = 0; // không cho client chọn Id
         db.Todos.Add(todo);
-        await db.SaveChangesAsync();         // todo.Id đã có giá trị
+        await db.SaveChangesAsync(); // todo.Id đã có giá trị
         return CreatedAtAction(nameof(GetById), new { id = todo.Id }, todo);
     }
-}
-```
 
-```csharp
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, TodoItem input)
     {
         var existing = await db.Todos.FirstOrDefaultAsync(x => x.Id == id);
         if (existing is null) return NotFound();
 
-        existing.Title = input.Title;        // chỉ gán property được phép sửa
+        existing.Title = input.Title; // chỉ gán property được phép sửa
         existing.IsDone = input.IsDone;
         await db.SaveChangesAsync();
         return NoContent();
@@ -180,11 +239,24 @@ public class TodosController(AppDbContext db) : ControllerBase
         var deleted = await db.Todos.Where(x => x.Id == id).ExecuteDeleteAsync();
         return deleted == 0 ? NotFound() : NoContent();
     }
+}
 ```
 
-### 2.3 DTO thay vì entity
+**Lưu ý**
+- `.Result` / `.Wait()` trên query async chặn thread, nguy cơ deadlock và cạn thread pool → `await` suốt chuỗi.
+- Query không `OrderBy` → thứ tự không được đảm bảo; phân trang sai.
+- Trả entity có navigation ra JSON → vòng lặp `Category → Todos → Category` → DTO, hoặc `[JsonIgnore]` như `TodoItem.Category`.
 
-Nhận entity trực tiếp → client gửi được mọi trường (`id`, `categoryId`...) = **overposting**; trả entity → lộ cột nội bộ, vòng lặp navigation khi serialize.
+→ README [2.C](README.md#c-crud-bằng-ef-core-async-buổi-23)
+
+## 5. DTO và overposting
+
+**Là gì**
+- Nhận entity trực tiếp → client gửi được mọi trường (`id`, `categoryId`...) = **overposting**. Đo thật: body `"id": 50` → EF `INSERT` đúng Id 50; `"id": 1` đã tồn tại → UNIQUE constraint → **500**.
+- Trả entity → lộ cột nội bộ, vòng lặp navigation khi serialize.
+- DTO tách hợp đồng API khỏi schema DB: đổi DB không làm vỡ client.
+
+**Cú pháp**
 
 ```csharp
 public record CreateTodoRequest(string Title, int? CategoryId);
@@ -201,7 +273,11 @@ public async Task<ActionResult<TodoResponse>> Create(CreateTodoRequest req)
 }
 ```
 
-### 2.4 Phân trang và lọc
+→ README [4.E](README.md#e-client-tự-gửi-id-khi-post-buổi-23-gặp-khi-làm-bài)
+
+## 6. Phân trang và lọc
+
+**Cú pháp** — offset (`Skip` / `Take`)
 
 ```csharp
 [HttpGet("paged")]
@@ -220,40 +296,74 @@ public async Task<IActionResult> GetPaged(int page = 1, int size = 20, bool? don
 }
 ```
 
-> Luôn dùng API **async** (`ToListAsync`, `SaveChangesAsync`...) trong web: chờ I/O không giữ thread pool. Truyền `CancellationToken` để hủy query khi client ngắt kết nối.
+**Keyset (seek) pagination** — trang sau bắt đầu từ khóa cuối của trang trước:
 
----
+```csharp
+var items = await db.Todos.AsNoTracking()
+    .Where(t => t.Id > lastId)
+    .OrderBy(t => t.Id)
+    .Take(size)
+    .ToListAsync();
+```
 
-## 3. Chiến lược cập nhật và xóa
+| | Offset (`Skip`) | Keyset (`Where Id > last`) |
+|---|---|---|
+| Nhảy tới trang N | Được | Không (chỉ trang kế) |
+| Trang sâu | Chậm dần — DB vẫn đọc qua các dòng bị bỏ | Nhanh như nhau nhờ index |
+| Có dòng thêm / xóa giữa hai lần gọi | Lặp hoặc sót dòng | Ổn định |
+
+**Lưu ý** — Luôn `OrderBy` theo khóa duy nhất (hoặc thêm `Id` làm tiêu chí phụ); chặn `size` tối đa.
+
+## 7. Chiến lược cập nhật và xóa
+
+**Là gì** — Bốn cách cập nhật, khác nhau ở số lệnh SQL, cột bị ghi và cách biết "không tồn tại".
 
 | Cách | Viết | SQL | Không tồn tại | Ghi chú |
 |---|---|---|---|---|
 | **Tracked** | `FindAsync` → gán → `SaveChangesAsync` | SELECT + `UPDATE` cột đổi | Biết → 404 | Dễ đọc, chỉ sửa field cho phép. Dùng cho PUT |
 | **`Update(entity)`** | `db.Todos.Update(input)` → `SaveChangesAsync` | `UPDATE` **mọi cột** | `DbUpdateConcurrencyException` → 500 | Ghi đè cả cột client không gửi |
 | **`Attach` + `IsModified`** | `Attach(new TodoItem { Id = id })` + đánh dấu cột | `UPDATE` cột chọn | Exception như trên | Cập nhật một phần không SELECT |
-| **`ExecuteUpdateAsync`** | `Where(...).ExecuteUpdateAsync(s => s.SetProperty(...))` | 1 `UPDATE` chạy ngay | Trả `0` → 404 | Bỏ qua Change Tracker, interceptor; hợp hàng loạt |
+| **`ExecuteUpdateAsync`** (EF 7+) | `Where(...).ExecuteUpdateAsync(s => s.SetProperty(...))` | 1 `UPDATE` chạy ngay | Trả `0` → 404 | Không qua Change Tracker / `SaveChanges`; hợp hàng loạt |
+
+**Cú pháp**
 
 ```csharp
 // PATCH /api/todos/5/done — một lệnh, vẫn biết 404
 var rows = await db.Todos.Where(t => t.Id == id)
     .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsDone, true));
 return rows == 0 ? NotFound() : NoContent();
+
+// Dựa trên giá trị cũ
+await db.Todos.Where(t => t.CategoryId == 3)
+    .ExecuteUpdateAsync(s => s.SetProperty(t => t.Title, t => t.Title + " (cũ)"));
 ```
 
 | Xóa | SQL | Ghi chú |
 |---|---|---|
-| `FindAsync` → `Remove` → `SaveChangesAsync` | SELECT + DELETE | Cascade với con đang track, chạy interceptor (soft delete, audit) |
+| `FindAsync` → `Remove` → `SaveChangesAsync` | SELECT + DELETE | Cascade với con đang track, chạy SaveChanges interceptor (soft delete, audit) |
 | `Where(...).ExecuteDeleteAsync()` | 1 DELETE | Nhanh, trả số dòng; chỉ cascade ở mức DB |
 
----
+**Ví dụ** (đo thật) — PUT viết `input.Id = id; db.Todos.Update(input); SaveChangesAsync()` với id `99999` → **500** `DbUpdateConcurrencyException: The database operation was expected to affect 1 row(s), but actually affected 0 row(s)`.
 
-## 4. Xử lý lỗi database trong API
+**Lưu ý về `ExecuteUpdate` / `ExecuteDelete`**
+- Chạy **ngay**, hoàn toàn không biết Change Tracker: entity đang track không được cập nhật; trộn với `SaveChanges` sau đó có thể **ghi đè** thay đổi vừa làm.
+- **Không** tự mở transaction: hai lệnh `Execute*` liền nhau mà lệnh sau lỗi thì lệnh trước vẫn còn → cần thì `BeginTransactionAsync`.
+- Không áp concurrency token tự động → tự thêm token vào `Where` rồi kiểm tra số dòng.
+- Không chạy SaveChanges interceptor; chỉ provider quan hệ.
+
+→ README [2.C](README.md#c-crud-bằng-ef-core-async-buổi-23), [4.B](README.md#b-update-với-entity-tự-tạo-cho-id-không-tồn-tại-buổi-23)
+
+## 8. Lỗi database và xung đột
+
+**Là gì** — Lỗi từ database lộ ra dưới dạng exception của `SaveChanges`; API phải chuyển thành mã HTTP đúng thay vì 500.
 
 | Exception | Khi nào | Trả về |
 |---|---|---|
 | `DbUpdateConcurrencyException` | `UPDATE/DELETE` ảnh hưởng 0 dòng (không tồn tại, hoặc concurrency token lệch) | 404 hoặc 409 |
 | `DbUpdateException` (inner: lỗi UNIQUE) | Trùng khóa / unique index | 409 Conflict |
 | `DbUpdateException` (inner: lỗi FK) | `CategoryId` không tồn tại | 400 / 422 |
+
+**Cú pháp**
 
 ```csharp
 try
@@ -266,35 +376,28 @@ catch (DbUpdateException ex) when (ex.InnerException is SqliteException { Sqlite
 }
 ```
 
-| Database | Mã lỗi unique |
-|---|---|
-| SQLite | `SqliteErrorCode` 19 (`SQLITE_CONSTRAINT`, gồm cả FK, NOT NULL) |
-| SQL Server | `SqlException.Number` 2627 / 2601 |
-| PostgreSQL | `PostgresException.SqlState` `"23505"` |
+**Optimistic concurrency (hai người cùng sửa)** — thêm concurrency token; EF đưa giá trị gốc vào `WHERE`, lệch → 0 dòng → `DbUpdateConcurrencyException` → trả **409**.
 
-> Tốt hơn: kiểm tra trước (`AnyAsync`) để trả lỗi rõ ràng, **và** vẫn giữ unique index + bắt exception cho trường hợp 2 request chen nhau.
+```csharp
+// SQL Server: rowversion tự tăng
+[Timestamp] public byte[] RowVersion { get; set; } = null!;
 
----
+// SQLite / PostgreSQL không có rowversion: token tự quản
+[ConcurrencyCheck] public Guid Version { get; set; }
+// mỗi lần sửa: todo.Version = Guid.NewGuid();
+```
 
-## 5. Migration trong vòng đời ứng dụng
+**Lưu ý** — Kiểm tra trước (`AnyAsync`) để trả lỗi rõ ràng **và** vẫn giữ unique index + bắt exception: hai request chen nhau thì kiểm tra trước vẫn lọt. Chi tiết concurrency: [mục 07](../07_EFCore_Advanced/CHEATSHEET.md).
 
-### 5.1 Lệnh hay dùng (chạy trong thư mục project)
+## 9. Migration trong vòng đời ứng dụng
 
-| Lệnh | Làm gì |
-|---|---|
-| `dotnet ef migrations add <Tên>` | Sinh migration từ khác biệt model ↔ snapshot. Chưa đụng DB |
-| `dotnet ef migrations list` | Liệt kê, cái chưa áp dụng có `(Pending)` |
-| `dotnet ef database update` | Áp dụng migration pending |
-| `dotnet ef database update <Tên>` | Rollback về sau `<Tên>` (chạy `Down` các migration phía sau) |
-| `dotnet ef database update 0` | Rollback hết |
-| `dotnet ef migrations remove` | Xóa migration cuối **chưa áp dụng** |
-| `dotnet ef migrations script -i -o migrate.sql` | Script idempotent cho production |
-| `dotnet ef migrations bundle --self-contained -o efbundle` | File chạy độc lập cho pipeline |
-| `dotnet ef migrations has-pending-model-changes` | CI: quên tạo migration? |
+**Là gì** — Migration = file C# (`Up` / `Down`) sinh từ khác biệt giữa model và `ModelSnapshot`. `migrations add` **chưa đụng database**; `database update` mới chạy `Up` và ghi vào `__EFMigrationsHistory`.
 
-Bộ lệnh đầy đủ + cơ chế snapshot: [mục 06 — 10](../06_EFCore_Basics/CHEATSHEET.md#10-migrations).
+**Bảng hệ thống**
+- `__EFMigrationsHistory`: migration nào đã chạy (kèm phiên bản EF).
+- `__EFMigrationsLock` (**EF 9+**): khóa để hai tiến trình không chạy migration cùng lúc.
 
-### 5.2 Áp migration ở đâu
+**Sơ đồ** — đưa migration tới production
 
 ```mermaid
 flowchart LR
@@ -306,12 +409,14 @@ flowchart LR
     F --> G["Deploy app mới"]
 ```
 
-| Cách | Ưu | Nhược | Dùng khi |
+| Cách áp | Ưu | Nhược | Dùng khi |
 |---|---|---|---|
 | `dotnet ef database update` trên máy dev | Nhanh | Cần source + SDK | Local |
-| `Database.MigrateAsync()` lúc app khởi động | Đơn giản, tự động | App cần quyền DDL; nhiều instance tranh nhau; lỗi migrate = app không lên | Dev, demo, app 1 instance |
-| `migrations script -i` | DBA review được SQL, chạy lại an toàn | Thêm bước thủ công/pipeline | Production có DBA |
+| `Database.MigrateAsync()` lúc app khởi động | Đơn giản, tự động | App cần quyền DDL; nhiều instance tranh nhau; migrate lỗi = app không lên | Dev, demo, app 1 instance |
+| `migrations script -i` | DBA review được SQL, chạy lại an toàn | Thêm bước thủ công / pipeline | Production có DBA |
 | `migrations bundle` | Một file chạy, không cần SDK | Vẫn cần quyền DDL lúc deploy | CI/CD tự động |
+
+**Cú pháp**
 
 ```csharp
 // Chỉ tự migrate ở Development
@@ -324,27 +429,29 @@ if (app.Environment.IsDevelopment())
 ```
 
 ```powershell
+dotnet ef migrations bundle --self-contained -o efbundle
 ./efbundle --connection "Data Source=/data/todo.db"
 ```
 
-### 5.3 Quy tắc rollback
-
+**Quy tắc rollback**
 - Migration **chưa** lên DB dùng chung → `database update <TênTrước>` + `migrations remove` thoải mái.
 - **Đã** lên DB người khác / production → không xóa, tạo migration mới để sửa.
-- Đọc `Down` trước khi rollback: `DropColumn` = **mất dữ liệu cột**. SQLite không `ALTER` đủ → EF dựng lại cả bảng (`ef_temp_Todos`).
-- Bảng hệ thống: `__EFMigrationsHistory` (đã chạy gì), `__EFMigrationsLock` (EF 9+, chống migrate song song).
+- `remove` chỉ xóa file + khôi phục snapshot, **không** sửa code model → tự xóa property tương ứng.
+- Đọc `Down` trước khi rollback: `DropColumn` = **mất dữ liệu cột**. SQLite không `ALTER` đủ → EF dựng lại cả bảng (`ef_temp_Todos`, chép dữ liệu, xóa bảng cũ, đổi tên — thấy trong log `-v`).
 
----
+**Lưu ý** — Cảnh báo `The Entity Framework tools version '10.0.3' is older than that of the runtime '10.0.14'` vô hại; hết bằng `dotnet tool update -g dotnet-ef`. Bộ lệnh đầy đủ: [18](#18-lệnh-dotnet-ef); cơ chế snapshot: [mục 06](../06_EFCore_Basics/CHEATSHEET.md).
 
-## 6. Dapper
+→ README [2.D](README.md#d-vòng-đời-migration-buổi-23), [4.C](README.md#c-migrations-remove--xóa-file-migration-đã-áp-dụng-buổi-23), [4.D](README.md#d-rollback-làm-mất-dữ-liệu-buổi-23)
 
-Micro-ORM: tập **extension method trên `IDbConnection`**. Bạn viết SQL, Dapper gửi tham số và map cột → property (theo tên, không phân biệt hoa thường). Không Change Tracker, không migration, không LINQ.
+## 10. Dapper: micro-ORM
+
+**Là gì** — Tập **extension method trên `IDbConnection`**. Bạn viết SQL, Dapper gửi tham số và map cột → property (theo tên, không phân biệt hoa thường). Không `DbContext`, không Change Tracker, không migration, không LINQ.
 
 ```powershell
 dotnet add package Dapper --version 2.1.86
 ```
 
-### 6.1 Các method
+**Các method**
 
 | Method | 0 dòng | 1 dòng | Nhiều dòng | Trả về |
 |---|---|---|---|---|
@@ -357,7 +464,7 @@ dotnet add package Dapper --version 2.1.86
 | `ExecuteScalarAsync<T>` | — | — | — | Cột đầu dòng đầu |
 | `QueryMultipleAsync` | — | — | — | Đọc nhiều result set |
 
-### 6.2 Query cơ bản (code thật của mục)
+**Cú pháp** (code thật của mục)
 
 ```csharp
 public class DapperQueries(IConfiguration configuration)
@@ -368,7 +475,7 @@ public class DapperQueries(IConfiguration configuration)
 
     public async Task<List<TodoItem>> GetAllTodosAsync()
     {
-        await using var conn = CreateConnection();   // đóng → Dapper tự mở/đóng
+        await using var conn = CreateConnection(); // đóng → Dapper tự mở / đóng
         var sql = "SELECT Id, Title, IsDone, CategoryId FROM Todos ORDER BY Id";
         return (await conn.QueryAsync<TodoItem>(sql)).ToList();
     }
@@ -382,7 +489,147 @@ public class DapperQueries(IConfiguration configuration)
 }
 ```
 
-### 6.3 Ghi dữ liệu
+**Quy tắc map**
+
+| Tình huống | Kết quả |
+|---|---|
+| Cột `Title` ↔ property `Title` / `title` | Map (không phân biệt hoa thường) |
+| Cột tính toán không có alias (`COUNT(t.Id)`) | **Bỏ qua im lặng** → property giữ `0` (đã thử) → đặt `AS Total` |
+| Cột `snake_case` (`is_done`) ↔ `IsDone` | Không map → alias, hoặc `DefaultTypeMap.MatchNamesWithUnderscores = true;` |
+| SQLite trả số nguyên `Int64`, map vào property `int` | Tự chuyển |
+| SQLite `Int64` map vào `record (int Id, ...)` qua constructor | **Lỗi** `A parameterless default constructor or one matching signature (System.Int64 Id, ...) is required` (đã thử) → class `{ get; set; }` hoặc tham số `long` |
+| `bool` lưu `INTEGER 0/1` (SQLite) | Tự chuyển sang `bool` (đã thử) |
+
+**Lưu ý**
+- Connection đang đóng → Dapper tự mở rồi tự đóng sau lệnh. `await using` để dispose → connection trả về pool.
+- Viết rõ danh sách cột thay vì `SELECT *`; sai tên cột chỉ lộ lúc chạy (thường là dữ liệu sai, không exception).
+- Tham số, ghi, JOIN, transaction: [13](#13-dapper-tham-số-ghi-join-transaction).
+
+→ README [2.E](README.md#e-dapper-buổi-24), [4.H](README.md#h-tên-cột-không-khớp-tên-property-buổi-24), [4.I](README.md#i-map-vào-record--constructor-với-sqlite-buổi-24)
+
+## 11. N+1 trong API
+
+**Là gì** — 1 query lấy danh sách cha + **N** query lấy dữ liệu con (mỗi dòng cha một query). Số query tăng theo số dòng, mỗi query thêm một vòng đi-về database.
+
+Sinh ra khi:
+- Query **trong vòng lặp** (`foreach` rồi `await db.Todos.Where(...)`) — như `EfQueries.GetSummaryNPlusOneAsync`.
+- **Lazy loading** (mục 07): truy cập navigation trong vòng lặp → khó thấy hơn vì không có dòng query nào trong code.
+
+**Nhận biết** — bật log SQL (`Microsoft.EntityFrameworkCore.Database.Command` mức `Information`), thấy **cùng một câu SQL lặp lại** chỉ khác tham số. Đo thật: 50 category → **51** câu; sửa xong còn **1**.
+
+```csharp
+// N+1 (EfQueries.GetSummaryNPlusOneAsync)
+var categories = await db.Categories.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
+foreach (var c in categories)
+{
+    var todos = await db.Todos.AsNoTracking().Where(t => t.CategoryId == c.Id).ToListAsync();
+    // ... đếm Total, Done
+}
+```
+
+**Sửa — EF Core projection (1 query)**
+
+```csharp
+var result = await db.Categories.OrderBy(c => c.Id).Select(c => new CategorySummary
+{
+    Id = c.Id,
+    Name = c.Name,
+    Total = c.Todos.Count,
+    Done = c.Todos.Count(t => t.IsDone)
+}).ToListAsync();
+```
+
+```sql
+-- SQL EF sinh ra (đã xem log)
+SELECT "c"."Id", "c"."Name", (
+    SELECT COUNT(*) FROM "Todos" AS "t" WHERE "c"."Id" = "t"."CategoryId") AS "Total", (
+    SELECT COUNT(*) FROM "Todos" AS "t0" WHERE "c"."Id" = "t0"."CategoryId" AND "t0"."IsDone") AS "Done"
+FROM "Categories" AS "c"
+ORDER BY "c"."Id"
+```
+
+**Sửa — Dapper JOIN + GROUP BY (1 query)**
+
+```sql
+SELECT c.Id, c.Name,
+       COUNT(t.Id) AS Total,
+       COALESCE(SUM(t.IsDone), 0) AS Done
+FROM Categories c
+LEFT JOIN Todos t ON t.CategoryId = c.Id
+GROUP BY c.Id, c.Name
+ORDER BY c.Id;
+```
+
+**Ví dụ** — dữ liệu mẫu và kết quả (cả hai cách giống nhau)
+
+| Categories.Id | Name | | Todos.Id | Title | IsDone | CategoryId |
+|---|---|---|---|---|---|---|
+| 1 | Work | | 1 | Viết báo cáo | 1 | 1 |
+| 2 | Home | | 2 | Họp team | 0 | 1 |
+| 3 | Empty | | 3 | Đi chợ | 1 | 2 |
+
+| Id | Name | Total | Done |
+|---|---|---|---|
+| 1 | Work | 2 | 1 |
+| 2 | Home | 1 | 1 |
+| 3 | Empty | 0 | 0 |
+
+| Cách sửa | Khi nào |
+|---|---|
+| Projection `Select` | Cần vài cột / số tổng hợp — tốt nhất cho API đọc |
+| `Include` | Cần entity con đầy đủ (để sửa, hoặc trả cả graph); nhiều collection → `AsSplitQuery` (mục 07) |
+| SQL `JOIN` + `GROUP BY` (Dapper) | Báo cáo, tự kiểm soát SQL |
+
+**Lưu ý**
+- `LEFT JOIN` để giữ category không có todo. `COUNT(*)` ra **1** cho `Empty` (đếm dòng NULL của LEFT JOIN) → `COUNT(t.Id)`. `SUM` trên toàn NULL ra `NULL` → `COALESCE(..., 0)`.
+- Đo thật: N+1 6.61 ms so với 1 query 0.542 ms (~×12), và tệ dần theo số dòng.
+
+→ README [2.G](README.md#g-n1-query-buổi-24)
+
+## 12. SQL injection
+
+**Là gì** — Nối chuỗi input vào SQL → input trở thành **lệnh**. Tham số → database coi input là **dữ liệu**.
+
+**Cú pháp**
+
+```csharp
+// SAI
+var sql = $"SELECT * FROM Todos WHERE Title = '{title}'";
+await conn.QueryAsync<TodoItem>(sql);
+
+// ĐÚNG
+await conn.QueryAsync<TodoItem>("SELECT * FROM Todos WHERE Title = @Title", new { Title = title });
+```
+
+**Ví dụ** (đã thử) — `title = x' OR '1'='1`:
+
+```sql
+-- Chuỗi tự nối thành
+SELECT * FROM Todos WHERE Title = 'x' OR '1'='1'
+```
+
+| Cách | Kết quả |
+|---|---|
+| Nối chuỗi | Trả **mọi dòng** (điều kiện luôn đúng) |
+| Tham số `@Title` | 0 dòng — tìm todo có tiêu đề đúng bằng chuỗi `x' OR '1'='1` |
+
+| API | An toàn? |
+|---|---|
+| EF LINQ | Có — luôn tham số hóa |
+| EF `FromSql($"...")`, `ExecuteSqlAsync($"...")` | Có — giá trị nội suy thành tham số |
+| EF `FromSqlRaw("..." + input)` / `ExecuteSqlRaw` với chuỗi tự nối | **Không** |
+| Dapper `@Param` + object | Có |
+| Dapper chuỗi tự nối / `$"..."` | **Không** — Dapper không tự bảo vệ |
+
+**Lưu ý** — Tên bảng, tên cột, `ORDER BY` động không tham số hóa được → so với **whitelist** (`switch` trên giá trị cho phép). Validate input là lớp phụ, không thay được tham số.
+
+→ README [4.G](README.md#g-nối-chuỗi-vào-sql-buổi-24)
+
+---
+
+## 13. Dapper: tham số, ghi, JOIN, transaction
+
+**Ghi dữ liệu**
 
 ```csharp
 // INSERT lấy Id vừa tạo
@@ -404,7 +651,7 @@ var count = await conn.ExecuteAsync(
 | SQLite (3.35+), PostgreSQL | `INSERT ... RETURNING Id` |
 | SQL Server | `INSERT ... OUTPUT INSERTED.Id VALUES ...` hoặc `; SELECT CAST(SCOPE_IDENTITY() AS int)` |
 
-### 6.4 Tham số
+**Tham số**
 
 ```csharp
 // Object ẩn danh / entity: @Ten ↔ property Ten
@@ -422,11 +669,9 @@ var done = await conn.QueryAsync<TodoItem>("SELECT * FROM Todos WHERE IsDone = @
 await conn.QueryAsync<TodoItem>("dbo.GetTodos", new { CategoryId = 1 }, commandType: CommandType.StoredProcedure);
 ```
 
-> PostgreSQL với Npgsql: `IN @Ids` vẫn chạy, nhưng cách tự nhiên là `WHERE id = ANY(@Ids)` truyền thẳng mảng.
+- PostgreSQL với Npgsql: `IN @Ids` vẫn chạy, nhưng cách tự nhiên là `WHERE id = ANY(@Ids)` truyền thẳng mảng.
 
-### 6.5 Multi-mapping (JOIN → nhiều object)
-
-`splitOn` = tên cột **bắt đầu** object thứ hai (mặc định `"Id"`).
+**Multi-mapping (JOIN → nhiều object)** — `splitOn` = tên cột **bắt đầu** object thứ hai (mặc định `"Id"`).
 
 ```csharp
 var sql = """
@@ -448,7 +693,7 @@ flowchart LR
     B --> M
 ```
 
-### 6.6 Nhiều result set
+**Nhiều result set**
 
 ```csharp
 using var multi = await conn.QueryMultipleAsync(
@@ -457,215 +702,110 @@ var total = await multi.ReadSingleAsync<int>();
 var categories = (await multi.ReadAsync<Category>()).ToList();
 ```
 
-### 6.7 Transaction
+**Transaction**
 
 ```csharp
 await using var conn = CreateConnection();
-await conn.OpenAsync();                              // transaction cần connection mở sẵn
+await conn.OpenAsync(); // transaction cần connection mở sẵn
 await using var tx = await conn.BeginTransactionAsync();
 
 await conn.ExecuteAsync("INSERT INTO Categories (Name) VALUES (@Name)", new { Name = "Mới" }, tx);
 await conn.ExecuteAsync("UPDATE Todos SET CategoryId = NULL WHERE CategoryId = @Id", new { Id = 3 }, tx);
 
-await tx.CommitAsync();                              // không commit → dispose tự rollback
+await tx.CommitAsync(); // không commit → dispose tự rollback
 ```
 
-> Quên truyền `tx` vào lệnh khi đã mở transaction → provider báo lỗi (SQL Server) hoặc lệnh chạy ngoài ý muốn. Luôn truyền tham số `transaction`.
+- Quên truyền `tx` vào lệnh khi đã mở transaction → provider báo lỗi (SQL Server) hoặc lệnh chạy ngoài ý muốn. Luôn truyền tham số `transaction`.
 
-### 6.8 Quy tắc map
-
-| Tình huống | Kết quả |
-|---|---|
-| Cột `Title` ↔ property `Title` / `title` | Map (không phân biệt hoa thường) |
-| Cột tính toán không có alias (`COUNT(t.Id)`) | **Bỏ qua im lặng** → property giữ `0` → đặt `AS Total` |
-| Cột `snake_case` (`is_done`) ↔ `IsDone` | Không map → alias, hoặc `DefaultTypeMap.MatchNamesWithUnderscores = true;` |
-| SQLite trả số nguyên là `Int64`, map vào class `int` | Tự chuyển |
-| SQLite `Int64` map vào `record (int Id, ...)` qua constructor | **Lỗi** — constructor cần đúng kiểu → dùng class `{ get; set; }` hoặc tham số `long` |
-| `bool` lưu `INTEGER 0/1` (SQLite) | Tự chuyển sang `bool` |
-
-### 6.9 Dùng chung với EF Core
+**Dùng chung với EF Core**
 
 ```csharp
-using Microsoft.EntityFrameworkCore.Storage;   // GetDbTransaction()
+using Microsoft.EntityFrameworkCore.Storage; // GetDbTransaction()
 
-var conn = db.Database.GetDbConnection();   // cùng connection với DbContext (không dispose nó)
+var conn = db.Database.GetDbConnection(); // cùng connection với DbContext (không dispose nó)
 var tx = db.Database.CurrentTransaction?.GetDbTransaction();
 var list = await conn.QueryAsync<CategorySummary>(sql, transaction: tx);
 ```
 
----
+## 14. Buổi 23: API Todo, migration và rollback
 
-## 7. EF Core hay Dapper
+**Mục tiêu** — API CRUD chạy trên database thật, 9 request Postman xanh (`baseUrl = http://localhost:5077`).
 
-| | EF Core | Dapper |
-|---|---|---|
-| Viết SQL | EF sinh từ LINQ | Tự viết |
-| Kiểm tra lúc compile | Có (LINQ, tên property) | Không — sai tên cột chỉ lộ lúc chạy |
-| Change Tracker, `SaveChanges` | Có | Không — ghi bằng `ExecuteAsync` |
-| Migration, quan hệ, `Include` | Có | Không (tự JOIN + multi-mapping) |
-| Đổi database | Đổi provider, LINQ giữ nguyên | Viết lại SQL theo dialect |
-| Overhead | Lớn hơn (dựng query, tracking) | Gần ADO.NET thuần |
-| Hợp với | CRUD, nghiệp vụ nhiều bảng, ghi dữ liệu | Query đọc phức tạp, báo cáo, chỗ cần tốc độ tối đa |
-
-```mermaid
-flowchart TD
-    Q["Cần truy cập dữ liệu"] --> W{"Ghi dữ liệu / CRUD / nghiệp vụ?"}
-    W -->|"có"| EF["EF Core"]
-    W -->|"không, chỉ đọc"| R{"Query phức tạp, báo cáo, cực nóng?"}
-    R -->|"không"| EFN["EF Core + AsNoTracking / Select"]
-    R -->|"có"| M{"Đo rồi, EF vẫn chậm hoặc SQL khó viết bằng LINQ?"}
-    M -->|"có"| DP["Dapper"]
-    M -->|"chưa đo"| EFN
+```powershell
+# trong src/09_Orm_WebApi
+dotnet ef migrations add InitialCreate
+dotnet ef database update
+# migration thứ hai rồi rollback
+dotnet ef migrations add AddPriority
+dotnet ef migrations list
+dotnet ef database update
+dotnet ef migrations remove          # thử khi đã áp dụng → bị từ chối
+dotnet ef database update InitialCreate
+dotnet ef migrations remove          # giờ mới được
 ```
 
-> Hai cái dùng chung được trong một project: EF Core cho ghi + CRUD, Dapper cho vài query đọc nặng (CQRS kiểu nhẹ). Kết quả đo của mục: phần lớn "EF chậm" là do **tracking** — `AsNoTracking` chỉ chậm hơn Dapper ~15% với list lớn.
+**Kết quả đo thật**
 
----
+| Thử | Kết quả |
+|---|---|
+| Bảng sau `database update` đầu | `Todos`, `__EFMigrationsHistory`, `__EFMigrationsLock`, `sqlite_sequence` (SQLite lưu giá trị `AUTOINCREMENT`) |
+| Tắt app chạy lại, GET danh sách | Còn dữ liệu; Id mới tiếp tục từ giá trị lớn nhất **từng có** — `AUTOINCREMENT` không dùng lại Id đã xóa |
+| `migrations remove` khi `AddPriority` đã áp dụng | `The migration '..._AddPriority' has already been applied to the database. Revert it and try again. ...` |
+| `database update InitialCreate` | `Down` → `DropColumn` → SQLite dựng lại bảng, cột `Priority` mất cùng dữ liệu; `migrations list`: `InitialCreate`, `AddPriority (Pending)` |
+| PUT bằng `Update(input)` với id `99999` | **500** `DbUpdateConcurrencyException ... affected 0 row(s)` |
+| POST body có `"id": 1` đã tồn tại | **500** UNIQUE constraint ([5](#5-dto-và-overposting)) |
 
-## 8. N+1 trong API
+→ README [3.A](README.md#a-api-todo-trên-ef-core-migration-và-rollback-buổi-23)
 
-### 8.1 Dấu hiệu
+## 15. Buổi 24: sửa N+1, Dapper và đo
 
-1 query lấy danh sách + 1 query cho mỗi dòng. Log SQL thấy **cùng một câu lặp lại** chỉ khác tham số. Ở mục này: 50 category → **51** câu SQL.
+**Mục tiêu** — bảng so sánh EF Core (tracking / `AsNoTracking`) và Dapper trên cùng dữ liệu.
+
+| Endpoint | Làm gì |
+|---|---|
+| `POST api/dev/seed` | **Xóa sạch** Todos / Categories rồi sinh 50 × 40 = 2000 todo |
+| `GET api/categories/summary` | Thống kê theo category (ban đầu là bản N+1) |
+| `GET api/bench?iterations=100` | Chạy nháp mỗi cách một lần rồi đo trung bình, mỗi lần một scope mới (như một request) |
+
+**Kết quả đo thật** — Release, tắt log SQL, `iterations=100`, SQLite, 2000 todo / 50 category:
+
+| Kịch bản | Số dòng | EF tracking (ms) | EF AsNoTracking (ms) | Dapper (ms) |
+|---|---|---|---|---|
+| Danh sách todo | 2000 | 4.35 | 2.32 | 1.98 |
+| Todo theo id | 1 | — | 0.161 | 0.023 |
+| Thống kê — N+1 | 50 | — | 6.61 | — |
+| Thống kê — 1 query | 50 | — | 0.542 | 0.438 |
+
+**Rút ra**
+- Tracking ≈ **×2** so với `AsNoTracking` (tạo snapshot, đăng ký 2000 entity). Lúc soạn bài có lần đo ra ~×6 — số dao động theo GC, luôn chạy nhiều lần.
+- `AsNoTracking` chỉ chậm hơn Dapper ~**15%** với list lớn → phần lớn "EF chậm" là do tracking.
+- Query nhỏ (theo id) chênh lớn nhất về tỉ lệ (~×7) vì chi phí cố định của EF (tạo `DbContext`, dựng query) — nhưng đều < 1 ms.
+- N+1 ≈ **×12** so với 1 query, tăng tuyến tính theo số dòng.
+- Quên alias `AS Total` trong Dapper → **không lỗi**, `Total` = 0.
+- Bench khi log SQL còn bật → EF chậm ~**gấp đôi** (danh sách tracking 17.9 → 10.5 ms khi tắt log), Dapper không bị ảnh hưởng → so sánh lệch.
+
+→ README [3.B](README.md#b-dapper-sửa-n1-và-đo-hiệu-năng-buổi-24), [2.F](README.md#f-ef-core-hay-dapper-buổi-24)
+
+## 16. Đo hiệu năng
+
+**Stopwatch** (đo nhanh trong app — như `BenchController`)
 
 ```csharp
-// N+1 (EfQueries.GetSummaryNPlusOneAsync)
-var categories = await db.Categories.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
-foreach (var c in categories)
-{
-    var todos = await db.Todos.AsNoTracking().Where(t => t.CategoryId == c.Id).ToListAsync();
-    // ... đếm Total, Done
-}
-```
-
-### 8.2 Sửa — dữ liệu mẫu và kết quả
-
-**Categories**
-
-| Id | Name |
-|---|---|
-| 1 | Work |
-| 2 | Home |
-| 3 | Empty |
-
-**Todos**
-
-| Id | Title | IsDone | CategoryId |
-|---|---|---|---|
-| 1 | Viết báo cáo | 1 | 1 |
-| 2 | Họp team | 0 | 1 |
-| 3 | Đi chợ | 1 | 2 |
-
-**EF Core — projection (1 query)**
-```csharp
-var result = await db.Categories.OrderBy(c => c.Id).Select(c => new CategorySummary
-{
-    Id = c.Id,
-    Name = c.Name,
-    Total = c.Todos.Count,
-    Done = c.Todos.Count(t => t.IsDone)
-}).ToListAsync();
-```
-
-```sql
--- SQL EF sinh ra
-SELECT "c"."Id", "c"."Name", (
-    SELECT COUNT(*) FROM "Todos" AS "t" WHERE "c"."Id" = "t"."CategoryId") AS "Total", (
-    SELECT COUNT(*) FROM "Todos" AS "t0" WHERE "c"."Id" = "t0"."CategoryId" AND "t0"."IsDone") AS "Done"
-FROM "Categories" AS "c"
-ORDER BY "c"."Id"
-```
-
-**Dapper — JOIN + GROUP BY (1 query)**
-```sql
-SELECT c.Id, c.Name,
-       COUNT(t.Id) AS Total,
-       COALESCE(SUM(t.IsDone), 0) AS Done
-FROM Categories c
-LEFT JOIN Todos t ON t.CategoryId = c.Id
-GROUP BY c.Id, c.Name
-ORDER BY c.Id;
-```
-
-**Kết quả** (cả hai cách)
-
-| Id | Name | Total | Done |
-|---|---|---|---|
-| 1 | Work | 2 | 1 |
-| 2 | Home | 1 | 1 |
-| 3 | Empty | 0 | 0 |
-
-> `LEFT JOIN` để giữ category không có todo. `COUNT(*)` sẽ ra **1** cho `Empty` (đếm dòng NULL của LEFT JOIN) → phải `COUNT(t.Id)`. `SUM` trên toàn NULL ra `NULL` → `COALESCE(..., 0)`.
-
-| Cách sửa | Khi nào |
-|---|---|
-| Projection `Select` | Cần vài cột / số tổng hợp — tốt nhất cho API đọc |
-| `Include` | Cần entity con đầy đủ (để sửa, hoặc trả cả graph) |
-| SQL `JOIN` + `GROUP BY` (Dapper) | Báo cáo, tự kiểm soát SQL |
-
----
-
-## 9. SQL injection
-
-Nối chuỗi input vào SQL → input trở thành **lệnh**. Tham số → database coi input là **dữ liệu**.
-
-```csharp
-// SAI
-var sql = $"SELECT * FROM Todos WHERE Title = '{title}'";
-await conn.QueryAsync<TodoItem>(sql);
-
-// ĐÚNG
-await conn.QueryAsync<TodoItem>("SELECT * FROM Todos WHERE Title = @Title", new { Title = title });
-```
-
-**Ví dụ** — `title = x' OR '1'='1`:
-
-```sql
--- Chuỗi tự nối thành
-SELECT * FROM Todos WHERE Title = 'x' OR '1'='1'
-```
-
-| Cách | Kết quả |
-|---|---|
-| Nối chuỗi | Trả **mọi dòng** (điều kiện luôn đúng) |
-| Tham số `@Title` | 0 dòng — tìm todo có tiêu đề đúng bằng chuỗi `x' OR '1'='1` |
-
-| API | An toàn? |
-|---|---|
-| EF LINQ | Có — luôn tham số hóa |
-| EF `FromSql($"...")`, `ExecuteSqlAsync($"...")` | Có — giá trị nội suy thành tham số |
-| EF `FromSqlRaw("..." + input)` | **Không** |
-| Dapper `@Param` + object | Có |
-| Dapper chuỗi tự nối / `$"..."` | **Không** — Dapper không tự bảo vệ |
-
-> Tên bảng, tên cột, `ORDER BY` động không tham số hóa được → so với **whitelist** (`switch` trên giá trị cho phép). Validate input là lớp phụ, không thay được tham số.
-
----
-
-## 10. Đo hiệu năng
-
-### 10.1 Stopwatch (đo nhanh trong app — như `BenchController`)
-
-```csharp
-await RunInScope(run);                       // chạy nháp: JIT, mở pool, EF biên dịch query
+await RunInScope(run); // chạy nháp: JIT, mở pool, EF biên dịch query
 var sw = Stopwatch.StartNew();
 for (var i = 0; i < iterations; i++)
 {
-    await RunInScope(run);                   // mỗi lần một scope = một request
+    await RunInScope(run); // mỗi lần một scope = một request
 }
 var avgMs = sw.Elapsed.TotalMilliseconds / iterations;
-```
 
-```csharp
 // .NET 7+: không cần tạo object Stopwatch
 var start = Stopwatch.GetTimestamp();
 await DoWorkAsync();
 var elapsed = Stopwatch.GetElapsedTime(start);
 ```
 
-### 10.2 BenchmarkDotNet (đo nghiêm túc)
-
-Tự chạy warmup, nhiều lần lặp, tính trung bình + sai số + bộ nhớ cấp phát.
+**BenchmarkDotNet** (đo nghiêm túc) — tự warmup, nhiều lần lặp, tính trung bình + sai số + bộ nhớ cấp phát.
 
 ```powershell
 dotnet new console -n OrmBench
@@ -694,8 +834,6 @@ public class TodoListBench
 BenchmarkRunner.Run<TodoListBench>();
 ```
 
-> Benchmark `EfTracking` dùng chung một `_db`: từ lần thứ 2, entity đã được track → đo sai. Benchmark tracking thật thì tạo context mới mỗi lần hoặc `ChangeTracker.Clear()`.
-
 | Cột kết quả | Nghĩa |
 |---|---|
 | `Mean` | Thời gian trung bình |
@@ -703,110 +841,138 @@ BenchmarkRunner.Run<TodoListBench>();
 | `Ratio` | So với benchmark `Baseline` |
 | `Allocated` | Bộ nhớ cấp phát mỗi lần (cần `[MemoryDiagnoser]`) |
 
-### 10.3 Kết quả đo ở mục này
-
-Release, tắt log SQL, `iterations=100`, SQLite, 2000 todo / 50 category:
-
-| Kịch bản | Số dòng | EF tracking (ms) | EF AsNoTracking (ms) | Dapper (ms) |
-|---|---|---|---|---|
-| Danh sách todo | 2000 | 4.35 | 2.32 | 1.98 |
-| Todo theo id | 1 | — | 0.161 | 0.023 |
-| Thống kê — N+1 | 50 | — | 6.61 | — |
-| Thống kê — 1 query | 50 | — | 0.542 | 0.438 |
-
-Rút ra: tracking ≈ ×2; N+1 ≈ ×12 và tệ dần theo dữ liệu; EF có chi phí cố định mỗi query nên chênh lệch tỉ lệ lớn nhất ở query nhỏ (nhưng vẫn < 1 ms).
-
-### 10.4 Quy tắc đo
+**Quy tắc đo**
 
 | Làm | Không làm |
 |---|---|
 | `-c Release` | Đo bản Debug |
 | Chạy nháp trước, lấy trung bình nhiều lần | Lấy số lần chạy đầu (JIT, mở connection) |
-| Tắt log SQL (`Database.Command` → `Warning`) | Đo khi log console bật — EF chậm gấp đôi, Dapper không bị → so sánh lệch |
+| Tắt log SQL (`Microsoft.EntityFrameworkCore.Database.Command` → `Warning`; config tự reload) | Đo khi log console bật — EF chậm gấp đôi, Dapper không bị → so sánh lệch |
 | So **tỉ lệ**, ghi rõ điều kiện đo | So số tuyệt đối giữa các máy |
 | Đo trước khi tối ưu | Đoán "EF chậm" rồi viết lại bằng Dapper |
 
----
+**Lưu ý** — Benchmark `EfTracking` dùng chung một `_db`: từ lần thứ 2 entity đã được track → đo sai. Benchmark tracking thật thì tạo context mới mỗi lần hoặc `ChangeTracker.Clear()`.
 
-## 11. Bẫy hay gặp
-
-- **Inject `DbContext` vào Singleton** — captive dependency, Development không khởi động được → service dùng context đăng ký Scoped; Singleton thì `IServiceScopeFactory` / `IDbContextFactory` ([README 4.A](README.md#a-inject-dbcontext-vào-service-singleton-buổi-23)).
-- **`Update()` entity client gửi với id không tồn tại** — `DbUpdateConcurrencyException` → 500, ghi đè mọi cột → tìm trước rồi gán, hoặc `ExecuteUpdateAsync` + kiểm tra số dòng ([README 4.B](README.md#b-update-với-entity-tự-tạo-cho-id-không-tồn-tại-buổi-23)).
-- **Xóa migration đã áp dụng** — `remove` bị từ chối, xóa tay thì lệch → rollback trước; đã lên DB dùng chung thì tạo migration mới ([README 4.C](README.md#c-migrations-remove--xóa-file-migration-đã-áp-dụng-buổi-23)).
-- **Rollback làm mất dữ liệu** — `Down` của thêm cột là `DropColumn` → đọc `Down`, backup, review bằng `migrations script` ([README 4.D](README.md#d-rollback-làm-mất-dữ-liệu-buổi-23)).
-- **Client tự gửi `id` khi POST** — EF `INSERT` đúng Id đó, trùng → 500 → `todo.Id = 0` hoặc nhận DTO không có `Id` ([README 4.E](README.md#e-client-tự-gửi-id-khi-post-buổi-23-gặp-khi-làm-bài)).
-- **Đo khi log SQL bật / bản Debug / lần chạy đầu** — kết luận sai "EF chậm" → Release, tắt log, chạy nháp, BenchmarkDotNet ([README 4.F](README.md#f-đo-hiệu-năng-khi-log-sql-còn-bật--bản-debug--lần-chạy-đầu-buổi-24)).
-- **Nối chuỗi vào SQL** — SQL injection → tham số `@Ten` ([README 4.G](README.md#g-nối-chuỗi-vào-sql-buổi-24)).
-- **Tên cột không khớp property (Dapper)** — bỏ qua im lặng, giá trị mặc định → alias `AS`, liệt kê cột rõ ràng ([README 4.H](README.md#h-tên-cột-không-khớp-tên-property-buổi-24)).
-- **Map `record` với SQLite** — `Int64` không khớp constructor `int` → class có setter hoặc tham số `long` ([README 4.I](README.md#i-map-vào-record--constructor-với-sqlite-buổi-24)).
-- **Trả entity có navigation ra JSON** — vòng lặp `Category → Todos → Category`, lộ dữ liệu → DTO, hoặc `[JsonIgnore]` như `TodoItem.Category`.
-- **Query không `OrderBy`** — thứ tự kết quả không được đảm bảo, phân trang sai → luôn `OrderBy` theo khóa.
-- **`COUNT(*)` với `LEFT JOIN`** — category rỗng ra 1 → `COUNT(t.Id)`.
-- **Gọi `.Result` / `.Wait()` trên query async** — chặn thread, nguy cơ deadlock → `await` suốt chuỗi.
-- **`Task.WhenAll` nhiều query trên cùng `DbContext`** — `A second operation was started...` → tuần tự, hoặc mỗi task một context từ factory.
-- **Dapper: mở transaction nhưng quên truyền `tx`** — lệnh chạy ngoài transaction / lỗi → luôn truyền `transaction: tx`.
+→ README [4.F](README.md#f-đo-hiệu-năng-khi-log-sql-còn-bật--bản-debug--lần-chạy-đầu-buổi-24)
 
 ---
 
-## 12. Câu hỏi phỏng vấn hay gặp
+## 17. EF Core hay Dapper
 
-**Câu 1: `DbContext` nên đăng ký lifetime gì? Vì sao?**
-Scoped (mặc định của `AddDbContext`): một request = một context = một unit of work. `DbContext` không thread-safe và Change Tracker giữ mọi entity đã nạp, nên không được sống lâu hay dùng chung giữa các request.
-Inject vào Singleton là captive dependency; Development báo `Cannot consume scoped service ... from singleton`. → xem [mục 1](#1-dbcontext-trong-di)
+| | EF Core | Dapper |
+|---|---|---|
+| Viết SQL | EF sinh từ LINQ | Tự viết |
+| Kiểm tra lúc compile | Có (LINQ, tên property) | Không — sai tên cột chỉ lộ lúc chạy |
+| Change Tracker, `SaveChanges` | Có | Không — ghi bằng `ExecuteAsync` |
+| Migration, quan hệ, `Include` | Có | Không (tự JOIN + multi-mapping `splitOn`) |
+| Đổi database | Đổi provider, LINQ giữ nguyên | Viết lại SQL theo dialect |
+| Overhead | Lớn hơn (dựng query, tracking) | Gần ADO.NET thuần |
+| Hợp với | CRUD, nghiệp vụ nhiều bảng, ghi dữ liệu, team ít SQL | Query đọc phức tạp, báo cáo, chỗ cần tốc độ tối đa |
 
-**Câu 2: Trong `BackgroundService` (Singleton) muốn dùng `DbContext` thì làm thế nào?**
-Inject `IServiceScopeFactory`, mỗi lần làm việc thì `CreateAsyncScope()` rồi lấy `DbContext` từ scope đó. Cần nhiều context chạy song song thì dùng `IDbContextFactory<T>` (`AddDbContextFactory`). → xem [mục 1](#1-dbcontext-trong-di)
+```mermaid
+flowchart TD
+    Q["Cần truy cập dữ liệu"] --> W{"Ghi dữ liệu / CRUD / nghiệp vụ?"}
+    W -->|"có"| EF["EF Core"]
+    W -->|"không, chỉ đọc"| R{"Query phức tạp, báo cáo, cực nóng?"}
+    R -->|"không"| EFN["EF Core + AsNoTracking / Select"]
+    R -->|"có"| M{"Đo rồi, EF vẫn chậm hoặc SQL khó viết bằng LINQ?"}
+    M -->|"có"| DP["Dapper"]
+    M -->|"chưa đo"| EFN
+```
 
-**Câu 3: `AsNoTracking` là gì, khi nào dùng?**
-Query không đưa entity vào Change Tracker → nhanh hơn, ít bộ nhớ hơn. Dùng cho query chỉ đọc (GET list, báo cáo).
-Kết quả đo ở mục này với 2000 dòng: tracking 4.35 ms, `AsNoTracking` 2.32 ms, Dapper 1.98 ms → phần lớn "EF chậm" là do tracking. → xem [mục 10](#10-đo-hiệu-năng)
+Hai cái dùng chung được trong một project: EF Core cho ghi + CRUD, Dapper cho vài query đọc nặng (CQRS kiểu nhẹ), cùng connection qua `db.Database.GetDbConnection()`. EF cũng có raw SQL (`FromSql`, `SqlQuery<T>`) cho chỗ LINQ khó viết mà không cần thêm Dapper.
 
-**Câu 4: Vì sao API nên nhận / trả DTO thay vì entity?**
-- Nhận entity → **overposting**: client gửi được cả `id`, `categoryId`… mà bạn không muốn cho sửa.
-- Trả entity → lộ cột nội bộ, vòng lặp navigation khi serialize JSON (`Category → Todos → Category`).
-- DTO tách hợp đồng API khỏi schema DB, đổi DB không làm vỡ client.
-→ xem [mục 2](#2-crud-web-api-async-với-ef-core)
+→ README [2.F](README.md#f-ef-core-hay-dapper-buổi-24)
 
-**Câu 5: Cập nhật một entity trong EF Core có những cách nào?**
-- Tracked: tìm → gán property → `SaveChangesAsync`; chỉ `UPDATE` cột đổi, biết được 404. Dùng cho PUT thông thường.
-- `Update(entity)`: `UPDATE` mọi cột; id không tồn tại → `DbUpdateConcurrencyException`.
-- `ExecuteUpdateAsync`: một lệnh `UPDATE` chạy ngay, bỏ qua Change Tracker và interceptor, trả số dòng → hợp cập nhật hàng loạt.
-→ xem [mục 3](#3-chiến-lược-cập-nhật-và-xóa)
+## 18. Lệnh dotnet ef
 
-**Câu 6: Vì sao web API nên dùng async (`ToListAsync`, `SaveChangesAsync`)? Gọi `.Result` có sao không?**
-Async giải phóng thread về thread pool trong lúc chờ I/O → server phục vụ được nhiều request hơn với cùng số thread. Nên truyền `CancellationToken` để hủy query khi client ngắt.
-`.Result` / `.Wait()` chặn thread, có nguy cơ deadlock và cạn thread pool → `await` suốt chuỗi. → xem [mục 2](#2-crud-web-api-async-với-ef-core)
+Chạy trong thư mục project (hoặc thêm `--project`, `--startup-project`).
 
-**Câu 7: Chạy `Task.WhenAll` hai query trên cùng một `DbContext` thì sao?**
-Lỗi `A second operation was started on this context instance...` vì `DbContext` không thread-safe. Sửa: chạy tuần tự, hoặc mỗi task một context riêng lấy từ `IDbContextFactory`. → xem [mục 11](#11-bẫy-hay-gặp)
+| Lệnh | Làm gì |
+|---|---|
+| `dotnet ef migrations add <Tên>` | So model với snapshot → sinh migration (`Up` / `Down`) + cập nhật snapshot. Chưa đụng DB |
+| `dotnet ef migrations list` | Liệt kê, cái chưa áp dụng có `(Pending)` |
+| `dotnet ef database update` | Chạy `Up` của migration pending, ghi `__EFMigrationsHistory` |
+| `dotnet ef database update <Tên>` | Rollback: chạy `Down` các migration **sau** `<Tên>` |
+| `dotnet ef database update 0` | Rollback hết — chỉ còn bảng hệ thống |
+| `dotnet ef migrations remove` | Xóa migration cuối **chưa áp dụng** + khôi phục snapshot |
+| `dotnet ef migrations script -i -o migrate.sql` | Script idempotent cho production |
+| `dotnet ef migrations bundle --self-contained -o efbundle` | File chạy độc lập cho pipeline |
+| `dotnet ef migrations has-pending-model-changes` (EF 8+) | CI: model đổi mà quên tạo migration? |
+| `dotnet ef ... -v` | Log chi tiết (thấy SQL dựng lại bảng của SQLite) |
+| `dotnet tool update -g dotnet-ef` | Cập nhật tool cho khớp runtime |
 
-**Câu 8: N+1 là gì? Phát hiện và sửa thế nào?**
-1 query lấy danh sách + 1 query cho mỗi dòng. Dấu hiệu: log SQL thấy cùng một câu lặp lại chỉ khác tham số. Ở mục này 50 category → 51 câu SQL, chậm ~×12 so với 1 query (6.61 ms vs 0.542 ms).
-Sửa: projection `Select` (tốt nhất cho API đọc), `Include` khi cần entity con đầy đủ, hoặc `JOIN` + `GROUP BY` bằng SQL. → xem [mục 8](#8-n1-trong-api)
+## 19. Exception và mã lỗi theo database
 
-**Câu 9: EF Core và Dapper khác nhau thế nào? Khi nào dùng Dapper?**
-EF Core: LINQ kiểm tra lúc compile, Change Tracker, migration, quan hệ, đổi DB dễ. Dapper: micro-ORM, tự viết SQL, map kết quả, gần ADO.NET thuần, sai tên cột chỉ lộ lúc chạy.
-Mặc định dùng EF cho ghi / CRUD; Dapper cho query đọc phức tạp, báo cáo, chỗ đã **đo** thấy EF chậm. Hai cái dùng chung một project được. → xem [mục 7](#7-ef-core-hay-dapper)
+| Database | Lớp exception (inner) | Unique | FK |
+|---|---|---|---|
+| SQLite | `SqliteException` | `SqliteErrorCode` 19 (`SQLITE_CONSTRAINT` — gồm cả FK, NOT NULL) | 19 |
+| SQL Server | `SqlException` | `Number` 2627 / 2601 | 547 |
+| PostgreSQL | `PostgresException` | `SqlState` `"23505"` | `"23503"` |
 
-**Câu 10: SQL injection là gì? EF Core và Dapper có tự chống không?**
-Nối chuỗi input vào SQL → input thành lệnh (`x' OR '1'='1` trả mọi dòng). Chống bằng tham số: database coi input là dữ liệu.
-- EF LINQ, `FromSql($"...")`, `ExecuteSqlAsync($"...")`: an toàn (nội suy thành tham số). `FromSqlRaw("..." + input)`: không an toàn.
-- Dapper chỉ an toàn khi dùng `@Param`; tự nối chuỗi thì Dapper không bảo vệ.
-- Tên cột / `ORDER BY` động không tham số hóa được → so với whitelist.
-→ xem [mục 9](#9-sql-injection)
+| Exception EF | Trả về |
+|---|---|
+| `DbUpdateConcurrencyException` | 404 (không tồn tại) / 409 (token lệch) |
+| `DbUpdateException` + unique | 409 |
+| `DbUpdateException` + FK | 400 / 422 |
+| `A second operation was started on this context instance` | Lỗi code: dùng context song song |
 
-**Câu 11: Migration trên production nên chạy thế nào? Có nên gọi `Database.Migrate()` lúc app khởi động?**
-`MigrateAsync()` lúc khởi động tiện cho Dev / demo / app một instance, nhưng app cần quyền DDL, nhiều instance có thể tranh nhau, migrate lỗi thì app không lên.
-Production: sinh `migrations script -i` (idempotent, DBA review được) hoặc `migrations bundle` rồi chạy trong bước deploy, trước khi deploy app mới. → xem [mục 5](#5-migration-trong-vòng-đời-ứng-dụng)
+## 20. Bẫy hay gặp
 
-**Câu 12: Migration đã lên production bị sai thì làm gì?**
-Không xóa migration đã áp dụng. Tạo migration mới để sửa. Trước khi rollback phải đọc `Down`: ví dụ `DropColumn` làm mất dữ liệu cột. Migration chưa lên DB dùng chung thì `database update <TênTrước>` + `migrations remove` thoải mái. → xem [mục 5](#5-migration-trong-vòng-đời-ứng-dụng)
+| Triệu chứng | Nguyên nhân | Cách sửa | README |
+|---|---|---|---|
+| App không khởi động: `Cannot consume scoped service 'AppDbContext' from singleton` | Inject `DbContext` vào Singleton (captive dependency) | Service đăng ký Scoped; Singleton dùng `IServiceScopeFactory` / `IDbContextFactory` | [4.A](README.md#a-inject-dbcontext-vào-service-singleton-buổi-23) |
+| PUT id không tồn tại → 500 `DbUpdateConcurrencyException`, cột bị ghi đè | `Update()` entity client gửi | Tìm trước rồi gán, hoặc `ExecuteUpdateAsync` + kiểm tra số dòng | [4.B](README.md#b-update-với-entity-tự-tạo-cho-id-không-tồn-tại-buổi-23) |
+| `migrations remove` bị từ chối / DB lệch code | Xóa migration đã áp dụng | Rollback trước; đã lên DB dùng chung thì tạo migration mới | [4.C](README.md#c-migrations-remove--xóa-file-migration-đã-áp-dụng-buổi-23) |
+| Mất dữ liệu cột sau rollback | `Down` = `DropColumn` (SQLite dựng lại bảng) | Đọc `Down`, backup, review `migrations script` | [4.D](README.md#d-rollback-làm-mất-dữ-liệu-buổi-23) |
+| Client chọn được Id; trùng Id → 500 | POST thẳng entity có `id` | `todo.Id = 0` hoặc DTO không có `Id` | [4.E](README.md#e-client-tự-gửi-id-khi-post-buổi-23-gặp-khi-làm-bài) |
+| Kết luận "EF chậm hơn nhiều" | Đo khi log SQL bật / Debug / lần chạy đầu | Release, tắt log, chạy nháp, BenchmarkDotNet | [4.F](README.md#f-đo-hiệu-năng-khi-log-sql-còn-bật--bản-debug--lần-chạy-đầu-buổi-24) |
+| `x' OR '1'='1` trả mọi dòng | Nối chuỗi vào SQL | Tham số `@Ten` | [4.G](README.md#g-nối-chuỗi-vào-sql-buổi-24) |
+| Property Dapper = 0 / rỗng, không exception | Tên cột không khớp property | Alias `AS`, liệt kê cột rõ ràng | [4.H](README.md#h-tên-cột-không-khớp-tên-property-buổi-24) |
+| `A parameterless default constructor or one matching signature (System.Int64 ...)` | Map `record` với SQLite (`Int64` ≠ `int`) | Class có setter hoặc tham số `long` | [4.I](README.md#i-map-vào-record--constructor-với-sqlite-buổi-24) |
+| JSON lặp vô hạn / lộ dữ liệu | Trả entity có navigation | DTO, hoặc `[JsonIgnore]` | — |
+| Phân trang lặp / sót dòng | Query không `OrderBy` | Luôn `OrderBy` theo khóa | — |
+| Category rỗng có `Total = 1` | `COUNT(*)` với `LEFT JOIN` | `COUNT(t.Id)` | — |
+| Thread pool cạn, deadlock | `.Result` / `.Wait()` trên query async | `await` suốt chuỗi | — |
+| `A second operation was started on this context instance` | `Task.WhenAll` nhiều query trên cùng context | Tuần tự, hoặc mỗi task một context từ factory | — |
+| Lệnh Dapper chạy ngoài transaction / lỗi | Mở transaction nhưng quên truyền `tx` | Luôn `transaction: tx` | — |
+| Thay đổi của `ExecuteUpdate` bị ghi đè | Trộn `ExecuteUpdate` với entity đang track rồi `SaveChanges` | Không trộn; hoặc nạp lại entity | — |
 
-**Câu 13: Hai request cùng tạo bản ghi trùng giá trị unique, xử lý thế nào?**
-Kiểm tra trước bằng `AnyAsync` để trả lỗi rõ ràng, **và** vẫn giữ unique index trong DB, bắt `DbUpdateException` có inner là lỗi unique (SQL Server 2627 / 2601, PostgreSQL `23505`, SQLite 19) → trả 409. Chỉ kiểm tra trước thì hai request chen nhau vẫn lọt. → xem [mục 4](#4-xử-lý-lỗi-database-trong-api)
+## 21. Câu hỏi phỏng vấn
 
-**Câu 14: Dùng Dapper với transaction cần lưu ý gì?**
-Connection phải mở sẵn, `BeginTransactionAsync()`, và **mọi lệnh phải truyền `transaction: tx`**; quên truyền thì lệnh chạy ngoài transaction hoặc provider báo lỗi. Không `Commit` thì dispose tự rollback. → xem [mục 6](#6-dapper)
+1. **`DbContext` nên đăng ký lifetime gì? Vì sao?** Scoped (mặc định của `AddDbContext`): một request = một context = một unit of work. Không thread-safe, Change Tracker giữ mọi entity → không được sống lâu hay dùng chung. Inject vào Singleton là captive dependency. → [1](#1-dbcontext-trong-di-và-lifetime-scoped)
+2. **`BackgroundService` muốn dùng `DbContext`?** Inject `IServiceScopeFactory`, mỗi lần làm việc `CreateAsyncScope()` rồi lấy context; cần nhiều context song song thì `IDbContextFactory<T>`. → [3](#3-dbcontext-ngoài-request)
+3. **`AddDbContextPool` khác `AddDbContext`?** Pool tái dùng instance context (mặc định tối đa 1024), giảm chi phí khởi tạo ở tải cao; khác connection pool của driver. Không giữ state theo request trong context. → [3](#3-dbcontext-ngoài-request)
+4. **`AsNoTracking` là gì, khi nào dùng?** Query không đưa entity vào Change Tracker → nhanh, ít bộ nhớ; dùng cho query chỉ đọc. Đo ở mục này (2000 dòng): tracking 4.35 ms, `AsNoTracking` 2.32 ms, Dapper 1.98 ms. → [15](#15-buổi-24-sửa-n1-dapper-và-đo)
+5. **Vì sao API nhận / trả DTO thay vì entity?** Chống overposting (client gửi `id`, trường cấm), không lộ cột nội bộ, tránh vòng lặp navigation, tách hợp đồng API khỏi schema. → [5](#5-dto-và-overposting)
+6. **Cập nhật entity trong EF Core có những cách nào?** Tracked (tìm → gán → `SaveChanges`, chỉ cột đổi, biết 404); `Update()` (mọi cột, id không có → `DbUpdateConcurrencyException`); `Attach` + `IsModified`; `ExecuteUpdateAsync` (1 lệnh ngay, bỏ qua Change Tracker, trả số dòng). → [7](#7-chiến-lược-cập-nhật-và-xóa)
+7. **`ExecuteUpdate` / `ExecuteDelete` cần lưu ý gì?** Chạy ngay, không đồng bộ entity đang track, không tự mở transaction, không áp concurrency token, không chạy SaveChanges interceptor. → [7](#7-chiến-lược-cập-nhật-và-xóa)
+8. **Vì sao web API nên async? Gọi `.Result` có sao?** Async trả thread về pool khi chờ I/O → phục vụ nhiều request hơn; truyền `CancellationToken`. `.Result` chặn thread, nguy cơ deadlock / cạn pool. → [4](#4-crud-async-với-ef-core)
+9. **`Task.WhenAll` hai query trên cùng `DbContext`?** Lỗi `A second operation was started...` vì không thread-safe. Tuần tự, hoặc mỗi task một context từ factory. → [1](#1-dbcontext-trong-di-và-lifetime-scoped)
+10. **Hai request cùng tạo bản ghi trùng unique?** Kiểm tra trước (`AnyAsync`) cho thông báo rõ **và** giữ unique index + bắt `DbUpdateException` (SQLite 19, SQL Server 2627 / 2601, PG `23505`) → 409. → [8](#8-lỗi-database-và-xung-đột)
+11. **Hai người cùng sửa một bản ghi (lost update)?** Optimistic concurrency: token (`[Timestamp]` rowversion, hoặc `[ConcurrencyCheck]` tự quản ở SQLite) → lệch thì `DbUpdateConcurrencyException` → 409. → [8](#8-lỗi-database-và-xung-đột)
+12. **Offset hay keyset pagination?** Offset nhảy trang được nhưng trang sâu chậm, dễ lặp / sót khi dữ liệu đổi; keyset (`Where Id > last`) nhanh đều nhờ index, chỉ đi trang kế. → [6](#6-phân-trang-và-lọc)
+13. **N+1 là gì? Phát hiện và sửa?** 1 query danh sách + 1 query mỗi dòng; log SQL thấy câu lặp lại. Mục này: 50 category → 51 câu, chậm ~×12 (6.61 vs 0.542 ms). Sửa: projection `Select`, `Include`, hoặc `JOIN` + `GROUP BY`. → [11](#11-n1-trong-api)
+14. **EF Core và Dapper khác nhau? Khi nào dùng Dapper?** EF: LINQ kiểm tra lúc compile, tracking, migration, quan hệ. Dapper: tự viết SQL, gần ADO.NET, sai tên cột lộ lúc chạy. Mặc định EF; Dapper cho query đọc nặng đã **đo** thấy chậm. Dùng chung được. → [17](#17-ef-core-hay-dapper)
+15. **SQL injection? EF Core và Dapper có tự chống không?** Nối chuỗi → input thành lệnh. EF LINQ / `FromSql($"...")` an toàn, `FromSqlRaw` với chuỗi nối thì không; Dapper chỉ an toàn khi dùng `@Param`. Tên cột động → whitelist. → [12](#12-sql-injection)
+16. **Migration trên production chạy thế nào? Có nên `Migrate()` lúc khởi động?** Tiện cho Dev / app một instance, nhưng cần quyền DDL, nhiều instance tranh nhau, lỗi thì app không lên. Production: `migrations script -i` hoặc `bundle` trong bước deploy. → [9](#9-migration-trong-vòng-đời-ứng-dụng)
+17. **Migration đã lên production bị sai?** Không xóa; tạo migration mới để sửa. Rollback thì đọc `Down` trước (`DropColumn` mất dữ liệu). Migration chỉ ở máy mình thì `database update <TênTrước>` + `remove`. → [9](#9-migration-trong-vòng-đời-ứng-dụng)
+18. **Dapper với transaction cần lưu ý gì?** Connection mở sẵn, `BeginTransactionAsync()`, **mọi lệnh truyền `transaction: tx`**; không `Commit` thì dispose tự rollback. → [13](#13-dapper-tham-số-ghi-join-transaction)
+19. **Đo hiệu năng query thế nào cho đáng tin?** Release, tắt log SQL, chạy nháp, lấy trung bình nhiều lần hoặc BenchmarkDotNet (`[MemoryDiagnoser]`); so tỉ lệ, ghi điều kiện đo. Log bật làm EF chậm gấp đôi. → [16](#16-đo-hiệu-năng)
 
-**Câu 15: Bạn đo hiệu năng một query thế nào để kết quả đáng tin?**
-Chạy bản Release, tắt log SQL, chạy nháp trước (JIT, mở pool), lấy trung bình nhiều lần, hoặc dùng BenchmarkDotNet (`[MemoryDiagnoser]`). So tỉ lệ và ghi rõ điều kiện đo. Đo khi log console bật làm EF chậm gấp đôi → kết luận sai. → xem [mục 10](#10-đo-hiệu-năng)
+## 22. Nguồn
+
+- DbContext lifetime, cấu hình, factory: https://learn.microsoft.com/en-us/ef/core/dbcontext-configuration/
+- Design-time DbContext (`dotnet ef` lấy context từ đâu): https://learn.microsoft.com/en-us/ef/core/cli/dbcontext-creation
+- Pooling, compiled query, connection pooling: https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics
+- Tracking vs no-tracking: https://learn.microsoft.com/en-us/ef/core/querying/tracking
+- `ExecuteUpdate` / `ExecuteDelete`: https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete
+- Concurrency conflicts: https://learn.microsoft.com/en-us/ef/core/saving/concurrency
+- Phân trang (offset vs keyset): https://learn.microsoft.com/en-us/ef/core/querying/pagination
+- Raw SQL và SQL injection: https://learn.microsoft.com/en-us/ef/core/querying/sql-queries
+- Migrations — quản lý và áp dụng: https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/managing · https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying
+- `dotnet ef` CLI: https://learn.microsoft.com/en-us/ef/core/cli/dotnet
+- SQLite provider, giới hạn `ALTER TABLE`: https://learn.microsoft.com/en-us/ef/core/providers/sqlite/limitations
+- Web API với EF Core (tutorial): https://learn.microsoft.com/en-us/aspnet/core/tutorials/first-web-api
+- Dapper: https://github.com/DapperLib/Dapper
+- BenchmarkDotNet: https://github.com/dotnet/BenchmarkDotNet

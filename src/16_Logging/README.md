@@ -353,7 +353,7 @@ if (routeValues.TryGetValue("id", out var ticketEventId) && ticketEventId != nul
 |---|---|
 | Database → bảng → dòng | Database → **collection** → **document** (BSON — JSON có thêm kiểu `ObjectId`, ngày, số nguyên / thực…) |
 | `CREATE TABLE` trước | Collection tự tạo khi ghi lần đầu; không schema |
-| Khóa chính tự chọn | `_id` bắt buộc, mặc định `ObjectId` (12 byte: thời gian + máy + bộ đếm) |
+| Khóa chính tự chọn | `_id` bắt buộc, mặc định `ObjectId` (12 byte: 4 byte thời gian + 5 byte ngẫu nhiên theo tiến trình + 3 byte bộ đếm) |
 | `WHERE attrs->>'genre' = 'rock'` | `Filter.Eq("attrs.genre", "rock")` — chấm vào field lồng nhau |
 | `CREATE INDEX` (B-tree, GIN) | `createIndex({"attrs.genre": 1})` — index trên **đường dẫn bất kỳ** trong document |
 | `EXPLAIN`: Seq Scan / Index Scan | `explain()`: **`COLLSCAN`** / **`IXSCAN`** |

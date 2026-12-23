@@ -201,7 +201,7 @@ Ghi đè thẳng property → bỏ qua quy tắc nghiệp vụ trong entity (`Pu
 
 `MapFrom` gọi service, tính giá, kiểm tra quyền → logic nằm trong cấu hình, khó tìm, khó test, khó debug (F12 không tới). Mapping chỉ chép / đổi hình dạng dữ liệu.
 
-### E. Nâng AutoMapper / MediatR lên v15+ mà không xem license (buổi 43)
+### E. Nâng AutoMapper lên v15+ / MediatR lên v13+ mà không xem license (buổi 43)
 
 Production không có key → vi phạm license (log chỉ cảnh báo, app vẫn chạy nên dễ không để ý). Kiểm tra điều kiện license, hoặc giữ v14 (MIT, không còn vá lỗi), hoặc chuyển Mapster / Mapperly / viết tay.
 

@@ -1,43 +1,73 @@
 # Databases: Relational, NoSQL, Search — Sổ tay tra cứu (Mục 15)
 
-> Ôn nhanh: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ. Bài học chi tiết và thực hành: [README.md](README.md).
->
-> SQL trong file: **PostgreSQL 18** (container `tickethub-db`, database thử `lab34`). Ví dụ kết quả đã chạy thật trên PostgreSQL 18.
+> **Dùng khi:** cần chọn database cho một nhu cầu, nhớ lại ACID / isolation / CAP, tra cú pháp `jsonb`, index, `EXPLAIN`, full-text search của PostgreSQL, khái niệm Elasticsearch, ôn phỏng vấn.
+> **Phiên bản:** PostgreSQL 18 (`postgres:18-alpine`, container `tickethub-db`, database thử `lab34`), extension `unaccent`. Elasticsearch chỉ học khái niệm (không chạy).
+> **Bài học đầy đủ + số đo thật:** [README.md](README.md) · **Lab:** [lab34/setup.sql](lab34/setup.sql) (bảng `events` 200.003 dòng).
 
 ## Mục lục
 
-- [1. Relational database](#1-relational-database)
-- [2. NoSQL và các họ](#2-nosql-và-các-họ)
-- [3. Nhất quán và mở rộng: ACID, BASE, CAP](#3-nhất-quán-và-mở-rộng-acid-base-cap)
-- [4. Schema lúc ghi và schema lúc đọc](#4-schema-lúc-ghi-và-schema-lúc-đọc)
-- [5. PostgreSQL jsonb](#5-postgresql-jsonb)
-- [6. Index và EXPLAIN](#6-index-và-explain)
-- [7. Tìm kiếm văn bản: LIKE và full-text search](#7-tìm-kiếm-văn-bản-like-và-full-text-search)
-- [8. Elasticsearch](#8-elasticsearch)
-- [9. Chọn database](#9-chọn-database)
-- [10. Lab và psql](#10-lab-và-psql)
-- [11. Bẫy hay gặp](#11-bẫy-hay-gặp)
-- [12. Câu hỏi phỏng vấn hay gặp](#12-câu-hỏi-phỏng-vấn-hay-gặp)
+- [0. Tra nhanh](#0-tra-nhanh)
+- **Khái niệm**
+  - [1. Relational database và chuẩn hóa](#1-relational-database-và-chuẩn-hóa)
+  - [2. Transaction: ACID, isolation level, MVCC](#2-transaction-acid-isolation-level-mvcc)
+  - [3. NoSQL và các họ](#3-nosql-và-các-họ)
+  - [4. BASE, CAP, PACELC](#4-base-cap-pacelc)
+  - [5. Scale: replication và sharding](#5-scale-replication-và-sharding)
+  - [6. Schema lúc ghi và schema lúc đọc](#6-schema-lúc-ghi-và-schema-lúc-đọc)
+  - [7. Inverted index](#7-inverted-index)
+- **Thực hành (PostgreSQL)**
+  - [8. jsonb](#8-jsonb)
+  - [9. Index trong PostgreSQL](#9-index-trong-postgresql)
+  - [10. Đọc EXPLAIN](#10-đọc-explain)
+  - [11. Full-text search](#11-full-text-search)
+  - [12. Tiếng Việt không dấu](#12-tiếng-việt-không-dấu)
+  - [13. Elasticsearch: khái niệm, mapping, query](#13-elasticsearch-khái-niệm-mapping-query)
+  - [14. Lab lab34 và psql](#14-lab-lab34-và-psql)
+- **Tra cứu**
+  - [15. Chọn database](#15-chọn-database)
+  - [16. Bảng so sánh nhanh](#16-bảng-so-sánh-nhanh)
+  - [17. Bẫy hay gặp](#17-bẫy-hay-gặp)
+  - [18. Câu hỏi phỏng vấn](#18-câu-hỏi-phỏng-vấn)
+  - [19. Nguồn](#19-nguồn)
 
 ---
 
-## 1. Relational database
+## 0. Tra nhanh
 
-### 1.1 Đặc điểm
+| Cần làm gì | Lệnh / API / cú pháp | Xem |
+|---|---|---|
+| Lọc `jsonb` theo cặp key–value, dùng được GIN | `where attrs @> '{"genre":"rock"}'` | [8](#8-jsonb) |
+| Lấy field `jsonb` dạng text | `attrs->>'genre'`, lồng: `attrs#>>'{sponsor,tier}'` | [8](#8-jsonb) |
+| Index cho `jsonb` | `create index ... using gin (attrs);` | [8](#8-jsonb) |
+| Index cho `attrs->>'genre' = ...` | `create index ... on events ((attrs->>'genre'));` | [8](#8-jsonb) |
+| Index cho `LIKE 'abc%'` (collation khác `C`) | `create index ... on events (title text_pattern_ops);` | [9](#9-index-trong-postgresql) |
+| Index cho `LIKE` / `ILIKE '%abc%'` | `pg_trgm` + `using gin (title gin_trgm_ops)` | [9](#9-index-trong-postgresql) |
+| Xem query có dùng index không | `explain analyze select ...` | [10](#10-đọc-explain) |
+| Thống kê cũ, planner ước tính sai | `analyze <bảng>;` | [10](#10-đọc-explain) |
+| Tìm theo từ, có xếp hạng | `to_tsvector('simple', title) @@ plainto_tsquery('simple', 'x')` + `ts_rank` | [11](#11-full-text-search) |
+| Input người dùng cho full-text | `websearch_to_tsquery` / `plainto_tsquery` (không lỗi cú pháp) | [11](#11-full-text-search) |
+| Tìm "am thuc" ra "ẩm thực" | `unaccent` hai phía; index cần hàm bọc `IMMUTABLE` | [12](#12-tiếng-việt-không-dấu) |
+| Đổi isolation level | `begin isolation level serializable;` | [2](#2-transaction-acid-isolation-level-mvcc) |
+| Chọn database cho nhu cầu mới | Bộ 6 câu hỏi, mặc định relational | [15](#15-chọn-database) |
+| Tạo / xóa database lab | `docker exec tickethub-db psql -U postgres -c "create database lab34"` | [14](#14-lab-lab34-và-psql) |
 
-Dữ liệu là **bảng** có cột, kiểu cố định; luật (ràng buộc) nằm ở database nên đúng với mọi app ghi vào. Hỏi kiểu gì cũng được nhờ `JOIN` (ad-hoc query).
+---
+
+## 1. Relational database và chuẩn hóa
+
+**Là gì** — Dữ liệu là **bảng** có cột, kiểu cố định; luật (ràng buộc) nằm ở database nên đúng với mọi app ghi vào. Hỏi kiểu gì cũng được nhờ `JOIN` (ad-hoc query).
 
 | Đặc điểm | Ý nghĩa |
 |---|---|
 | Bảng, cột, kiểu cố định | **Schema lúc ghi**: sai kiểu bị từ chối ngay khi `INSERT` |
 | Chuẩn hóa + `JOIN` | Mỗi sự thật lưu **một chỗ**, ghép lại khi đọc |
-| Ràng buộc PK, FK, UNIQUE, CHECK | Database tự giữ dữ liệu đúng |
-| Transaction **ACID** | Nhiều thay đổi cùng thành công hoặc không gì cả |
+| Ràng buộc PK, FK, UNIQUE, CHECK | Database tự giữ dữ liệu đúng, không phụ thuộc code app nào |
+| Transaction **ACID** | Nhiều thay đổi cùng thành công hoặc không gì cả (mục 2) |
 | Scale | Chủ yếu **dọc** + read replica; chia ghi (sharding) khó |
 
 Điểm yếu: đổi cấu trúc cần migration; dữ liệu mỗi dòng một hình dạng thì bảng đầy cột `NULL`; tìm văn bản, đồ thị nhiều tầng không phải sở trường.
 
-**Ví dụ** — ràng buộc làm việc thay app:
+**Ví dụ** — ràng buộc làm việc thay app (`uuidv7()` có sẵn từ PostgreSQL 18):
 
 ```sql
 create table ticket_types (
@@ -49,25 +79,85 @@ create table ticket_types (
 );
 ```
 
+**Chuẩn hóa (normalization)** — tách bảng để mỗi sự thật lưu một chỗ, tránh lỗi cập nhật lệch.
+
+| Dạng | Yêu cầu | Vi phạm ví dụ |
+|---|---|---|
+| 1NF | Mỗi ô một giá trị nguyên tử, không nhóm lặp | Cột `phones = '090..., 091...'` |
+| 2NF | 1NF + cột không khóa phụ thuộc **cả** khóa chính (khóa ghép) | `order_items(order_id, product_id, product_name)` — tên chỉ phụ thuộc `product_id` |
+| 3NF | 2NF + không phụ thuộc bắc cầu qua cột không khóa | `orders(customer_id, customer_city)` — city phụ thuộc customer |
+
+**Lưu ý** — **Phi chuẩn hóa** (denormalize) có chủ đích để đọc nhanh: lưu `total` trên đơn, snapshot giá lúc mua, read model. Đổi lại phải tự giữ đồng bộ.
+
 Phổ biến: PostgreSQL, SQL Server, MySQL / MariaDB, Oracle, SQLite.
 
----
+→ README [2.A](README.md#a-relational-dữ-liệu-là-bảng-luật-nằm-ở-database-buổi-34)
 
-## 2. NoSQL và các họ
+## 2. Transaction: ACID, isolation level, MVCC
 
-### 2.1 Năm họ chính
+**ACID**
 
-"NoSQL" = "Not only SQL": mỗi họ tối ưu cho **một kiểu truy cập**, đổi lại bỏ bớt thứ relational làm sẵn (join, ràng buộc, transaction nhiều bản ghi).
+| Chữ | Nghĩa | Ví dụ giữ vé |
+|---|---|---|
+| **A**tomicity | Tất cả hoặc không gì | Trừ vé + tạo đơn cùng thành công |
+| **C**onsistency | Sau transaction mọi ràng buộc vẫn đúng | Không âm vé (CHECK) |
+| **I**solation | Transaction song song không thấy dở dang của nhau | Hai người giữ vé không giẫm nhau |
+| **D**urability | Commit xong là không mất, kể cả mất điện (WAL) | Đơn đã xác nhận còn đó |
+
+```sql
+begin;
+update ticket_inventory set reserved = reserved + 2 where ticket_type_id = $1 and quantity - reserved - sold >= 2;
+insert into orders (id, customer_id, status) values ($2, $3, 'Pending');
+commit;   -- lỗi giữa chừng → rollback, không mất vé
+```
+
+**Hiện tượng (anomaly) khi chạy song song**
+
+| Hiện tượng | Nghĩa |
+|---|---|
+| Dirty read | Đọc dữ liệu transaction khác **chưa commit** |
+| Non-repeatable read | Đọc lại cùng dòng trong một transaction, giá trị đã đổi |
+| Phantom read | Chạy lại cùng điều kiện, tập dòng thêm / bớt |
+| Lost update | Hai transaction đọc rồi ghi đè nhau, mất một lần cập nhật |
+| Serialization anomaly | Kết quả không khớp bất kỳ thứ tự chạy tuần tự nào (vd. write skew) |
+
+**Isolation level trong PostgreSQL** (bảng theo tài liệu chính thức)
+
+| Level | Dirty read | Non-repeatable | Phantom | Serialization anomaly |
+|---|---|---|---|---|
+| Read Uncommitted (= Read Committed trong PG) | không | có thể | có thể | có thể |
+| **Read Committed** (mặc định) | không | có thể | có thể | có thể |
+| Repeatable Read (snapshot) | không | không | **không** (PG chặn, chuẩn SQL cho phép) | có thể |
+| Serializable (SSI) | không | không | không | không |
+
+```sql
+begin isolation level serializable;
+-- ...
+commit;   -- có thể lỗi 40001 serialization_failure → app phải thử lại cả transaction
+```
+
+**MVCC** — PostgreSQL giữ nhiều phiên bản dòng: người đọc không chặn người ghi và ngược lại; mỗi câu (Read Committed) hoặc cả transaction (Repeatable Read trở lên) đọc một **snapshot**. Phiên bản cũ được `VACUUM` dọn. Cột hệ thống `xmin` (transaction tạo ra phiên bản) là thứ TicketHub dùng làm token optimistic concurrency.
+
+**Lưu ý**
+- Chống bán quá: điều kiện trong `UPDATE ... where còn >= n` (nguyên tử), optimistic (`xmin` / rowversion), hoặc khóa bi quan `select ... for update`.
+- Repeatable Read / Serializable có thể ném lỗi khi xung đột → luôn có retry.
+- SQL Server mặc định cũng là Read Committed nhưng dùng khóa (trừ khi bật `READ_COMMITTED_SNAPSHOT`).
+
+→ README [2.C](README.md#c-nhất-quán-acid-base-cap-buổi-34)
+
+## 3. NoSQL và các họ
+
+**Là gì** — "NoSQL" = "Not only SQL": mỗi họ tối ưu cho **một kiểu truy cập**, đổi lại bỏ bớt thứ relational làm sẵn (join, ràng buộc, transaction nhiều bản ghi).
 
 | Họ | Mô hình | Giỏi | Ví dụ | Dùng cho |
 |---|---|---|---|---|
 | **Key-value** | key → value | Đọc / ghi theo key cực nhanh, TTL | Redis, DynamoDB | Cache, session, rate limit, khóa tạm |
 | **Document** | Document JSON lồng nhau, mỗi cái một hình dạng | Đọc / ghi **cả cụm**, schema linh hoạt | MongoDB, Cosmos DB | Catalog nhiều thuộc tính, CMS, hồ sơ |
-| **Wide-column** | Khóa phân vùng + nhiều cột thưa | Ghi khổng lồ, rải nhiều máy | Cassandra, ScyllaDB | Log sự kiện, IoT, lịch sử tin nhắn |
+| **Wide-column** | Khóa phân vùng + nhiều cột thưa | Ghi khổng lồ, rải nhiều máy; phải biết trước câu hỏi | Cassandra, ScyllaDB | Log sự kiện, IoT, lịch sử tin nhắn |
 | **Graph** | Đỉnh + cạnh có thuộc tính | Quan hệ nhiều tầng | Neo4j | Mạng xã hội, gợi ý, chống gian lận |
 | **Search engine** | Document + **inverted index** | Tìm văn bản, xếp hạng, facet | Elasticsearch, OpenSearch | Ô tìm kiếm, tìm log (ELK) |
 
-### 2.2 Cùng một dữ liệu, mỗi họ lưu một kiểu
+**Ví dụ** — cùng một dữ liệu, mỗi họ lưu một kiểu:
 
 ```text
 Key-value (Redis)      SET tickethub:event:42 "{...json...}" EX 300
@@ -83,41 +173,23 @@ Graph (Neo4j / Cypher) MATCH (u:User)-[:FOLLOWS]->(:User)-[:BOUGHT]->(e:Event) R
 Search (Elasticsearch) GET events/_search { "query": { "match": { "title": "rock" } } }
 ```
 
-- "NoSQL nhanh hơn SQL" **sai nếu nói chung chung**: Redis nhanh khi đọc theo key nhưng không trả lời được "sự kiện ở Hà Nội tháng 12"; Mongo đọc một document nhanh nhưng gom từ nhiều collection thì vất vả.
+**Lưu ý**
+- "NoSQL nhanh hơn SQL" **sai nếu nói chung chung**: Redis nhanh khi đọc theo key nhưng không trả lời được "sự kiện ở Hà Nội tháng 12"; Mongo đọc một document nhanh nhưng gom từ nhiều collection thì vất vả. Phần nhanh thường đến từ việc **bỏ bớt** join, ràng buộc, transaction.
 - MongoDB là document store, **không phải** search engine. `jsonb` là kiểu cột của PostgreSQL, **không phải** NoSQL.
+- MongoDB có transaction nhiều document từ 4.0 (replica set), 4.2 (sharded cluster).
 
----
+→ README [2.B](README.md#b-nosql-không-phải-một-thứ-mà-nhiều-họ-buổi-34)
 
-## 3. Nhất quán và mở rộng: ACID, BASE, CAP
+## 4. BASE, CAP, PACELC
 
-### 3.1 ACID
-
-| Chữ | Nghĩa | Ví dụ giữ vé |
-|---|---|---|
-| **A**tomicity | Tất cả hoặc không gì | Trừ vé + tạo đơn cùng thành công |
-| **C**onsistency | Sau transaction mọi ràng buộc vẫn đúng | Không âm vé (CHECK) |
-| **I**solation | Transaction song song không thấy dở dang của nhau | Hai người giữ vé không giẫm nhau |
-| **D**urability | Commit xong là không mất, kể cả mất điện | Đơn đã xác nhận còn đó |
-
-```sql
-begin;
-update ticket_inventory set reserved = reserved + 2 where ticket_type_id = $1 and quantity - reserved - sold >= 2;
-insert into orders (id, customer_id, status) values ($2, $3, 'Pending');
-commit;   -- lỗi giữa chừng → rollback, không mất vé
-```
-
-### 3.2 BASE và eventual consistency
-
-**BASE** = *Basically Available, Soft state, Eventually consistent*: luôn trả lời được, các bản sao **cuối cùng** mới giống nhau → có khoảnh khắc đọc ra dữ liệu cũ. Ví dụ đã gặp: Redis cache + PostgreSQL (sai tối đa một TTL).
+**BASE** = *Basically Available, Soft state, Eventually consistent*: luôn trả lời được, các bản sao **cuối cùng** mới giống nhau → có khoảnh khắc đọc ra dữ liệu cũ. Đã gặp ở mục 11: Redis cache + PostgreSQL (sai tối đa một TTL).
 
 | Nghiệp vụ | Cần |
 |---|---|
 | Giữ vé, thanh toán, số dư | ACID, nhất quán ngay |
 | Lượt xem, gợi ý, kết quả tìm kiếm, feed | Nhất quán cuối cùng là đủ |
 
-### 3.3 CAP
-
-Hệ **phân tán** khi mạng giữa các node bị đứt (**P**artition) phải chọn: **C** — từ chối trả lời để không sai, hoặc **A** — vẫn trả lời, có thể dữ liệu cũ. Mạng không đứt thì không phải chọn.
+**CAP** — hệ **phân tán** khi mạng giữa các node bị đứt (**P**artition) phải chọn: **C** — từ chối trả lời để không sai, hoặc **A** — vẫn trả lời, có thể dữ liệu cũ. Mạng không đứt thì không phải chọn.
 
 ```mermaid
 flowchart LR
@@ -134,7 +206,13 @@ flowchart LR
 | CP | Ngân hàng, giữ vé, cluster có quorum (MongoDB ghi `majority`) |
 | AP | Cassandra, DynamoDB mặc định, DNS, giỏ hàng |
 
-### 3.4 Scale dọc, scale ngang, replication, sharding
+**PACELC** — mở rộng CAP: nếu có **P**artition thì chọn **A** hay **C**; **E**lse (bình thường) chọn **L**atency hay **C**onsistency. Ví dụ: đọc replica đồng bộ (chờ đủ bản sao) = chọn C, trả lời ngay từ một node = chọn L.
+
+**Lưu ý** — "C" trong CAP (linearizability) khác "C" trong ACID (ràng buộc vẫn đúng).
+
+→ README [2.C](README.md#c-nhất-quán-acid-base-cap-buổi-34)
+
+## 5. Scale: replication và sharding
 
 | Khái niệm | Nghĩa |
 |---|---|
@@ -142,6 +220,8 @@ flowchart LR
 | Scale ngang (horizontal) | Thêm máy |
 | Replication | Chép dữ liệu sang bản sao → đọc nhiều máy, chịu lỗi; ghi vẫn một primary |
 | Sharding / partitioning | Chia dữ liệu theo khóa ra nhiều máy → chia được **ghi**; query chéo shard khó |
+
+**Sơ đồ**
 
 ```mermaid
 flowchart LR
@@ -152,11 +232,21 @@ flowchart LR
     P -- "replication - có độ trễ" --> R2
 ```
 
-Đọc từ replica ngay sau khi ghi có thể ra dữ liệu cũ (replication lag) — chính là nhất quán cuối cùng.
+| Kiểu replication | Commit trả về khi | Đánh đổi |
+|---|---|---|
+| Async (mặc định PostgreSQL streaming) | Primary ghi xong | Nhanh; primary chết có thể mất giao dịch chưa kịp chép |
+| Sync (`synchronous_standby_names`) | Standby xác nhận | Không mất; chậm hơn, standby chết thì ghi bị treo |
 
----
+| Cách chia shard | Ưu | Nhược |
+|---|---|---|
+| Theo khoảng (range) | Query theo khoảng gọn | Dồn tải (hot shard) vào khoảng mới nhất |
+| Theo hash khóa | Chia đều | Query khoảng phải hỏi mọi shard |
 
-## 4. Schema lúc ghi và schema lúc đọc
+**Lưu ý**
+- Đọc từ replica ngay sau khi ghi có thể ra dữ liệu cũ (replication lag) — chính là nhất quán cuối cùng → thao tác cần "đọc ngay sau ghi" thì đọc từ primary.
+- Partitioning **trong một máy** (PostgreSQL declarative partitioning theo ngày) khác sharding nhiều máy; giúp xóa dữ liệu cũ bằng `DROP` partition.
+
+## 6. Schema lúc ghi và schema lúc đọc
 
 | | Schema-on-write (relational) | Schema-on-read (document, `jsonb`) |
 |---|---|---|
@@ -165,7 +255,7 @@ flowchart LR
 | Đổi cấu trúc | Migration | Không cần, nhưng code đọc phải chịu mọi phiên bản cũ |
 | Ai giữ cấu trúc | Database | **Code app** |
 
-**Ví dụ** — 3 hình dạng trong cùng cột `attrs jsonb`:
+**Ví dụ** (đo thật bước 3) — 3 hình dạng trong cùng cột `attrs jsonb`:
 
 | id | title | attrs |
 |---|---|---|
@@ -182,7 +272,7 @@ select attrs->>'agelimit' from events where title = 'Rock đêm khuya';
 -- NULL   ← sai hoa / thường tên key, không báo lỗi
 ```
 
-Điểm giữa của PostgreSQL: **cột thường** cho phần cố định (tiêu đề, ngày, giá — cần ràng buộc, `JOIN`) + **`jsonb`** cho phần thay đổi theo loại. Muốn giữ chút cấu trúc trong `jsonb` thì thêm `CHECK`:
+**Lưu ý** — Điểm giữa của PostgreSQL: **cột thường** cho phần cố định (tiêu đề, ngày, giá — cần ràng buộc, `JOIN`) + **`jsonb`** cho phần thay đổi theo loại. Muốn giữ chút cấu trúc trong `jsonb` thì thêm `CHECK`:
 
 ```sql
 alter table events add constraint ck_age
@@ -190,11 +280,39 @@ alter table events add constraint ck_age
 -- insert '{"ageLimit":"mười tám"}' → ERROR: violates check constraint "ck_age"
 ```
 
+→ README [2.D](README.md#d-schema-lúc-ghi-và-schema-lúc-đọc--jsonb-là-điểm-giữa-buổi-34)
+
+## 7. Inverted index
+
+**Là gì** — Tách văn bản thành **từ** (token), lưu *từ → danh sách dòng chứa nó*. Tìm một từ = tra một mục, không đọc cả bảng. PostgreSQL: **GIN**. Elasticsearch: Lucene. B-tree thì như danh bạ xếp theo **phần đầu** chuỗi → `LIKE '%từ%'` không có điểm bắt đầu → đọc từng dòng.
+
+**Sơ đồ**
+
+```mermaid
+flowchart LR
+    D1["id 200001: Đêm nhạc acoustic Trịnh Công Sơn"] --> T["Tách từ - chữ thường"]
+    D2["id 200003: Workshop guitar acoustic"] --> T
+    T --> I1["acoustic → 200001, 200002, 200003"]
+    T --> I2["guitar → 200003"]
+    T --> I3["nhạc → 200001, ..."]
+    Q["Tìm: acoustic"] --> I1
+```
+
+**Ví dụ** (đo thật bước 5, 200.003 dòng, cùng ra 3 dòng)
+
+| Cách tìm "acoustic" | Kế hoạch | Thời gian |
+|---|---|---|
+| `ILIKE '%acoustic%'` | Seq Scan | ~128 ms |
+| Full-text, **chưa** có index | Seq Scan + tách từ từng dòng | ~155 ms (còn chậm hơn) |
+| Full-text + GIN | `Bitmap Index Scan on ix_events_fts` | ~0,4 ms (~300 lần) |
+
+→ README [2.E](README.md#e-vì-sao-like-từ-chậm--và-inverted-index-buổi-34), [3.A](README.md#a-jsonb-like-và-full-text-search-trong-postgresql--database-lab34-buổi-34)
+
 ---
 
-## 5. PostgreSQL jsonb
+## 8. jsonb
 
-### 5.1 `json` và `jsonb`
+**`json` và `jsonb`**
 
 | | `json` | `jsonb` |
 |---|---|---|
@@ -203,9 +321,7 @@ alter table events add constraint ck_age
 | Index GIN, toán tử `@>` `?` | Không | **Có** |
 | Dùng khi | Hầu như không | **Mặc định** |
 
-### 5.2 Toán tử đọc
-
-Dữ liệu mẫu: `attrs = {"genre":"rock","ageLimit":18,"tags":["live","outdoor"]}`, dòng 3 có `{"sponsor":{"name":"ABC","tier":"gold"}}`.
+**Toán tử đọc** — dữ liệu mẫu: `attrs = {"genre":"rock","ageLimit":18,"tags":["live","outdoor"]}`, dòng 3 có `{"sponsor":{"name":"ABC","tier":"gold"}}`.
 
 | Toán tử | Ví dụ | Kết quả |
 |---|---|---|
@@ -225,7 +341,7 @@ select title from events where (attrs->>'ageLimit')::int >= 18;     -- ép kiể
 select title, attrs->'sponsor'->>'name' as sponsor from events where attrs ? 'sponsor';
 ```
 
-### 5.3 Sửa jsonb
+**Sửa jsonb**
 
 | Thao tác | Cú pháp | Kết quả với `{"genre":"rock","ageLimit":18,"tags":[...]}` |
 |---|---|---|
@@ -239,7 +355,7 @@ update events set attrs = jsonb_set(attrs, '{ageLimit}', '21') where id = 1 retu
 -- {"tags": ["live", "outdoor"], "genre": "rock", "ageLimit": 21}
 ```
 
-### 5.4 Bung jsonb thành dòng
+**Bung jsonb thành dòng**
 
 ```sql
 select jsonb_array_elements_text(attrs->'speakers') from events where id = 2;   -- An | Bình (2 dòng)
@@ -248,51 +364,56 @@ select jsonb_typeof(attrs->'ageLimit') from events where id = 1;                
 select jsonb_path_query(attrs, '$.tags[*]') from events where id = 1;           -- "live" | "outdoor"
 ```
 
-### 5.5 Index cho jsonb
+**Index cho jsonb**
 
 | Index | Cú pháp | Phục vụ |
 |---|---|---|
-| GIN `jsonb_ops` (mặc định) | `create index ix_events_attrs on events using gin (attrs);` | `@>`, `?`, `?\|`, `?&`, `@?` |
-| GIN `jsonb_path_ops` | `create index ... using gin (attrs jsonb_path_ops);` | `@>`, `@?` — nhỏ và nhanh hơn, **không** có `?` |
+| GIN `jsonb_ops` (mặc định) | `create index ix_events_attrs on events using gin (attrs);` | `@>`, `?`, `?\|`, `?&`, `@?`, `@@` |
+| GIN `jsonb_path_ops` | `create index ... using gin (attrs jsonb_path_ops);` | `@>`, `@?`, `@@` — nhỏ và nhanh hơn, **không** có `?` |
 | B-tree biểu thức | `create index ix_events_genre on events ((attrs->>'genre'));` | `attrs->>'genre' = 'rock'`, sort, range |
 
-**Ví dụ** (200.003 dòng, sau `analyze`):
+**Ví dụ** (đo thật bước 3, 200.003 dòng, sau `analyze`; cả hai cùng đếm 66.666):
 
 ```sql
 explain select count(*) from events where attrs @> '{"genre":"rock"}';   -- Bitmap Index Scan on ix_events_attrs
 explain select count(*) from events where attrs->>'genre' = 'rock';      -- Parallel Seq Scan (GIN không giúp)
 ```
 
-Index phải khớp **đúng toán tử / biểu thức** trong `WHERE` — luôn `EXPLAIN` sau khi tạo.
+**Lưu ý**
+- Index phải khớp **đúng toán tử / biểu thức** trong `WHERE` — luôn `EXPLAIN` sau khi tạo.
+- Key phân biệt hoa thường; sai key → `NULL` âm thầm.
+- EF Core + Npgsql: cột `jsonb` ánh xạ được bằng owned entity `.ToJson()` hoặc kiểu `JsonDocument` / `string` với `HasColumnType("jsonb")`.
 
-EF Core + Npgsql: cột `jsonb` ánh xạ được bằng owned entity `.ToJson()` hoặc kiểu `JsonDocument` / `string` với `HasColumnType("jsonb")`.
+→ README [2.D](README.md#d-schema-lúc-ghi-và-schema-lúc-đọc--jsonb-là-điểm-giữa-buổi-34), bước 3
 
----
+## 9. Index trong PostgreSQL
 
-## 6. Index và EXPLAIN
-
-### 6.1 Các loại index trong PostgreSQL
+**Là gì** — cấu trúc phụ giúp tìm dòng không phải đọc cả bảng. Đổi lại: tốn chỗ, chậm `INSERT` / `UPDATE` / `DELETE` vì phải cập nhật index.
 
 | Loại | Cấu trúc | Dùng cho |
 |---|---|---|
 | **B-tree** (mặc định) | Cây có thứ tự | `=`, `<`, `>`, `BETWEEN`, `ORDER BY`, tiền tố |
 | **GIN** | Inverted index: giá trị con → danh sách dòng | `jsonb`, mảng, full-text (`tsvector`), `pg_trgm` |
-| GiST | Cây tổng quát | Hình học, khoảng (range), khoảng cách |
+| GiST | Cây tổng quát | Hình học, khoảng (range), khoảng cách, cũng dùng cho full-text / trigram |
 | BRIN | Tóm tắt theo khối | Bảng rất lớn, dữ liệu tăng dần theo thời gian (log) |
 | Hash | Băm | Chỉ `=` (ít dùng) |
 
+**Cú pháp**
+
 ```sql
 create index ix_events_city on events (city);                                  -- B-tree
-create index ix_events_city_starts on events (city, starts_at);                -- composite: cột trái dùng được một mình
+create index ix_events_city_starts on events (city, starts_at);                -- composite: cột trái dùng tốt nhất
 create index ix_events_open on events (starts_at) where status = 'Published';  -- partial
 create unique index ux_types on ticket_types (event_id, lower(name));          -- unique + biểu thức
+create index ix_events_city_cover on events (city) include (title);            -- covering → Index Only Scan
+create index concurrently ix_events_title2 on events (title);                  -- không khóa ghi (không chạy trong transaction)
 ```
 
-### 6.2 B-tree và `LIKE`
+**Composite index** — dùng tốt nhất khi `WHERE` có cột **bên trái**: `city = ...` hoặc `city = ... and starts_at > ...`. Lọc riêng `starts_at`: trước PG 18 thường không dùng được; từ PG 18 có **skip scan** B-tree, hiệu quả khi cột trái ít giá trị khác nhau — vẫn phải `EXPLAIN`.
 
-B-tree xếp chuỗi **theo phần đầu** như danh bạ → `'%ẩm thực%'` không có điểm bắt đầu → đọc từng dòng.
+**B-tree và `LIKE`** — collation mặc định của image là `en_US.utf8` (không phải `C`):
 
-| Câu | B-tree thường (collation `en_US.utf8`) | B-tree `text_pattern_ops` | GIN `pg_trgm` |
+| Câu | B-tree thường | B-tree `text_pattern_ops` | GIN `pg_trgm` |
 |---|---|---|---|
 | `title = 'Rock night'` | Dùng | Dùng | — |
 | `title like 'Rock%'` | **Không** (collation không phải `C`) | Dùng | Dùng |
@@ -306,9 +427,15 @@ create index ix_title_trgm on events using gin (title gin_trgm_ops);         -- 
 select similarity('acoustic', 'acustic');                                     -- 0.545..., gần đúng chính tả
 ```
 
-### 6.3 Đọc EXPLAIN
+**Ví dụ** (đo thật bước 2) — B-tree trên `title`, `like '%ẩm thực%'` → `Parallel Seq Scan`, `Filter: (title ~~ '%ẩm thực%')`, 28.572 dòng, ~20 ms. Sau buổi: `text_pattern_ops` cho `LIKE 'Concert%'` → `Index Only Scan`, `Index Cond: title ~>=~ ... AND title ~<~ ...`.
 
-`EXPLAIN` = kế hoạch dự kiến; `EXPLAIN ANALYZE` = **chạy thật** và in thời gian / số dòng thật (cẩn thận với `UPDATE` / `DELETE` — nó chạy thật).
+**Lưu ý** — SQL Server: B-tree thường dùng được cho `LIKE 'abc%'`.
+
+→ README [2.E](README.md#e-vì-sao-like-từ-chậm--và-inverted-index-buổi-34)
+
+## 10. Đọc EXPLAIN
+
+**Là gì** — `EXPLAIN` = kế hoạch dự kiến; `EXPLAIN ANALYZE` = **chạy thật** và in thời gian / số dòng thật (cẩn thận với `UPDATE` / `DELETE` — nó chạy thật). Từ PostgreSQL 18, `EXPLAIN ANALYZE` tự kèm `BUFFERS`.
 
 ```sql
 explain analyze select * from ev where search @@ plainto_tsquery('simple', 'rock');
@@ -327,14 +454,15 @@ Execution Time: 0.112 ms
 |---|---|
 | `Seq Scan` / `Parallel Seq Scan` | Đọc cả bảng |
 | `Index Scan` | Đi theo index rồi đọc dòng |
-| `Index Only Scan` | Chỉ đọc index (đủ cột) — nhanh nhất |
+| `Index Only Scan` | Chỉ đọc index (đủ cột, trang đã "all-visible") — thường nhanh nhất |
 | `Bitmap Index Scan` + `Bitmap Heap Scan` | Gom danh sách dòng từ index rồi đọc theo khối (GIN hay ra dạng này) |
 | `Filter:` | Điều kiện áp **từng dòng** sau khi đọc (`~~` = `LIKE`, `~~*` = `ILIKE`) |
 | `Index Cond:` | Điều kiện được index xử lý |
 | `cost=a..b` | Chi phí ước tính (khởi động..tổng), đơn vị tương đối |
 | `rows=` ước tính vs `actual rows=` | Chênh lệch lớn → thống kê cũ → `analyze` |
+| `Nested Loop` / `Hash Join` / `Merge Join` | Kiểu join: ít dòng ngoài / bảng băm / hai phía đã sắp xếp |
 
-Bảng nhỏ thì planner **chủ động** chọn Seq Scan (rẻ hơn) — thử nghiệm có thể `set enable_seqscan = off;` trong phiên.
+**Sơ đồ**
 
 ```mermaid
 flowchart LR
@@ -348,36 +476,13 @@ flowchart LR
     X --> E["Executor chạy"]
 ```
 
----
+**Lưu ý**
+- Bảng nhỏ thì planner **chủ động** chọn Seq Scan (rẻ hơn) — thử nghiệm có thể `set enable_seqscan = off;` trong phiên.
+- `EXPLAIN ANALYZE` câu ghi → bọc `begin; ... rollback;`.
 
-## 7. Tìm kiếm văn bản: LIKE và full-text search
+## 11. Full-text search
 
-### 7.1 Inverted index
-
-Tách văn bản thành **từ** (token), lưu *từ → danh sách dòng chứa nó*. Tìm một từ = tra một mục, không đọc cả bảng. PostgreSQL: **GIN**. Elasticsearch: Lucene.
-
-```mermaid
-flowchart LR
-    D1["id 200001: Đêm nhạc acoustic Trịnh Công Sơn"] --> T["Tách từ - chữ thường"]
-    D2["id 200003: Workshop guitar acoustic"] --> T
-    T --> I1["acoustic → 200001, 200002, 200003"]
-    T --> I2["guitar → 200003"]
-    T --> I3["nhạc → 200001, ..."]
-    Q["Tìm: acoustic"] --> I1
-```
-
-| | `LIKE '%từ%'` / `ILIKE` | Full-text search |
-|---|---|---|
-| Cơ chế | So chuỗi từng dòng | Inverted index theo **từ** |
-| Tốc độ (200.003 dòng) | ~128 ms | ~0,4 ms với GIN (chưa index: ~155 ms, còn chậm hơn) |
-| Bỏ dấu | Không | Có với `unaccent` |
-| Xếp hạng liên quan | Không | `ts_rank` |
-| Tìm cụm, phủ định | Không | `<->`, `!` |
-| Tìm "giữa từ" (`ock ni`) | Có | Không (theo từ nguyên vẹn hoặc tiền tố) |
-
-### 7.2 `tsvector` và `tsquery`
-
-`to_tsvector(config, text)` tách văn bản thành từ + vị trí; `tsquery` là câu tìm; `@@` là "khớp". Config `simple` = chỉ tách + chữ thường (hợp tiếng Việt); `english` còn đưa về gốc từ (stemming) và bỏ stop word.
+**Là gì** — `to_tsvector(config, text)` tách văn bản thành từ + vị trí; `tsquery` là câu tìm; `@@` là "khớp". Config `simple` = chỉ tách + chữ thường (hợp tiếng Việt); `english` còn đưa về gốc từ (stemming) và bỏ stop word.
 
 ```sql
 select to_tsvector('simple', 'Đêm nhạc Acoustic Trịnh Công Sơn');
@@ -394,9 +499,9 @@ select to_tsvector('english', 'The runners were running quickly');
 | `websearch_to_tsquery` | `'"đêm nhạc" acoustic -rock or jazz'` | `'đêm' <-> 'nhạc' & 'acoustic' & !'rock' \| 'jazz'` |
 | Tiền tố | `to_tsquery('simple', 'acous:*')` | Khớp `acoustic` (autocomplete đơn giản) |
 
-Input từ người dùng → dùng `plainto_tsquery` / `websearch_to_tsquery` (không lỗi cú pháp); `to_tsquery` cần chuỗi đúng cú pháp.
+Input từ người dùng → `plainto_tsquery` / `websearch_to_tsquery` (không lỗi cú pháp); `to_tsquery` cần chuỗi đúng cú pháp.
 
-### 7.3 Query, xếp hạng, highlight
+**Xếp hạng, highlight, trọng số**
 
 ```sql
 select title, ts_rank(to_tsvector('simple', title), q) as rank
@@ -411,9 +516,7 @@ select ts_headline('simple', 'Workshop guitar acoustic cuối tuần', plainto_t
 
 Trọng số theo field (tiêu đề quan trọng hơn thành phố): `setweight(to_tsvector('simple', title), 'A') || setweight(to_tsvector('simple', city), 'B')` → `'hà':3B 'night':2A 'nội':4B 'rock':1A`.
 
-### 7.4 Index full-text
-
-Cách 1 — index trên **đúng biểu thức** dùng trong `WHERE`:
+**Index** — cách 1: index trên **đúng biểu thức** dùng trong `WHERE`:
 
 ```sql
 create index ix_events_fts on events using gin (to_tsvector('simple', title));
@@ -422,7 +525,7 @@ select count(*) from events where to_tsvector('simple', title) @@ plainto_tsquer
 -- Bitmap Index Scan on ix_events_fts, ~0,4 ms
 ```
 
-Cách 2 — cột `tsvector` sinh tự động (gộp nhiều cột, query gọn):
+Cách 2: cột `tsvector` sinh tự động (gộp nhiều cột, query gọn):
 
 ```sql
 alter table events add column search tsvector
@@ -431,9 +534,16 @@ create index ix_events_search on events using gin (search);
 select title from events where search @@ plainto_tsquery('simple', 'acoustic');
 ```
 
-### 7.5 Tiếng Việt không dấu
+**Lưu ý**
+- Full-text **không** index còn chậm hơn `ILIKE` (bước 5: ~155 ms so với ~128 ms).
+- `title || ' ' || city` ra `NULL` nếu một cột `NULL` → dùng `coalesce(city, '')` khi cột cho phép null.
+- Full-text tìm theo **từ nguyên vẹn hoặc tiền tố**, không tìm "giữa từ" (`ock ni`) — việc đó là của `pg_trgm`.
 
-`ILIKE` chỉ bỏ phân biệt hoa thường, **không** bỏ dấu: `ilike '%am thuc%'` → 0 dòng. Dùng `unaccent` cả hai phía:
+→ README [2.E](README.md#e-vì-sao-like-từ-chậm--và-inverted-index-buổi-34), bước 4–5
+
+## 12. Tiếng Việt không dấu
+
+**Là gì** — `ILIKE` chỉ bỏ phân biệt hoa thường, **không** bỏ dấu: `ilike '%am thuc%'` → **0** dòng (đo thật). Dùng `unaccent` cả hai phía → **28.572** dòng:
 
 ```sql
 create extension if not exists unaccent;
@@ -457,23 +567,21 @@ create index ix_events_search_vi on events using gin (search_vi);
 select title from events where search_vi @@ plainto_tsquery('simple', immutable_unaccent('ha noi'));
 ```
 
-Elasticsearch giải bài này bằng analyzer có `asciifolding`.
+**Lưu ý** — Hàm bọc là "lời hứa" của mình: đổi file từ điển `unaccent` thì phải dựng lại index. Elasticsearch giải bài này bằng analyzer có `asciifolding`.
 
----
+→ README [2.F](README.md#f-elasticsearch--khái-niệm-buổi-34), bước 6
 
-## 8. Elasticsearch
+## 13. Elasticsearch: khái niệm, mapping, query
 
-### 8.1 Khái niệm
-
-Search engine phân tán xây trên Lucene; lõi là inverted index, giao tiếp bằng REST + JSON.
+**Là gì** — search engine phân tán xây trên Lucene; lõi là inverted index, giao tiếp bằng REST + JSON.
 
 | Elasticsearch | Gần giống trong SQL | Ghi chú |
 |---|---|---|
 | **Index** | Bảng | Khác nghĩa "index" của SQL |
 | **Document** | Dòng | JSON, có `_id` |
 | **Field** | Cột | |
-| **Mapping** | Schema | Kiểu từng field |
-| **Shard / replica** | Partition / bản sao | Scale ngang, chịu lỗi |
+| **Mapping** | Schema | Kiểu từng field; không khai thì dynamic mapping tự đoán |
+| **Shard / replica** | Partition / bản sao | Mặc định 1 primary shard, 1 replica |
 | **Query DSL** | `WHERE` | JSON |
 
 | Kiểu field | Xử lý | Dùng cho |
@@ -483,10 +591,10 @@ Search engine phân tán xây trên Lucene; lõi là inverted index, giao tiếp
 | `integer`, `date`, `boolean`… | Như kiểu dữ liệu | Range, sort |
 
 - **Analyzer** = tokenizer + bộ lọc (chữ thường, `asciifolding` bỏ dấu, đồng nghĩa), chạy **lúc ghi và lúc tìm**.
-- **Relevance score** (BM25): từ hiếm, xuất hiện nhiều trong tài liệu ngắn → điểm cao.
-- **Near real-time**: ghi xong khoảng **1 giây** (refresh interval) mới tìm thấy.
+- **Relevance score** (BM25, mặc định): từ hiếm, xuất hiện nhiều trong tài liệu ngắn → điểm cao.
+- **Near real-time**: ghi xong phải chờ **refresh** (mặc định `1s`) mới tìm thấy; shard không có search trong 30 giây (`index.search.idle.after`) thì tạm ngừng refresh nền tới khi có search.
 
-### 8.2 Mapping và query mẫu
+**Cú pháp**
 
 ```http
 PUT /events
@@ -514,25 +622,15 @@ GET /events/_search
 
 | Query | Nghĩa |
 |---|---|
-| `match` | Tìm toàn văn trên field `text` (qua analyzer, có điểm) |
+| `match` | Tìm toàn văn trên field `text` (qua analyzer, có điểm); `"fuzziness": "AUTO"` cho gõ sai |
 | `term` | Khớp chính xác trên `keyword` (không phân tích) |
 | `range` | Khoảng số / ngày |
 | `bool` `must` / `should` / `must_not` / `filter` | Kết hợp; `filter` không tính điểm, được cache |
 | `aggs` `terms` | Facet: "Hà Nội (12), Huế (3)" |
 
-### 8.3 Khi nào cần Elasticsearch thay vì full-text của PostgreSQL
+**Không phải nguồn dữ liệu gốc** — ES không có transaction nhiều document, nhất quán cuối cùng. Dữ liệu gốc ở PostgreSQL → đồng bộ sang ES; mất index thì dựng lại.
 
-PostgreSQL **cũng có** inverted index (GIN), nên đó không phải lý do. Cần ES khi:
-
-- Xử lý ngôn ngữ: bỏ dấu, gõ sai (fuzzy), đồng nghĩa, autocomplete.
-- Xếp hạng BM25 tinh chỉnh theo field, facet nhiều chiều kèm đếm.
-- Khối lượng lớn / log nhiều service, cần scale ngang, tách tải khỏi DB chính.
-
-Cái giá: thêm một hệ phải vận hành và **phải đồng bộ dữ liệu**.
-
-### 8.4 Không phải nguồn dữ liệu gốc
-
-ES không có transaction nhiều document, nhất quán cuối cùng. Dữ liệu gốc ở PostgreSQL → đồng bộ sang ES; mất index thì dựng lại.
+**Sơ đồ**
 
 ```mermaid
 flowchart LR
@@ -544,56 +642,16 @@ flowchart LR
     U -- "chi tiết, đặt vé" --> PG
 ```
 
-Log (ELK = Elasticsearch + Logstash + Kibana): chia index theo ngày `logs-2026.11.11`, hết hạn **xóa nguyên index** thay vì `DELETE` từng dòng.
+**Lưu ý**
+- PostgreSQL **cũng có** inverted index (GIN) → đó không phải lý do chọn ES. Chọn ES khi cần xử lý ngôn ngữ (bỏ dấu, fuzzy, đồng nghĩa, autocomplete), BM25 tinh chỉnh theo field, facet nhiều chiều, khối lượng lớn cần scale ngang / tách tải khỏi DB chính. Cái giá: thêm một hệ phải vận hành và **phải đồng bộ dữ liệu**.
+- Log (ELK = Elasticsearch + Logstash + Kibana): chia index theo ngày `logs-2026.11.11`, hết hạn **xóa nguyên index** thay vì `DELETE` từng dòng.
+- Số primary shard cố định lúc tạo index (đổi phải reindex / split); replica đổi được bất cứ lúc nào.
 
----
+→ README [2.F](README.md#f-elasticsearch--khái-niệm-buổi-34)
 
-## 9. Chọn database
+## 14. Lab lab34 và psql
 
-### 9.1 Bộ câu hỏi
-
-| # | Câu hỏi | Nghiêng relational | Nghiêng NoSQL / chuyên dụng |
-|---|---|---|---|
-| 1 | Dữ liệu có quan hệ chặt, cần `JOIN`, hỏi ad-hoc? | Có | Ít quan hệ, đọc cả cụm → document |
-| 2 | Cần transaction / nhất quán ngay (tiền, tồn kho)? | Có | Chịu trễ vài giây → BASE |
-| 3 | Cấu trúc cố định hay mỗi bản ghi một kiểu? | Cố định | Thay đổi liên tục → document / `jsonb` |
-| 4 | Kiểu truy cập chính? | Đa dạng, chưa biết trước | key → key-value · văn bản → search · nhiều tầng → graph · ghi theo thời gian → wide-column |
-| 5 | Quy mô ghi vượt một máy? | Một máy + read replica đủ | Chia ghi nhiều máy từ đầu |
-| 6 | Đội vận hành được không? Backup, giám sát, chi phí? | PostgreSQL / SQL Server quen | Thêm hệ = thêm việc vận hành |
-
-```mermaid
-flowchart TD
-    S["Nhu cầu dữ liệu mới"] --> A{"Cần ACID, quan hệ, JOIN?"}
-    A -- "có" --> R["Relational - PostgreSQL"]
-    A -- "không" --> B{"Kiểu truy cập chính?"}
-    B -- "theo key, TTL" --> KV["Key-value - Redis"]
-    B -- "đọc cả cụm, hình dạng thay đổi" --> J{"Đã có PostgreSQL?"}
-    J -- "có" --> JB["Cột jsonb + GIN"]
-    J -- "không" --> DOC["Document - MongoDB"]
-    B -- "tìm văn bản, facet" --> SE["Search - Elasticsearch, đồng bộ từ DB gốc"]
-    B -- "quan hệ nhiều tầng" --> G["Graph - Neo4j"]
-    B -- "ghi khổng lồ theo thời gian" --> WC["Wide-column - Cassandra"]
-```
-
-### 9.2 Polyglot persistence
-
-Mặc định **bắt đầu bằng relational**, thêm hệ chuyên dụng khi có **một nhu cầu cụ thể đo được** mà relational làm kém — mỗi việc một kho phù hợp.
-
-| TicketHub | Chọn | Vì sao |
-|---|---|---|
-| Sự kiện, đơn, vé còn, thanh toán | PostgreSQL | Quan hệ, ràng buộc, ACID (`xmin` chống bán quá) |
-| Cache chi tiết / danh sách | Redis | Đọc theo key, TTL, chung giữa các instance |
-| Thuộc tính riêng từng loại sự kiện | Cột `jsonb` + GIN | Linh hoạt, không thêm hệ mới |
-| Ô tìm kiếm (sau này) | Elasticsearch, đồng bộ từ PostgreSQL | Không dấu, gợi ý, facet |
-| Log tập trung | Seq / ELK | Tìm theo property, giữ theo ngày |
-
-Ba tình huống mẫu (README câu 3): ví điện tử → **relational** (ACID); sản phẩm nhiều thuộc tính → **PostgreSQL cột thường + `jsonb`**; log 20 service tìm theo từ khóa 30 ngày → **Elasticsearch**.
-
----
-
-## 10. Lab và psql
-
-Chạy ở `D:\MyData\MyProjects\learning-notes`, một dòng một lệnh:
+Chạy ở `D:\MyData\MyProjects\learning-notes`, một dòng một lệnh, cần `tickethub-db` đang chạy:
 
 ```powershell
 docker exec tickethub-db psql -U postgres -c "create database lab34"
@@ -603,7 +661,7 @@ docker exec -it tickethub-db psql -U postgres -d lab34
 docker exec tickethub-db psql -U postgres -c "drop database lab34"
 ```
 
-Bảng `events(id serial, title text, city text, attrs jsonb)`, 200.003 dòng, B-tree `ix_events_title`, extension `unaccent`.
+Bảng `events(id serial, title text, city text, attrs jsonb)`, 200.003 dòng (dòng cuối của setup in `so_su_kien = 200003`), B-tree `ix_events_title`, extension `unaccent`.
 
 | Lệnh psql | Làm gì |
 |---|---|
@@ -620,77 +678,132 @@ Bảng `events(id serial, title text, city text, attrs jsonb)`, 200.003 dòng, B
 | `lab34-#` | Câu dở, chưa có `;` |
 | `lab34'#` | Đang trong chuỗi, chưa đóng `'` |
 
-Chuỗi luôn **nháy đơn** `'...'`; nháy kép `"..."` = tên cột / bảng.
+**Lưu ý** — Chuỗi luôn **nháy đơn** `'...'`; nháy kép `"..."` = tên cột / bảng.
+
+→ README [3.A](README.md#a-jsonb-like-và-full-text-search-trong-postgresql--database-lab34-buổi-34)
 
 ---
 
-## 11. Bẫy hay gặp
+## 15. Chọn database
 
-- **Chọn NoSQL vì "nhanh hơn"** — sau phải tự viết lại join / transaction trong app → hỏi theo bảng tiêu chí, mặc định relational ([README 4.A](README.md))
-- **Có GIN mà không dùng** — `attrs->>'genre' = 'rock'` vẫn Seq Scan → viết `@>` hoặc index biểu thức `((attrs->>'genre'))`, luôn `EXPLAIN` ([README 4.B](README.md))
-- **`jsonb` làm thùng chứa mọi thứ** — mất kiểu, một dòng bẩn hỏng cả query, sai key → `NULL` → phần cố định để cột thường, thêm `CHECK` ([README 4.C](README.md))
-- **`LIKE '%từ%'` cho ô tìm kiếm** — đọc hết bảng, không bỏ dấu, không xếp hạng → full-text + GIN hoặc Elasticsearch ([README 4.D](README.md))
-- **Elasticsearch làm DB chính** — không transaction, mất index là mất dữ liệu → nguồn gốc ở DB, đồng bộ Outbox / CDC ([README 4.E](README.md))
-- **psql quên `;` / quên đóng `'` / chuỗi nháy kép** — `syntax error at or near ...`, câu bị nuốt, Postgres hiểu là tên cột → nhìn dấu nhắc, chuỗi luôn nháy đơn ([README 4.F](README.md))
-- **`unaccent` trong index** — `must be marked IMMUTABLE` → hàm bọc `IMMUTABLE` hoặc Elasticsearch ([README 3.A bước 6](README.md))
-- **Full-text không index** — còn chậm hơn `ILIKE` → GIN trên **đúng biểu thức** `to_tsvector('simple', title)` ([README 3.A bước 5](README.md))
-- **Tin `LIKE 'abc%'` luôn dùng B-tree** — với collation `en_US.utf8` B-tree thường không phục vụ `LIKE` → `text_pattern_ops` hoặc `pg_trgm`
-- **`to_tsquery` với input người dùng** — gõ `rock &` là lỗi cú pháp → `plainto_tsquery` / `websearch_to_tsquery`
-- **`EXPLAIN ANALYZE` câu `UPDATE` / `DELETE`** — chạy thật, đổi dữ liệu → bọc trong `begin; ... rollback;`
-- **Quên `analyze` sau khi nạp nhiều dữ liệu / tạo index** — planner ước tính sai, chọn plan tệ → `analyze <bảng>;`
-- **Đọc từ read replica ngay sau khi ghi** — thấy dữ liệu cũ (replication lag) → đọc lại từ primary cho thao tác cần nhất quán
+**Bộ câu hỏi** (note kết quả của buổi 34)
 
----
+| # | Câu hỏi | Nghiêng relational | Nghiêng NoSQL / chuyên dụng |
+|---|---|---|---|
+| 1 | Dữ liệu có quan hệ chặt, cần `JOIN`, hỏi ad-hoc? | Có | Ít quan hệ, đọc cả cụm → document |
+| 2 | Cần transaction / nhất quán ngay (tiền, tồn kho)? | Có | Chịu trễ vài giây → BASE |
+| 3 | Cấu trúc cố định hay mỗi bản ghi một kiểu? | Cố định | Thay đổi liên tục → document / `jsonb` |
+| 4 | Kiểu truy cập chính? | Đa dạng, chưa biết trước | key → key-value · văn bản → search · nhiều tầng → graph · ghi theo thời gian → wide-column |
+| 5 | Quy mô ghi vượt một máy? | Một máy + read replica đủ | Chia ghi nhiều máy từ đầu |
+| 6 | Đội vận hành được không? Backup, giám sát, chi phí? | PostgreSQL / SQL Server quen | Thêm hệ = thêm việc vận hành |
 
-## 12. Câu hỏi phỏng vấn hay gặp
+**Sơ đồ**
 
-**Câu 1: SQL và NoSQL khác nhau thế nào?**
-- Relational: bảng, schema cố định lúc ghi, `JOIN`, ràng buộc PK / FK / CHECK, transaction ACID; scale chủ yếu dọc + read replica.
-- NoSQL: nhiều họ (key-value, document, wide-column, graph, search), mỗi họ tối ưu cho một kiểu truy cập, bỏ bớt join / ràng buộc / transaction nhiều bản ghi, thường dễ scale ngang hơn.
-- "NoSQL nhanh hơn" sai nếu nói chung chung: Redis nhanh theo key nhưng không lọc được theo điều kiện bất kỳ. → xem [mục 2](#2-nosql-và-các-họ)
+```mermaid
+flowchart TD
+    S["Nhu cầu dữ liệu mới"] --> A{"Cần ACID, quan hệ, JOIN?"}
+    A -- "có" --> R["Relational - PostgreSQL"]
+    A -- "không" --> B{"Kiểu truy cập chính?"}
+    B -- "theo key, TTL" --> KV["Key-value - Redis"]
+    B -- "đọc cả cụm, hình dạng thay đổi" --> J{"Đã có PostgreSQL?"}
+    J -- "có" --> JB["Cột jsonb + GIN"]
+    J -- "không" --> DOC["Document - MongoDB"]
+    B -- "tìm văn bản, facet" --> SE["Search - Elasticsearch, đồng bộ từ DB gốc"]
+    B -- "quan hệ nhiều tầng" --> G["Graph - Neo4j"]
+    B -- "ghi khổng lồ theo thời gian" --> WC["Wide-column - Cassandra"]
+```
 
-**Câu 2: ACID là gì? Cho ví dụ.**
-Atomicity (tất cả hoặc không gì), Consistency (ràng buộc vẫn đúng sau transaction), Isolation (transaction song song không thấy dở dang của nhau), Durability (commit xong không mất). Ví dụ giữ vé: trừ vé + tạo đơn trong một transaction, lỗi giữa chừng thì rollback, không mất vé. → xem [mục 3.1](#31-acid)
+**Polyglot persistence** — mặc định **bắt đầu bằng relational**, thêm hệ chuyên dụng khi có **một nhu cầu cụ thể đo được** mà relational làm kém — mỗi việc một kho phù hợp.
 
-**Câu 3: Định lý CAP nói gì? Hay bị hiểu sai ở đâu?**
-Hệ phân tán khi mạng giữa các node bị đứt (Partition) phải chọn: C — từ chối trả lời để không sai, hoặc A — vẫn trả lời, có thể dữ liệu cũ. Hiểu sai hay gặp: "chọn 2 trong 3 mọi lúc". Thật ra P không tránh được; mạng không đứt thì không phải chọn. Ví dụ CP: giữ vé, ngân hàng. AP: Cassandra, DNS, giỏ hàng. → xem [mục 3.3](#33-cap)
+| TicketHub | Chọn | Vì sao |
+|---|---|---|
+| Sự kiện, đơn, vé còn, thanh toán | PostgreSQL | Quan hệ, ràng buộc, ACID (`xmin` chống bán quá) |
+| Cache chi tiết / danh sách | Redis | Đọc theo key, TTL, chung giữa các instance |
+| Thuộc tính riêng từng loại sự kiện (nếu cần) | Cột `jsonb` + GIN | Linh hoạt, không thêm hệ mới |
+| Ô tìm kiếm (sau này) | Elasticsearch, đồng bộ từ PostgreSQL | Không dấu, gợi ý, facet |
+| Log tập trung | Seq / ELK | Tìm theo property, giữ theo ngày |
 
-**Câu 4: BASE / eventual consistency là gì? Nghiệp vụ nào chấp nhận được?**
-Luôn trả lời được, các bản sao cuối cùng mới giống nhau → có lúc đọc ra dữ liệu cũ. Chấp nhận được cho lượt xem, feed, gợi ý, kết quả tìm kiếm. Không chấp nhận cho tiền, tồn kho, giữ vé. Ví dụ đã gặp: Redis cache + PostgreSQL, sai tối đa một TTL. → xem [mục 3.2](#32-base-và-eventual-consistency)
+**Ví dụ** (README câu 3): ví điện tử → **relational** (ACID: trừ A cộng B cùng thành công, không âm số dư); sản phẩm nhiều thuộc tính → **PostgreSQL cột thường + `jsonb`**; log 20 service tìm theo từ khóa 30 ngày → **Elasticsearch** (index theo ngày, xóa nguyên index cũ).
 
-**Câu 5: Replication và sharding khác nhau thế nào?**
-- Replication: chép dữ liệu sang bản sao → chia tải đọc, chịu lỗi; ghi vẫn ở một primary. Có replication lag.
-- Sharding: chia dữ liệu theo khóa ra nhiều máy → chia được tải ghi; query chéo shard khó. → xem [mục 3.4](#34-scale-dọc-scale-ngang-replication-sharding)
+→ README [2.G](README.md#g-tiêu-chí-chọn-database--note-kết-quả-của-buổi-buổi-34)
 
-**Câu 6: Vừa ghi xong, đọc lại thì thấy dữ liệu cũ. Nguyên nhân và cách xử lý?**
-Thường do đọc từ read replica khi replication chưa kịp chép (replication lag). Cách xử lý: thao tác cần nhất quán (đọc ngay sau ghi, thanh toán) thì đọc từ primary; còn lại chấp nhận nhất quán cuối cùng. → xem [mục 3.4](#34-scale-dọc-scale-ngang-replication-sharding)
+## 16. Bảng so sánh nhanh
 
-**Câu 7: Index là gì? Có những loại nào trong PostgreSQL? Index có nhược điểm gì?**
-Cấu trúc phụ giúp tìm dòng không phải đọc cả bảng. B-tree (mặc định: `=`, range, `ORDER BY`), GIN (inverted index: `jsonb`, mảng, full-text, `pg_trgm`), GiST, BRIN (bảng rất lớn tăng dần theo thời gian), Hash. Nhược điểm: tốn chỗ, làm chậm `INSERT` / `UPDATE` vì phải cập nhật index. → xem [mục 6.1](#61-các-loại-index-trong-postgresql)
+**Tìm văn bản: chọn cái nào**
 
-**Câu 8: Composite index `(city, starts_at)` có dùng được cho `WHERE starts_at > ...` không?**
-Thường không hiệu quả: composite index dùng được theo cột **bên trái** trước. `WHERE city = ...` hoặc `WHERE city = ... AND starts_at > ...` dùng tốt; lọc riêng `starts_at` thì cần index khác. Luôn kiểm bằng `EXPLAIN`. → xem [mục 6.1](#61-các-loại-index-trong-postgresql)
+| | `LIKE '%từ%'` / `ILIKE` | `pg_trgm` + GIN | Full-text PostgreSQL + GIN | Elasticsearch |
+|---|---|---|---|---|
+| Cơ chế | So chuỗi từng dòng | Trigram (3 ký tự) | Inverted index theo **từ** | Inverted index + analyzer |
+| Tốc độ (bước 5, 200.003 dòng) | ~128 ms | — (chưa đo) | ~0,4 ms | — (chưa chạy) |
+| Tìm giữa từ (`ock ni`) | Có | Có | Không | Có (n-gram analyzer) |
+| Gõ sai chính tả | Không | `similarity` / `%` | Không | `fuzziness` |
+| Bỏ dấu | Không | Không | `unaccent` (index cần hàm bọc) | `asciifolding` |
+| Xếp hạng | Không | Theo độ giống | `ts_rank` | BM25 |
+| Cụm từ, phủ định | Không | Không | `<->`, `!` | `match_phrase`, `must_not` |
+| Facet kèm đếm | `GROUP BY` | `GROUP BY` | `GROUP BY` | `aggs` |
+| Thêm hệ vận hành | Không | Không | Không | **Có** + đồng bộ dữ liệu |
 
-**Câu 9: Vì sao `WHERE title LIKE '%rock%'` không dùng index?**
-B-tree xếp chuỗi theo phần đầu, `'%...'` không có điểm bắt đầu → Seq Scan. Thêm bẫy: với collation `en_US.utf8`, B-tree thường còn không phục vụ cả `LIKE 'abc%'` → cần `text_pattern_ops`. Tìm giữa chuỗi → GIN `pg_trgm`; tìm theo từ → full-text search. → xem [mục 6.2](#62-b-tree-và-like)
+**Relational / document / `jsonb`**
 
-**Câu 10: Query chậm, bạn điều tra thế nào?**
-- Chạy `EXPLAIN ANALYZE`: xem `Seq Scan` hay `Index Scan`, `Filter:` hay `Index Cond:`.
-- So `rows=` ước tính với `actual rows=`: chênh lớn → thống kê cũ → `analyze <bảng>`.
-- Index có mà không dùng → kiểm index có khớp đúng toán tử / biểu thức trong `WHERE`.
-- Lưu ý: bảng nhỏ thì planner chủ động chọn Seq Scan; `EXPLAIN ANALYZE` câu `UPDATE` / `DELETE` chạy thật → bọc `begin; ... rollback;`. → xem [mục 6.3](#63-đọc-explain)
+| | Bảng relational | Cột `jsonb` trong PostgreSQL | MongoDB |
+|---|---|---|---|
+| Schema | Lúc ghi | Lúc đọc (+ `CHECK` tùy chọn) | Lúc đọc (+ JSON Schema validation tùy chọn) |
+| `JOIN`, FK | Có | Có (với cột thường) | `$lookup`, không FK |
+| Transaction | ACID | ACID | Có (từ 4.0), nên giữ trong một document |
+| Index | B-tree, … | GIN, B-tree biểu thức | Index theo field |
 
-**Câu 11: Đã tạo GIN trên cột `jsonb` mà `attrs->>'genre' = 'rock'` vẫn Seq Scan. Vì sao?**
-GIN `jsonb_ops` chỉ phục vụ toán tử `@>`, `?`, `?|`, `?&`, `@?`. Sửa: viết `attrs @> '{"genre":"rock"}'`, hoặc tạo B-tree trên biểu thức `((attrs->>'genre'))`. → xem [mục 5.5](#55-index-cho-jsonb)
+## 17. Bẫy hay gặp
 
-**Câu 12: `json` và `jsonb` khác nhau? Khi nào dùng cột `jsonb` thay vì thêm MongoDB?**
-`json` lưu nguyên văn; `jsonb` lưu nhị phân đã phân tích, có GIN và toán tử `@>` `?` → mặc định dùng `jsonb`. Khi đã có PostgreSQL và chỉ một phần dữ liệu đổi hình dạng theo loại → cột thường cho phần cố định + `jsonb` cho phần thay đổi, không thêm hệ mới. Trong TicketHub: thuộc tính riêng từng loại sự kiện để ở `jsonb` + GIN. → xem [mục 5.1](#51-json-và-jsonb)
+| Triệu chứng | Nguyên nhân | Cách sửa | README |
+|---|---|---|---|
+| Phải tự viết join / transaction / ràng buộc trong app | Chọn NoSQL vì "nhanh hơn", "dễ scale" | Hỏi theo bộ tiêu chí, mặc định relational | [4.A](README.md#a-chọn-nosql-vì-nhanh-hơn-dễ-scale-buổi-34) |
+| Có GIN mà `attrs->>'genre' = 'rock'` vẫn Seq Scan | GIN chỉ phục vụ `@>`, `?`, … | Viết `@>` hoặc index biểu thức `((attrs->>'genre'))`, luôn `EXPLAIN` | [4.B](README.md#b-có-index-gin-mà-query-không-dùng-buổi-34) |
+| Một dòng bẩn hỏng cả query, sai key → `NULL` | `jsonb` làm thùng chứa mọi thứ | Phần cố định để cột thường, thêm `CHECK` | [4.C](README.md#c-dùng-jsonb--document-như-cái-thùng-chứa-mọi-thứ-buổi-34) |
+| Ô tìm kiếm chậm dần, không bỏ dấu, không xếp hạng | `LIKE '%từ%'` đọc hết bảng | Full-text + GIN hoặc Elasticsearch | [4.D](README.md#d-like-từ-cho-ô-tìm-kiếm-buổi-34) |
+| Mất index là mất dữ liệu, ghi xong chưa tìm thấy | Elasticsearch làm DB chính | Nguồn gốc ở DB, đồng bộ Outbox / CDC | [4.E](README.md#e-coi-elasticsearch-là-database-chính-buổi-34) |
+| `syntax error at or near ...` ở `LINE 2`, câu bị nuốt, chuỗi thành tên cột | psql quên `;` / quên đóng `'` / nháy kép | Nhìn dấu nhắc, `\r` xóa câu dở, chuỗi luôn nháy đơn | [4.F](README.md#f-psql-câu-chưa-kết-thúc-nháy-kép-buổi-34-gặp-khi-làm-bài) |
+| `functions in index expression must be marked IMMUTABLE` | `unaccent` là `STABLE` | Hàm bọc `IMMUTABLE` hoặc Elasticsearch | [3.A](README.md#a-jsonb-like-và-full-text-search-trong-postgresql--database-lab34-buổi-34) |
+| Full-text còn chậm hơn `ILIKE` | Chưa có index | GIN trên **đúng biểu thức** `to_tsvector('simple', title)` | [3.A](README.md#a-jsonb-like-và-full-text-search-trong-postgresql--database-lab34-buổi-34) |
+| `LIKE 'abc%'` vẫn Seq Scan dù có B-tree | Collation `en_US.utf8` | `text_pattern_ops` hoặc `pg_trgm` | [2.E](README.md#e-vì-sao-like-từ-chậm--và-inverted-index-buổi-34) |
+| Lỗi cú pháp khi người dùng gõ `rock &` | `to_tsquery` với input thô | `plainto_tsquery` / `websearch_to_tsquery` | — |
+| `EXPLAIN ANALYZE` làm đổi dữ liệu | Nó chạy thật câu `UPDATE` / `DELETE` | Bọc `begin; ... rollback;` | — |
+| Planner chọn plan tệ sau khi nạp nhiều dữ liệu | Thống kê cũ | `analyze <bảng>;` | — |
+| Vừa ghi xong đọc lại thấy dữ liệu cũ | Đọc từ read replica (replication lag) | Thao tác cần nhất quán đọc từ primary | — |
+| Lỗi `40001 could not serialize access` | Repeatable Read / Serializable phát hiện xung đột | Thử lại cả transaction | — |
+| Search ra `NULL` cho dòng thiếu `city` | `title \|\| ' ' \|\| city` với `NULL` | `coalesce(city, '')` | — |
 
-**Câu 13: Schema-on-write và schema-on-read khác nhau thế nào? Rủi ro của schema-on-read?**
-Schema-on-write: database kiểm cấu trúc lúc `INSERT`, sai bị từ chối ngay. Schema-on-read: ghi gì cũng nhận, lỗi lộ ra lúc đọc (ép kiểu lỗi, sai tên key → `NULL` không báo lỗi), code app phải chịu mọi phiên bản cũ. Giảm rủi ro: thêm `CHECK` trên `jsonb`. → xem [mục 4](#4-schema-lúc-ghi-và-schema-lúc-đọc)
+## 18. Câu hỏi phỏng vấn
 
-**Câu 14: Full-text search trong PostgreSQL hơn `LIKE` ở đâu? Khi nào cần Elasticsearch?**
-Full-text dùng inverted index (GIN) theo từ: nhanh (lab 200.003 dòng: ~0,4 ms so với ~128 ms của `ILIKE`), có xếp hạng `ts_rank`, tìm cụm, phủ định; bỏ dấu với `unaccent`. Cần Elasticsearch khi cần fuzzy, đồng nghĩa, autocomplete, BM25 tinh chỉnh, facet nhiều chiều, khối lượng lớn cần scale ngang. Cái giá: thêm hệ vận hành và phải đồng bộ dữ liệu. → xem [mục 8.3](#83-khi-nào-cần-elasticsearch-thay-vì-full-text-của-postgresql)
+1. **SQL và NoSQL khác nhau thế nào?** Relational: bảng, schema lúc ghi, `JOIN`, PK / FK / CHECK, ACID; scale chủ yếu dọc + read replica. NoSQL: nhiều họ, mỗi họ tối ưu một kiểu truy cập, bỏ bớt join / ràng buộc / transaction, thường dễ scale ngang. "NoSQL nhanh hơn" sai nếu nói chung chung. → [3](#3-nosql-và-các-họ)
+2. **Kể các họ NoSQL và việc mỗi họ giỏi?** Key-value (Redis: cache, session), document (MongoDB: catalog), wide-column (Cassandra: ghi lớn, IoT), graph (Neo4j: quan hệ nhiều tầng), search (Elasticsearch: tìm văn bản, log). → [3](#3-nosql-và-các-họ)
+3. **ACID là gì? Cho ví dụ.** Atomicity, Consistency, Isolation, Durability. Giữ vé: trừ vé + tạo đơn trong một transaction, lỗi giữa chừng thì rollback. → [2](#2-transaction-acid-isolation-level-mvcc)
+4. **Các isolation level và hiện tượng mỗi level chặn?** Read Committed (mặc định PG, SQL Server) chặn dirty read; Repeatable Read chặn non-repeatable (PG chặn cả phantom); Serializable chặn mọi anomaly, đổi lại có lỗi serialization phải retry. → [2](#2-transaction-acid-isolation-level-mvcc)
+5. **MVCC là gì?** Giữ nhiều phiên bản dòng, mỗi transaction đọc snapshot → đọc không chặn ghi; `VACUUM` dọn bản cũ; `xmin` dùng làm token optimistic concurrency. → [2](#2-transaction-acid-isolation-level-mvcc)
+6. **Chuẩn hóa là gì? Khi nào phi chuẩn hóa?** 1NF / 2NF / 3NF: mỗi sự thật một chỗ, tránh cập nhật lệch. Phi chuẩn hóa có chủ đích để đọc nhanh (tổng tiền, snapshot giá), đổi lại tự giữ đồng bộ. → [1](#1-relational-database-và-chuẩn-hóa)
+7. **CAP nói gì? Hay bị hiểu sai ở đâu?** Khi mạng đứt (P) phải chọn C (từ chối) hay A (trả dữ liệu cũ). Sai: "chọn 2 trong 3 mọi lúc" — P không tránh được, mạng không đứt thì không phải chọn. PACELC bổ sung: bình thường chọn latency hay consistency. → [4](#4-base-cap-pacelc)
+8. **BASE / eventual consistency? Nghiệp vụ nào chấp nhận được?** Bản sao cuối cùng mới giống nhau; được cho lượt xem, feed, tìm kiếm; không được cho tiền, tồn kho, giữ vé. Ví dụ: Redis cache sai tối đa một TTL. → [4](#4-base-cap-pacelc)
+9. **Replication và sharding khác nhau?** Replication chép dữ liệu → chia tải đọc, chịu lỗi, có lag; sharding chia dữ liệu theo khóa → chia tải ghi, query chéo shard khó. → [5](#5-scale-replication-và-sharding)
+10. **Vừa ghi xong đọc lại thấy dữ liệu cũ?** Đọc từ replica khi chưa chép kịp → thao tác cần nhất quán đọc từ primary. → [5](#5-scale-replication-và-sharding)
+11. **Index là gì? Các loại trong PostgreSQL? Nhược điểm?** B-tree, GIN, GiST, BRIN, Hash; tốn chỗ, chậm ghi. → [9](#9-index-trong-postgresql)
+12. **Composite `(city, starts_at)` có dùng cho `WHERE starts_at > ...`?** Dùng tốt theo cột trái; lọc riêng cột phải thường cần index khác — PG 18 có skip scan khi cột trái ít giá trị, vẫn phải `EXPLAIN`. → [9](#9-index-trong-postgresql)
+13. **Vì sao `LIKE '%rock%'` không dùng index?** B-tree xếp theo phần đầu, không có điểm bắt đầu → Seq Scan; collation khác `C` còn không phục vụ `LIKE 'abc%'` → `text_pattern_ops`; giữa chuỗi → `pg_trgm`; theo từ → full-text. → [9](#9-index-trong-postgresql)
+14. **Query chậm, điều tra thế nào?** `EXPLAIN ANALYZE`: Seq Scan hay Index Scan, `Filter` hay `Index Cond`, ước tính vs thật (lệch → `analyze`), index có khớp biểu thức không. → [10](#10-đọc-explain)
+15. **Có GIN trên `jsonb` mà `attrs->>'genre' = 'rock'` vẫn Seq Scan?** GIN chỉ phục vụ `@>`, `?`, `?|`, `?&`, `@?`; viết `@>` hoặc B-tree biểu thức. → [8](#8-jsonb)
+16. **`json` và `jsonb`? Khi nào `jsonb` thay vì thêm MongoDB?** `jsonb` nhị phân, có GIN → mặc định. Đã có PostgreSQL và chỉ một phần dữ liệu đổi hình dạng → cột thường + `jsonb`. → [8](#8-jsonb)
+17. **Schema-on-write và schema-on-read? Rủi ro?** Ghi gì cũng nhận, lỗi lộ lúc đọc (ép kiểu lỗi, sai key → `NULL`), app phải chịu mọi phiên bản; giảm bằng `CHECK`. → [6](#6-schema-lúc-ghi-và-schema-lúc-đọc)
+18. **Full-text PostgreSQL hơn `LIKE` ở đâu? Khi nào cần Elasticsearch?** Inverted index theo từ (~0,4 ms so với ~128 ms trong lab), `ts_rank`, cụm, phủ định. Cần ES khi cần fuzzy, đồng nghĩa, autocomplete, BM25 tinh chỉnh, facet, scale ngang. → [11](#11-full-text-search), [16](#16-bảng-so-sánh-nhanh)
+19. **Elasticsearch làm DB chính được không? Đồng bộ thế nào?** Không: không transaction nhiều document, near real-time (~1 giây). Nguồn gốc ở PostgreSQL, đồng bộ qua Outbox hoặc CDC; mất index thì dựng lại. → [13](#13-elasticsearch-khái-niệm-mapping-query)
+20. **`text` và `keyword` trong Elasticsearch?** `text` qua analyzer để tìm toàn văn; `keyword` giữ nguyên để lọc chính xác, sort, aggregation. → [13](#13-elasticsearch-khái-niệm-mapping-query)
 
-**Câu 15: Có nên dùng Elasticsearch làm database chính? Đồng bộ dữ liệu sang ES thế nào?**
-Không: ES không có transaction nhiều document, nhất quán cuối cùng (near real-time ~1 giây). Nguồn gốc ở PostgreSQL, đồng bộ sang ES qua Outbox (event ghi cùng transaction) hoặc CDC (đọc WAL); mất index thì dựng lại. → xem [mục 8.4](#84-không-phải-nguồn-dữ-liệu-gốc)
+## 19. Nguồn
+
+- PostgreSQL 18 — Release notes (skip scan, `uuidv7()`, `EXPLAIN ANALYZE` kèm `BUFFERS`): https://www.postgresql.org/docs/release/18.0/
+- PostgreSQL — Transaction isolation: https://www.postgresql.org/docs/current/transaction-iso.html · MVCC: https://www.postgresql.org/docs/current/mvcc-intro.html
+- PostgreSQL — JSON types và index `jsonb`: https://www.postgresql.org/docs/current/datatype-json.html · hàm / toán tử: https://www.postgresql.org/docs/current/functions-json.html
+- PostgreSQL — Index types: https://www.postgresql.org/docs/current/indexes-types.html · operator class (`text_pattern_ops`): https://www.postgresql.org/docs/current/indexes-opclass.html · multicolumn: https://www.postgresql.org/docs/current/indexes-multicolumn.html
+- PostgreSQL — Using EXPLAIN: https://www.postgresql.org/docs/current/using-explain.html
+- PostgreSQL — Full text search: https://www.postgresql.org/docs/current/textsearch.html · `unaccent`: https://www.postgresql.org/docs/current/unaccent.html · `pg_trgm`: https://www.postgresql.org/docs/current/pgtrgm.html
+- PostgreSQL — Replication (high availability): https://www.postgresql.org/docs/current/high-availability.html · partitioning: https://www.postgresql.org/docs/current/ddl-partitioning.html
+- Elasticsearch — Index settings (`refresh_interval`, shard / replica mặc định): https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules
+- Elasticsearch — Mapping, field types: https://www.elastic.co/docs/manage-data/data-store/mapping · Query DSL: https://www.elastic.co/docs/explore-analyze/query-filter/languages/querydsl · `asciifolding`: https://www.elastic.co/docs/reference/text-analysis/analysis-asciifolding-tokenfilter
+- MongoDB — Transactions: https://www.mongodb.com/docs/manual/core/transactions/

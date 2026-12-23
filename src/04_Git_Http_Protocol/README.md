@@ -147,7 +147,8 @@ git switch -c feature/http-demo
 :: 2. Thử nghiệm git stash khi đang làm việc dở
 echo Dang viet do dang... >> temp.txt
 git status
-git stash push -m "Luu tam cong viec dang lam tren branch feature"
+git stash push -u -m "Luu tam cong viec dang lam tren branch feature"
+:: -u: cat ca file chua track (temp.txt moi tao); thieu -u thi temp.txt van nam lai
 git status
 
 :: 3. Lấy lại công việc từ stash

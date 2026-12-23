@@ -1,6 +1,6 @@
 # Anki — Technical
 
-Bộ thẻ ôn tập mục 01 → 16 (theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)), chủ yếu để nhắc lại kiến thức phục vụ phỏng vấn.
+Bộ thẻ ôn tập mục 01 → 30 (theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core)), chủ yếu để nhắc lại kiến thức phục vụ phỏng vấn.
 Kỹ năng viết / đọc code thì luyện bằng thực hành, không làm thẻ.
 
 ## Build và import
@@ -34,7 +34,21 @@ Technical
 ├─ 13. Clean Architecture
 ├─ 14. TicketHub
 ├─ 15. Databases
-└─ 16. Logging
+├─ 16. Logging
+├─ 17. API Clients
+├─ 18. Real-Time
+├─ 19. Object Mapping
+├─ 20. Validation
+├─ 21. Task Scheduling
+├─ 22. Testing
+├─ 23. Microservices
+├─ 24. Containerization
+├─ 25. Auth OAuth
+├─ 26. Service Communication
+├─ 27. Data Consistency
+├─ 28. Observability
+├─ 29. Orchestration
+└─ 30. Kafka
 ```
 
 ## Viết thẻ

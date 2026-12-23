@@ -58,7 +58,7 @@ Khi chạy lệnh tạo migration, EF Core thực hiện quy trình ngầm đị
 2. Tạo ra một file C# Migration mới kế thừa từ class `Migration`, bên trong chứa 2 phương thức:
    - `Up(MigrationBuilder)`: Chứa các lệnh tạo bảng, sửa cột, thêm constraint khi tiến hành cập nhật.
    - `Down(MigrationBuilder)`: Chứa các lệnh hoàn tác (rollback) chính xác những gì `Up` đã làm.
-3. Khi thực thi `database update`, EF Core đọc bảng ngầm định mang tên **`__EFMigrationsHistory`** trong database để kiểm tra những migration nào chưa được áp dụng, sau đó bao bọc toàn bộ các file migration mới vào một Transaction để chạy tuần tự.
+3. Khi thực thi `database update`, EF Core đọc bảng ngầm định mang tên **`__EFMigrationsHistory`** trong database để kiểm tra những migration nào chưa được áp dụng, sau đó chạy tuần tự các migration còn thiếu. Transaction tùy phiên bản: EF 8 và EF 10 bọc **mỗi migration một transaction** (migration lỗi giữa chừng thì các migration trước đó vẫn giữ); riêng EF 9 bọc **tất cả trong một transaction**. Từ EF 9, EF còn lấy khóa database để hai tiến trình không cùng migrate.
 
 ---
 

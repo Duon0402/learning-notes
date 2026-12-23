@@ -50,6 +50,6 @@ Bao gồm 5 file thực hành độc lập được gọi từ `Program.cs`.
 ---
 
 ## 5. Câu hỏi tự vấn kiểm tra (Self-Check Q&A)
-- [ ] Khi khai báo `int[] arr = new int;`, mảng `arr` nằm ở đâu và 1000 phần tử nằm ở đâu? *(Đáp án: Mảng là Reference Type nên nằm trên Heap; 1000 phần tử kiểu giá trị nằm inline liên tục bên trong khối nhớ của mảng trên Heap)*.
+- [ ] Khi khai báo `int[] arr = new int[1000];`, mảng `arr` nằm ở đâu và 1000 phần tử nằm ở đâu? *(Đáp án: Mảng là Reference Type nên nằm trên Heap; 1000 phần tử kiểu giá trị nằm inline liên tục bên trong khối nhớ của mảng trên Heap)*.
 - [ ] Tại sao không được viết `where T : struct, new()`? *(Đáp án: Mọi struct mặc định đã có sẵn constructor không tham số, việc thêm `new()` là dư thừa và bị compiler cấm)*.
 - [ ] Nullable Reference Types (`string?`) có làm tăng kích thước đối tượng trên Heap không? *(Đáp án: Không, NRT chỉ là metadata ở compile-time)*.

@@ -187,6 +187,13 @@ CREATE TABLE ProjectAssignments (
 ### B. Kịch bản 2: Transaction & Covering Index (scripts/02_transactions_indexes.sql)
 
 ```sql
+-- Chuẩn bị: bảng tài khoản dùng cho kịch bản chuyển tiền
+CREATE TABLE Accounts (
+    AccountId INT PRIMARY KEY,
+    Balance DECIMAL(18, 2) NOT NULL
+);
+INSERT INTO Accounts (AccountId, Balance) VALUES (1, 1000), (2, 0);
+
 -- A. Giao dịch chuyển tiền đảm bảo Atomicity
 BEGIN TRY
     BEGIN TRANSACTION;

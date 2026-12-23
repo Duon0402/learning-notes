@@ -1,34 +1,70 @@
 # .NET CLI và Solution đa project — Sổ tay tra cứu (Mục 03)
 
-> Ôn nhanh: lý thuyết ngắn, cú pháp, ví dụ, sơ đồ. Bài học chi tiết và thực hành: [README.md](README.md).
->
-> Phiên bản tham chiếu: .NET SDK 10. Lệnh chạy được trên PowerShell và bash.
+> **Dùng khi:** cần tra lệnh `dotnet` (new, sln, reference, package, build, test, publish), cấu trúc `.csproj` / file cấu hình cấp repo, chế độ publish, pipeline CI; ôn phỏng vấn.
+> **Phiên bản:** .NET SDK 10 (`net10.0` trong `Core.csproj`, `Api.csproj`, `Tests.csproj`) · xUnit 2.9.3 · Microsoft.NET.Test.Sdk 17.14.1 · Microsoft.AspNetCore.OpenApi 10.0.12. Lệnh chạy được trên PowerShell và bash.
+> **Bài học đầy đủ:** [README.md](README.md) · **Code:** `src/03_DotnetCli_MultiProject/` — `Core/OrderService.cs`, `Api/Program.cs`, `Tests/OrderServiceTests.cs`.
 
 ## Mục lục
-- [1. Tổng quan SDK và CLI](#1-tổng-quan-sdk-và-cli)
-- [2. Tạo project và solution](#2-tạo-project-và-solution)
-- [3. Reference và package](#3-reference-và-package)
-- [4. File csproj](#4-file-csproj)
-- [5. File cấu hình cấp repo](#5-file-cấu-hình-cấp-repo)
-- [6. Restore, build, run](#6-restore-build-run)
-- [7. Test](#7-test)
-- [8. Publish và triển khai](#8-publish-và-triển-khai)
-- [9. dotnet tools và lệnh tiện ích](#9-dotnet-tools-và-lệnh-tiện-ích)
-- [10. Pipeline CI](#10-pipeline-ci)
-- [11. So sánh nhanh](#11-so-sánh-nhanh)
-- [12. Bẫy hay gặp](#12-bẫy-hay-gặp)
-- [13. Câu hỏi phỏng vấn hay gặp](#13-câu-hỏi-phỏng-vấn-hay-gặp)
+
+- [0. Tra nhanh](#0-tra-nhanh)
+- **Khái niệm**
+  - [1. SDK, runtime và cú pháp CLI](#1-sdk-runtime-và-cú-pháp-cli)
+  - [2. Template, project, solution](#2-template-project-solution)
+  - [3. Hướng phụ thuộc giữa các project](#3-hướng-phụ-thuộc-giữa-các-project)
+  - [4. Reference và package](#4-reference-và-package)
+  - [5. File csproj](#5-file-csproj)
+  - [6. File cấu hình cấp repo](#6-file-cấu-hình-cấp-repo)
+  - [7. Restore, build, run](#7-restore-build-run)
+  - [8. Test và exit code](#8-test-và-exit-code)
+  - [9. Publish: framework-dependent, self-contained, AOT](#9-publish-framework-dependent-self-contained-aot)
+  - [10. dotnet tools và lệnh tiện ích](#10-dotnet-tools-và-lệnh-tiện-ích)
+- **Thực hành**
+  - [11. Dựng solution 3 tầng từ đầu](#11-dựng-solution-3-tầng-từ-đầu)
+  - [12. Code của mục: Core, Api, Tests](#12-code-của-mục-core-api-tests)
+  - [13. Pipeline CI](#13-pipeline-ci)
+- **Tra cứu**
+  - [14. So sánh nhanh: chọn cái nào](#14-so-sánh-nhanh-chọn-cái-nào)
+  - [15. Bẫy hay gặp](#15-bẫy-hay-gặp)
+  - [16. Câu hỏi phỏng vấn](#16-câu-hỏi-phỏng-vấn)
+  - [17. Nguồn](#17-nguồn)
 
 ---
 
-## 1. Tổng quan SDK và CLI
+## 0. Tra nhanh
 
-### 1.1 SDK vs Runtime
+| Cần làm gì | Lệnh / cú pháp | Xem |
+|---|---|---|
+| Xem SDK / runtime đã cài | `dotnet --list-sdks`, `dotnet --list-runtimes`, `dotnet --info` | [1](#1-sdk-runtime-và-cú-pháp-cli) |
+| Tạo project từ template | `dotnet new webapi -o src/Shop.Api` | [2](#2-template-project-solution) |
+| Tạo solution, thêm project | `dotnet new sln -n Shop` → `dotnet sln add <path>` | [2](#2-template-project-solution) |
+| Đổi `.sln` sang `.slnx` | `dotnet sln Shop.sln migrate` | [2](#2-template-project-solution) |
+| Thêm project reference | `dotnet reference add src/Shop.Core --project src/Shop.Api` (cũ: `dotnet add reference`) | [4](#4-reference-và-package) |
+| Thêm NuGet package | `dotnet package add Serilog --version 4.2.0` (cũ: `dotnet add package`) | [4](#4-reference-và-package) |
+| Tìm package có lỗ hổng | `dotnet package list --vulnerable --include-transitive` | [4](#4-reference-và-package) |
+| Property chung cho mọi project | `Directory.Build.props` | [6](#6-file-cấu-hình-cấp-repo) |
+| Version package một chỗ | `Directory.Packages.props` (CPM) | [6](#6-file-cấu-hình-cấp-repo) |
+| Ghim version SDK | `global.json` | [6](#6-file-cấu-hình-cấp-repo) |
+| Chạy app, truyền tham số | `dotnet run --project src/Shop.Api -- --seed true` | [7](#7-restore-build-run) |
+| Chạy một nhóm test | `dotnet test --filter "FullyQualifiedName~OrderService"` | [8](#8-test-và-exit-code) |
+| Publish để deploy | `dotnet publish src/Shop.Api -o ./publish` (mặc định Release) | [9](#9-publish-framework-dependent-self-contained-aot) |
+| Chạy trên máy không cài .NET | `dotnet publish -r linux-x64 --self-contained` | [9](#9-publish-framework-dependent-self-contained-aot) |
+| Cùng version tool cho cả team | `dotnet new tool-manifest` → `dotnet tool install dotnet-ef` → `dotnet tool restore` | [10](#10-dotnet-tools-và-lệnh-tiện-ích) |
+| CI không restore / build lặp | `restore` → `build --no-restore` → `test --no-build` (cùng `-c`) | [13](#13-pipeline-ci) |
+| Lỗi build lạ sau khi đổi package / TFM | Xóa `bin/` `obj/`, build lại | [7](#7-restore-build-run) |
+
+---
+
+## 1. SDK, runtime và cú pháp CLI
+
+**Là gì**
+
 | | SDK | Runtime |
-| :--- | :--- | :--- |
+|---|---|---|
 | Chứa | Compiler, MSBuild, NuGet, CLI, template + runtime | Chỉ thứ cần để **chạy** app |
 | Cài ở | Máy dev, CI agent, Docker stage build | Server, Docker stage chạy |
 | Loại runtime | — | `Microsoft.NETCore.App` (console), `Microsoft.AspNetCore.App` (web) |
+
+**Cú pháp** — `dotnet <lệnh> [đối tượng] [tùy chọn]`. Từ SDK 10, lệnh quản lý có dạng **danh từ trước** (`dotnet package add`, `dotnet reference add`); dạng cũ (`dotnet add package`) vẫn dùng được.
 
 ```powershell
 dotnet --version          # SDK đang dùng (chịu ảnh hưởng global.json)
@@ -37,11 +73,8 @@ dotnet --list-runtimes    # các runtime đã cài
 dotnet --info             # tổng hợp, kèm RID máy hiện tại
 ```
 
-### 1.2 Cú pháp lệnh
-`dotnet <lệnh> [đối tượng] [tùy chọn]`. Từ SDK 10, các lệnh quản lý có dạng **danh từ trước** (`dotnet package add`, `dotnet reference add`); dạng cũ (`dotnet add package`) vẫn dùng được.
-
 | Việc | Lệnh |
-| :--- | :--- |
+|---|---|
 | Trợ giúp | `dotnet <lệnh> --help` |
 | Tạo từ template | `dotnet new <template>` |
 | Quản lý solution | `dotnet sln ...` |
@@ -49,7 +82,8 @@ dotnet --info             # tổng hợp, kèm RID máy hiện tại
 | Thêm project reference | `dotnet reference add <path>` / `dotnet add reference <path>` |
 | Vòng đời build | `restore` → `build` → `test` / `run` → `publish` / `pack` |
 
-### 1.3 Từ mã nguồn đến artifact
+**Sơ đồ: từ mã nguồn đến artifact**
+
 ```mermaid
 flowchart LR
     R["dotnet restore: tải package, ghi obj/project.assets.json"] --> B["dotnet build: Roslyn compile ra bin/Debug/net10.0"]
@@ -59,13 +93,19 @@ flowchart LR
     T --> K["dotnet pack: đóng gói .nupkg"]
 ```
 
----
+→ README [2.A](README.md#a-vòng-đời-lệnh-net-cli--cơ-chế-thực-thi-bên-dưới)
 
-## 2. Tạo project và solution
+## 2. Template, project, solution
 
-### 2.1 Template hay dùng
+**Là gì**
+- `dotnet new <template>`: .NET Template Engine đọc template (`classlib`, `webapi`, `xunit`…) để sinh thư mục, code khởi điểm, `.csproj` / file solution. **Không** tự thêm project vào solution.
+- **Project** (`.csproj`) = đơn vị compile, ra một assembly. **Solution** chỉ là **danh sách project** để build / mở cùng nhau; không ảnh hưởng cách mỗi project compile.
+- `dotnet sln add <path>`: ghi project vào file solution để MSBuild / IDE quản lý cả cây.
+
+**Template hay dùng**
+
 | Template | Tạo ra |
-| :--- | :--- |
+|---|---|
 | `console` | App console |
 | `classlib` | Class library (`.dll`) |
 | `webapi` | ASP.NET Core Web API (Minimal API; `--use-controllers` để dùng controller) |
@@ -81,12 +121,11 @@ dotnet new webapi -o src/Shop.Api   # -o: thư mục, tên project lấy theo th
 dotnet new console -n Demo -f net10.0
 ```
 
-### 2.2 Solution: `.sln` vs `.slnx`
-Solution chỉ là **danh sách project** để build/mở cùng nhau; không ảnh hưởng tới cách mỗi project compile.
+**`.sln` và `.slnx`**
 
 | | `.sln` | `.slnx` |
-| :--- | :--- | :--- |
-| Định dạng | Text riêng, có GUID, khó đọc | XML gọn, dễ merge |
+|---|---|---|
+| Định dạng | Text riêng, có GUID mỗi project, khó đọc / merge | XML gọn, dễ merge |
 | Hỗ trợ | Mọi phiên bản | SDK 9.0.200+, VS 2022 17.13+; mặc định từ SDK 10 |
 | Chuyển đổi | `dotnet sln Shop.sln migrate` → tạo `.slnx` | |
 
@@ -101,81 +140,73 @@ Solution chỉ là **danh sách project** để build/mở cùng nhau; không �
   </Folder>
 </Solution>
 ```
+
+**Lưu ý**
+- Quên `dotnet sln add` → `dotnet build` ở cấp solution không build project đó.
 - **Solution folder** chỉ là nhóm logic trong file solution, **không phải** thư mục thật. `dotnet sln add` tự tạo folder theo đường dẫn; `--solution-folder <tên>` để đặt tên khác, `--in-root` để không tạo folder.
 
-### 2.3 Dựng solution 3 tầng từ đầu
-```powershell
-dotnet new sln -n Shop
-dotnet new classlib -o src/Shop.Core
-dotnet new webapi -o src/Shop.Api
-dotnet new xunit -o tests/Shop.Core.Tests
+→ README [2.A](README.md#a-vòng-đời-lệnh-net-cli--cơ-chế-thực-thi-bên-dưới), [4.A](README.md#a-quản-lý-solution-và-project-reference)
 
-dotnet sln add src/Shop.Core src/Shop.Api tests/Shop.Core.Tests
-dotnet reference add src/Shop.Core --project src/Shop.Api
-dotnet reference add src/Shop.Core --project tests/Shop.Core.Tests
+## 3. Hướng phụ thuộc giữa các project
 
-dotnet sln list
-dotnet build
-dotnet test
-```
+**Là gì** — Reference **một chiều**: tầng ngoài phụ thuộc tầng lõi.
 
-Cấu trúc thư mục kết quả:
-```text
-Shop/
-├── Shop.slnx
-├── Directory.Build.props        (tùy chọn)
-├── src/
-│   ├── Shop.Core/Shop.Core.csproj
-│   └── Shop.Api/Shop.Api.csproj
-└── tests/
-    └── Shop.Core.Tests/Shop.Core.Tests.csproj
-```
+| Project | Chứa | Reference |
+|---|---|---|
+| `Core` (classlib) | Entity, interface, business logic thuần | Không reference project nào trong solution |
+| `Api` (webapi) | Endpoint / controller, middleware, đăng ký DI | `Core` |
+| `Tests` (xunit) | Unit test logic nghiệp vụ | `Core` (chỉ reference `Api` khi viết integration test) |
 
-### 2.4 Hướng phụ thuộc
-Reference một chiều: tầng ngoài phụ thuộc tầng lõi. `Core` không reference `Api`/`Tests`; MSBuild **cấm reference vòng**.
+**Sơ đồ**
+
 ```mermaid
 flowchart LR
     Api["Shop.Api: endpoint, DI, middleware"] --> Core["Shop.Core: entity, interface, business logic"]
     Tests["Shop.Core.Tests: unit test"] --> Core
     IT["Shop.Api.Tests: integration test"] -.-> Api
 ```
-- `Core` cần `ILogger<T>` → thêm package `Microsoft.Extensions.Logging.Abstractions`, không kéo cả ASP.NET Core vào.
-- MSBuild dựa trên graph này để build theo thứ tự: `Core` trước, `Api`/`Tests` sau.
 
----
+**Lưu ý**
+- MSBuild dựng **build dependency graph** từ `<ProjectReference>`: build `Core` trước, `Api` / `Tests` sau. MSBuild **cấm reference vòng** (`Core` → `Api` → `Core`).
+- `Core` cần `ILogger<T>` → thêm package `Microsoft.Extensions.Logging.Abstractions`, **không** kéo cả `Microsoft.AspNetCore.App` vào.
 
-## 3. Reference và package
+→ README [2.C](README.md#c-quy-tắc-ranh-giới-phụ-thuộc-một-chiều-dependency-inversion-rule), [5.B](README.md#b-architecture--dependency-management)
 
-### 3.1 Ba loại reference
+## 4. Reference và package
+
+**Ba loại reference**
+
 | Loại | Thẻ trong `.csproj` | Lệnh |
-| :--- | :--- | :--- |
+|---|---|---|
 | Project reference | `<ProjectReference Include="..\Core\Core.csproj" />` | `dotnet reference add <path>` |
 | Package (NuGet) | `<PackageReference Include="Serilog" Version="4.2.0" />` | `dotnet package add Serilog --version 4.2.0` |
 | Framework reference | `<FrameworkReference Include="Microsoft.AspNetCore.App" />` | Sửa tay (library cần API ASP.NET Core) |
 
+**Cú pháp**
+
 ```powershell
 dotnet package add Microsoft.EntityFrameworkCore --project src/Shop.Api
 dotnet package remove Serilog
-dotnet package list                                   # package của project/solution
+dotnet package list                                   # package của project / solution
 dotnet package list --outdated                        # có bản mới hơn
 dotnet package list --vulnerable --include-transitive # lỗ hổng, kể cả package bắc cầu
 dotnet reference list --project src/Shop.Api
 dotnet reference remove ../Shop.Core/Shop.Core.csproj --project src/Shop.Api
 ```
 
-### 3.2 Transitive dependency (bắc cầu)
-Nếu A reference B, A **thấy được** cả package mà B khai báo bằng `PackageReference` (và project B reference tiếp). Version được chọn theo luật "lowest applicable version" và "direct dependency wins".
+**Transitive dependency (bắc cầu)** — A reference B thì A **thấy được** cả package mà B khai báo bằng `PackageReference` (và project B reference tiếp). Version chọn theo luật "lowest applicable version" và "direct dependency wins".
+
 ```mermaid
 flowchart LR
     A["Shop.Api"] --> B["Shop.Core"]
     B --> P1["Newtonsoft.Json 13.0.3"]
     P1 -.->|"bắc cầu: Api dùng được"| A
 ```
-- Package bắc cầu có lỗ hổng (NU1902/NU1903): thêm `PackageReference` trực tiếp với bản đã vá (hoặc nâng package cha).
 
-### 3.3 PackageReference attributes
+**Thuộc tính PackageReference**
+
 | Thuộc tính | Ý nghĩa | Dùng khi |
-| :--- | :--- | :--- |
+|---|---|---|
 | `Version="4.2.0"` | Bản tối thiểu (`[4.2.0, )`) | Mặc định |
 | `Version="[4.2.0]"` | Đúng bản này | Hiếm khi cần |
 | `PrivateAssets="all"` | Không truyền bắc cầu sang project khác | Analyzer, source generator, tool build-time (StyleCop, `Microsoft.EntityFrameworkCore.Design`) |
@@ -188,21 +219,21 @@ flowchart LR
 </PackageReference>
 ```
 
-### 3.4 Semantic Versioning
-`MAJOR.MINOR.PATCH` (vd. `10.0.1`): MAJOR = phá tương thích, MINOR = thêm tính năng tương thích, PATCH = sửa lỗi. Hậu tố `-preview.1`, `-rc.2` là bản thử. Package .NET chính thức đi theo version .NET (EF Core 10 cho .NET 10).
+**Semantic Versioning** — `MAJOR.MINOR.PATCH` (vd. `10.0.1`): MAJOR = phá tương thích, MINOR = thêm tính năng tương thích, PATCH = sửa lỗi. Hậu tố `-preview.1`, `-rc.2` là bản thử. Package .NET chính thức đi theo version .NET (EF Core 10 cho .NET 10).
 
----
+**Lưu ý** — Package bắc cầu có lỗ hổng (NU1902 / NU1903): thêm `PackageReference` trực tiếp với bản đã vá (hoặc nâng package cha).
 
-## 4. File csproj
+## 5. File csproj
 
-### 4.1 SDK-style project
-`.csproj` hiện đại ngắn: mọi `*.cs` trong thư mục **tự được include**, không liệt kê file. Thuộc tính `Sdk` quyết định loại project.
+**Là gì** — SDK-style project: mọi `*.cs` trong thư mục **tự được include**, không liệt kê file. Thuộc tính `Sdk` quyết định loại project.
 
 | `Sdk` | Dùng cho |
-| :--- | :--- |
+|---|---|
 | `Microsoft.NET.Sdk` | Console, classlib, test |
 | `Microsoft.NET.Sdk.Web` | ASP.NET Core (tự có `Microsoft.AspNetCore.App`) |
 | `Microsoft.NET.Sdk.Worker` | Worker service |
+
+**Ví dụ** (`Api/Api.csproj` của mục)
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -210,20 +241,20 @@ flowchart LR
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>Shop.Api</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Shop.Core\Shop.Core.csproj" />
+    <ProjectReference Include="..\Core\Core.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-### 4.2 Property hay dùng
+**Property hay dùng**
+
 | Property | Ý nghĩa |
-| :--- | :--- |
+|---|---|
 | `TargetFramework` | Framework đích: `net10.0`, `netstandard2.0` |
 | `TargetFrameworks` | Nhiều đích: `net8.0;net10.0` (chú ý có **s**) |
 | `OutputType` | `Exe` / `Library` |
@@ -232,12 +263,13 @@ flowchart LR
 | `TreatWarningsAsErrors` | Warning thành error (CI) |
 | `LangVersion` | Phiên bản C# (mặc định theo TFM, ít khi đổi) |
 | `AssemblyName` / `RootNamespace` | Tên `.dll` / namespace gốc |
-| `Version` | Version assembly/package |
-| `IsPackable` | `false` cho project test/app không pack |
+| `Version` | Version assembly / package |
+| `IsPackable` | `false` cho project test / app không pack |
 | `InvariantGlobalization` | Bỏ phụ thuộc ICU (image Docker nhỏ) |
 | `UserSecretsId` | Gắn user secrets (dev) |
 
-### 4.3 Item hay dùng
+**Item hay dùng**
+
 ```xml
 <ItemGroup>
   <Using Include="Xunit" />                                  <!-- thêm global using -->
@@ -247,7 +279,8 @@ flowchart LR
 </ItemGroup>
 ```
 
-### 4.4 Multi-targeting và điều kiện
+**Multi-targeting và điều kiện**
+
 ```xml
 <PropertyGroup>
   <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
@@ -256,32 +289,33 @@ flowchart LR
   <PackageReference Include="System.Text.Json" Version="8.0.5" />
 </ItemGroup>
 ```
+
 ```csharp
 #if NET10_0_OR_GREATER
     // API chỉ có trên .NET 10
 #endif
 ```
-- Build ra mỗi TFM một thư mục: `bin/Debug/net8.0/`, `bin/Debug/net10.0/`.
 
----
+**Lưu ý** — Multi-target build ra mỗi TFM một thư mục: `bin/Debug/net8.0/`, `bin/Debug/net10.0/`.
 
-## 5. File cấu hình cấp repo
+## 6. File cấu hình cấp repo
 
-### 5.1 Bảng tổng hợp
+**Bảng tổng hợp**
+
 | File | Đặt ở | Tác dụng |
-| :--- | :--- | :--- |
+|---|---|---|
 | `Directory.Build.props` | Gốc repo / thư mục cha | Property chung cho mọi project bên dưới |
-| `Directory.Build.targets` | Như trên | Target/item chạy **sau** nội dung project |
+| `Directory.Build.targets` | Như trên | Target / item chạy **sau** nội dung project |
 | `Directory.Packages.props` | Gốc repo | Central Package Management: version package tập trung |
 | `global.json` | Gốc repo | Ghim version SDK |
 | `NuGet.config` | Gốc repo | Nguồn package (feed nội bộ), mapping |
 | `.editorconfig` | Gốc repo | Style code, severity của analyzer rule |
-| `dotnet-tools.json` | Gốc repo (bản cũ: `.config/`) | Danh sách local tool |
-| `Properties/launchSettings.json` | Trong project | Profile chạy **local** (`dotnet run`/IDE): port, `ASPNETCORE_ENVIRONMENT`. Không dùng khi deploy |
+| `dotnet-tools.json` | `.config/` hoặc gốc repo (CLI tìm cả hai chỗ) | Danh sách local tool |
+| `Properties/launchSettings.json` | Trong project | Profile chạy **local** (`dotnet run` / IDE): port, `ASPNETCORE_ENVIRONMENT`. Không dùng khi deploy |
 | `appsettings.json` + `appsettings.{Env}.json` | Trong project | Cấu hình runtime, được publish theo app |
 
-### 5.2 Directory.Build.props
-MSBuild tìm **ngược lên** từ thư mục project, dùng file `Directory.Build.props` **gần nhất** và **dừng lại** (không tự gộp file ở cha). Muốn kế thừa thì import cha tường minh.
+**Directory.Build.props** — MSBuild tìm **ngược lên** từ thư mục project, dùng file **gần nhất** và **dừng lại** (không tự gộp file ở cha). Muốn kế thừa thì import cha tường minh.
+
 ```xml
 <Project>
   <PropertyGroup>
@@ -292,6 +326,7 @@ MSBuild tìm **ngược lên** từ thư mục project, dùng file `Directory.Bu
   </PropertyGroup>
 </Project>
 ```
+
 ```xml
 <!-- src/Shop.Api/Directory.Build.props: muốn thêm vào thiết lập của gốc -->
 <Project>
@@ -301,14 +336,15 @@ MSBuild tìm **ngược lên** từ thư mục project, dùng file `Directory.Bu
   </PropertyGroup>
 </Project>
 ```
+
 ```mermaid
 flowchart BT
     P["src/Shop.Api/Shop.Api.csproj"] -->|"tìm ngược lên"| D1["src/Shop.Api/Directory.Build.props: gần nhất, dùng file này"]
     D1 -.->|"chỉ khi Import tường minh"| D0["Directory.Build.props ở gốc repo"]
 ```
 
-### 5.3 Central Package Management (CPM)
-Version khai báo một chỗ trong `Directory.Packages.props`; `.csproj` chỉ ghi tên package, **không ghi `Version`**.
+**Central Package Management (CPM)** — version khai báo một chỗ trong `Directory.Packages.props`; `.csproj` chỉ ghi tên package, **không ghi `Version`**.
+
 ```xml
 <!-- Directory.Packages.props -->
 <Project>
@@ -321,13 +357,14 @@ Version khai báo một chỗ trong `Directory.Packages.props`; `.csproj` chỉ 
   </ItemGroup>
 </Project>
 ```
+
 ```xml
 <!-- Shop.Api.csproj -->
 <PackageReference Include="Serilog.AspNetCore" />
 ```
-- Quên `PackageVersion` → lỗi **NU1010**. Ghi `Version` trong `.csproj` khi đã bật CPM → lỗi (NU1008). Cần khác version cho 1 project: `VersionOverride="..."`.
 
-### 5.4 global.json
+**global.json**
+
 ```json
 {
   "sdk": {
@@ -336,9 +373,9 @@ Version khai báo một chỗ trong `Directory.Packages.props`; `.csproj` chỉ 
   }
 }
 ```
-- Ghim SDK để cả team và CI build giống nhau. `rollForward: latestFeature` cho phép dùng bản feature/patch mới hơn cùng major.minor.
 
-### 5.5 launchSettings.json và môi trường
+**launchSettings.json và môi trường**
+
 ```json
 {
   "profiles": {
@@ -350,19 +387,26 @@ Version khai báo một chỗ trong `Directory.Packages.props`; `.csproj` chỉ 
   }
 }
 ```
+
 ```powershell
 dotnet run --launch-profile http
 $env:ASPNETCORE_ENVIRONMENT = "Staging"; dotnet run --no-launch-profile
 ```
-- Server/container không đọc file này → đặt môi trường bằng biến môi trường thật.
 
----
+**Lưu ý**
+- CPM: quên `PackageVersion` → lỗi **NU1010**; ghi `Version` trong `.csproj` khi đã bật CPM → lỗi **NU1008**; cần khác version cho 1 project → `VersionOverride="..."`.
+- `global.json` ghim SDK để cả team và CI build giống nhau; `rollForward: latestFeature` cho phép bản feature / patch mới hơn cùng major.minor.
+- Server / container không đọc `launchSettings.json` → đặt `ASPNETCORE_ENVIRONMENT` bằng biến môi trường thật.
 
-## 6. Restore, build, run
+## 7. Restore, build, run
 
-### 6.1 Lệnh và cờ hay dùng
+**Là gì**
+- `dotnet restore`: tải package, ghi `obj/project.assets.json`.
+- `dotnet build`: tự restore nếu cần, Roslyn compile C# sang **IL** trong `.dll` ở `bin/Debug/netX.0/`, kèm `.pdb` (ánh xạ IL ↔ dòng code để debug).
+- `dotnet run`: build (ngầm) rồi chạy. Lệnh tự gọi lệnh trước: `run` → `build` → `restore`; `test` / `publish` cũng tự build + restore.
+
 | Lệnh | Tác dụng | Cờ hay dùng |
-| :--- | :--- | :--- |
+|---|---|---|
 | `dotnet restore` | Tải package, tạo `obj/project.assets.json` | `--locked-mode` |
 | `dotnet build` | Restore (ngầm) + compile ra `bin/` | `-c Release`, `--no-restore`, `-warnaserror` |
 | `dotnet run` | Build (ngầm) + chạy | `--project`, `--launch-profile`, `--no-build`, `-- <args app>` |
@@ -373,30 +417,34 @@ $env:ASPNETCORE_ENVIRONMENT = "Staging"; dotnet run --no-launch-profile
 dotnet build Shop.slnx -c Release
 dotnet run --project src/Shop.Api -- --seed true   # sau "--" là tham số cho app
 ```
-- Lệnh tự gọi lệnh trước: `run` → `build` → `restore`; `test`/`publish` cũng tự build + restore. Chỉ chạy `restore` riêng trong CI để cache.
 
-### 6.2 bin vs obj
+**bin và obj**
+
 | | `obj/` | `bin/` |
-| :--- | :--- | :--- |
+|---|---|---|
 | Chứa | File trung gian: `project.assets.json`, `.g.cs` sinh ra, cache build | Output cuối: `.dll`, `.pdb`, `.deps.json`, `.runtimeconfig.json`, dependency |
 | Đường dẫn | `obj/Debug/net10.0/` | `bin/Debug/net10.0/` |
 | Commit git | Không | Không |
 
-- Lỗi build "lạ" (cache hỏng, đổi TFM/package) → xóa `bin/` và `obj/` rồi build lại.
+**Debug và Release**
 
-### 6.3 Debug vs Release
 | | Debug | Release |
-| :--- | :--- | :--- |
+|---|---|---|
 | Tối ưu compiler | Tắt | Bật |
 | Symbol `DEBUG` | Có (`#if DEBUG`) | Không |
 | Debug | Dễ, biến không bị tối ưu mất | Khó hơn |
 | Mặc định cho | `build`, `run`, `test` | `publish`, `pack` (từ .NET 8) |
 
----
+**Lưu ý** — Lỗi build "lạ" (cache hỏng, đổi TFM / package) → xóa `bin/` và `obj/` rồi build lại. Chỉ chạy `restore` riêng trong CI để cache.
 
-## 7. Test
+→ README [2.A](README.md#a-vòng-đời-lệnh-net-cli--cơ-chế-thực-thi-bên-dưới)
 
-### 7.1 Project test xUnit
+## 8. Test và exit code
+
+**Là gì** — `dotnet test` build project test, chạy test runner tìm method `[Fact]` / `[Theory]`, rồi trả **exit code**: `0` = tất cả pass; khác `0` = có test fail / lỗi → CI dừng pipeline.
+
+**Cú pháp xUnit**
+
 ```csharp
 public class OrderServiceTests
 {
@@ -419,17 +467,17 @@ public class OrderServiceTests
         => Assert.Throws<ArgumentException>(() => new OrderService().Create(""));
 }
 ```
+
 | xUnit | Ý nghĩa |
-| :--- | :--- |
+|---|---|
 | `[Fact]` | Test không tham số |
 | `[Theory]` + `[InlineData]` / `[MemberData]` | Test chạy nhiều bộ dữ liệu |
-| Constructor / `IDisposable` | Setup / teardown cho **mỗi** test |
+| Constructor / `IDisposable` | Setup / teardown cho **mỗi** test (xUnit tạo instance class mới cho mỗi test) |
 | `IClassFixture<T>` | Dùng chung fixture trong một class |
 | `[Fact(Skip = "lý do")]` | Bỏ qua test |
 
-- Cấu trúc test: **Arrange – Act – Assert**. Tên: `Method_Scenario_Expected`.
+**Chạy test**
 
-### 7.2 Chạy test
 ```powershell
 dotnet test                                        # cả solution
 dotnet test tests/Shop.Core.Tests
@@ -439,39 +487,45 @@ dotnet test --no-build -c Release                  # dùng artifact đã build
 dotnet test --collect:"XPlat Code Coverage"        # coverage (coverlet.collector)
 dotnet test --logger trx                           # file kết quả cho CI
 ```
-- **Exit code**: `0` = tất cả pass; khác `0` = có test fail/lỗi → CI dừng pipeline.
 
-### 7.3 Loại test
+- Mặc định `dotnet test` dùng VSTest. Từ .NET 10 có thể chuyển sang Microsoft.Testing.Platform (MTP) bằng `global.json`: `"test": { "runner": "Microsoft.Testing.Platform" }`.
+
+**Loại test**
+
 | Loại | Phạm vi | Công cụ |
-| :--- | :--- | :--- |
-| Unit test | 1 class/method, mock phụ thuộc | xUnit + NSubstitute/Moq |
-| Integration test | Nhiều thành phần, DB thật/container | `WebApplicationFactory`, Testcontainers |
-| End-to-end | Cả hệ thống qua UI/HTTP | Playwright |
+|---|---|---|
+| Unit test | 1 class / method, mock phụ thuộc | xUnit + NSubstitute / Moq |
+| Integration test | Nhiều thành phần, DB thật / container | `WebApplicationFactory`, Testcontainers |
+| End-to-end | Cả hệ thống qua UI / HTTP | Playwright |
 
----
+**Lưu ý** — Cấu trúc test: **Arrange – Act – Assert**. Tên: `Method_Scenario_Expected`.
 
-## 8. Publish và triển khai
+→ README [2.A](README.md#a-vòng-đời-lệnh-net-cli--cơ-chế-thực-thi-bên-dưới)
 
-### 8.1 Các chế độ publish
+## 9. Publish: framework-dependent, self-contained, AOT
+
+**Là gì** — `dotnet publish` gom app đã compile + dependency + cấu hình vào một thư mục sẵn sàng deploy (server hoặc Docker).
+
+**Cú pháp**
+
 ```powershell
 dotnet publish src/Shop.Api -o ./publish                                    # framework-dependent (Release)
 dotnet publish src/Shop.Api -r linux-x64 --self-contained -o ./publish     # self-contained
 dotnet publish src/Shop.Api -r win-x64 --self-contained -p:PublishSingleFile=true
 dotnet publish src/Shop.Api -r linux-x64 -p:PublishAot=true                # Native AOT
 ```
+
 | Chế độ | Cần .NET trên server | Kích thước | Ghi chú |
-| :--- | :--- | :--- | :--- |
+|---|---|---|---|
 | Framework-dependent (mặc định) | Có (runtime đúng loại) | Nhỏ | Hợp Docker image `aspnet` |
-| Self-contained (`--self-contained -r RID`) | Không | Lớn (~70–150 MB) | Máy đích không cài .NET |
+| Self-contained (`--self-contained -r RID`) | Không | Lớn (kèm cả runtime, cỡ vài chục tới hơn trăm MB) | Máy đích không cài .NET |
 | Single file (`PublishSingleFile`) | Tùy chế độ trên | 1 file chạy | Dễ copy, khởi động có thể chậm hơn chút |
-| Trimmed (`PublishTrimmed`) | Không (self-contained) | Nhỏ hơn | Có thể cắt mất code dùng qua reflection |
+| Trimmed (`PublishTrimmed`) | Không (chỉ áp dụng self-contained) | Nhỏ hơn | ILLink cắt code không dùng; có thể cắt mất code dùng qua reflection |
 | ReadyToRun (`PublishReadyToRun`) | Tùy | Lớn hơn | Biên dịch trước một phần, khởi động nhanh hơn |
 | Native AOT (`PublishAot`) | Không | Nhỏ, mã máy | Khởi động rất nhanh; hạn chế reflection, phải trim-safe |
 
-- **RID** (Runtime Identifier): `win-x64`, `linux-x64`, `linux-musl-x64` (Alpine), `osx-arm64`. Cần cho self-contained / AOT / single file.
-- Server chỉ cần **chạy** app ASP.NET Core framework-dependent → cài **ASP.NET Core Runtime** (không cần SDK).
+**Ví dụ: output của publish**
 
-### 8.2 Output của publish
 ```text
 publish/
 ├── Shop.Api.dll                 (code app)
@@ -481,11 +535,13 @@ publish/
 ├── appsettings.json
 └── appsettings.Development.json
 ```
+
 ```powershell
 dotnet ./publish/Shop.Api.dll          # chạy app framework-dependent
 ```
 
-### 8.3 Publish trong Docker (multi-stage)
+**Ví dụ: publish trong Docker (multi-stage)**
+
 ```dockerfile
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -499,19 +555,26 @@ COPY --from=build /app .
 ENTRYPOINT ["dotnet", "Shop.Api.dll"]
 ```
 
-### 8.4 Pack thành NuGet package
+**Pack thành NuGet package**
+
 ```powershell
 dotnet pack src/Shop.Core -o ./nupkgs -p:Version=1.2.0
 dotnet nuget push ./nupkgs/Shop.Core.1.2.0.nupkg --source <feed> --api-key <key>
 ```
 
----
+**Lưu ý**
+- **RID** (Runtime Identifier): `win-x64`, `linux-x64`, `linux-musl-x64` (Alpine), `osx-arm64`. Cần cho self-contained / Native AOT / single file; framework-dependent chỉ cần khi muốn artifact riêng cho một nền tảng.
+- Server chỉ cần **chạy** app ASP.NET Core framework-dependent → cài **ASP.NET Core Runtime** (không cần SDK).
+- Image `mcr.microsoft.com/dotnet/aspnet` đã có runtime → publish self-contained vào đó chỉ làm image to.
 
-## 9. dotnet tools và lệnh tiện ích
+→ README [2.B](README.md#b-cơ-chế-đóng-gói-triển-khai-framework-dependent-vs-self-contained), [4.B](README.md#b-tối-ưu-hóa-quá-trình-publish-và-docker), [5.A](README.md#a-net-cli--runtime-deployment)
 
-### 9.1 Global tool vs local tool
+## 10. dotnet tools và lệnh tiện ích
+
+**Global tool và local tool**
+
 | | Global tool | Local tool |
-| :--- | :--- | :--- |
+|---|---|---|
 | Cài | `dotnet tool install -g dotnet-ef` | `dotnet tool install dotnet-ef` (cần manifest) |
 | Lưu ở | Thư mục user, dùng mọi nơi | Ghi vào `dotnet-tools.json` trong repo |
 | Version | Mỗi máy một kiểu | Cả team giống nhau, commit vào git |
@@ -526,9 +589,10 @@ dotnet tool list                      # tool local; -g cho global
 dotnet tool update dotnet-ef
 ```
 
-### 9.2 Lệnh tiện ích
+**Lệnh tiện ích**
+
 | Lệnh | Tác dụng |
-| :--- | :--- |
+|---|---|
 | `dotnet format` | Format code + sửa theo `.editorconfig` (`--verify-no-changes` cho CI) |
 | `dotnet user-secrets init` / `set "Key" "value"` | Lưu secret dev ngoài repo |
 | `dotnet dev-certs https --trust` | Tin cậy cert HTTPS dev |
@@ -538,17 +602,71 @@ dotnet tool update dotnet-ef
 
 ---
 
-## 10. Pipeline CI
+## 11. Dựng solution 3 tầng từ đầu
 
-### 10.1 Thứ tự chuẩn
-Restore một lần, các bước sau bỏ restore/build lặp lại.
+```powershell
+dotnet new sln -n Shop
+dotnet new classlib -o src/Shop.Core
+dotnet new webapi -o src/Shop.Api
+dotnet new xunit -o tests/Shop.Core.Tests
+
+dotnet sln add src/Shop.Core src/Shop.Api tests/Shop.Core.Tests
+dotnet reference add src/Shop.Core --project src/Shop.Api
+dotnet reference add src/Shop.Core --project tests/Shop.Core.Tests
+
+dotnet sln list
+dotnet build
+dotnet test
+```
+
+Cấu trúc thư mục kết quả:
+
+```text
+Shop/
+├── Shop.slnx
+├── Directory.Build.props        (tùy chọn)
+├── src/
+│   ├── Shop.Core/Shop.Core.csproj
+│   └── Shop.Api/Shop.Api.csproj
+└── tests/
+    └── Shop.Core.Tests/Shop.Core.Tests.csproj
+```
+
+## 12. Code của mục: Core, Api, Tests
+
+Thư mục `src/03_DotnetCli_MultiProject/` có 3 project (`Core`, `Api`, `Tests`), **không có file solution** → build / test theo từng project.
+
+```powershell
+dotnet test src/03_DotnetCli_MultiProject/Tests      # build Core rồi Tests, chạy 3 test
+dotnet run --project src/03_DotnetCli_MultiProject/Api
+```
+
+| Project | Nội dung |
+|---|---|
+| `Core/OrderService.cs` | `Order { Id, TotalAmount, IsVipCustomer }`, `IOrderService`, `OrderService.CalculateFinalAmount`: VIP giảm 10%, `TotalAmount < 0` → `ArgumentException` |
+| `Api/Program.cs` | `AddScoped<IOrderService, OrderService>()`; `GET /` → chuỗi trạng thái; `POST /api/orders/calculate` → `200` kèm `OriginalAmount`, `IsVip`, `FinalAmount`, lỗi → `400 { Error }` |
+| `Tests/OrderServiceTests.cs` | 3 `[Fact]` theo Arrange – Act – Assert |
+
+| Test | Đầu vào | Kỳ vọng |
+|---|---|---|
+| `CalculateFinalAmount_VipCustomer_ShouldDiscount10Percent` | `1000m`, VIP | `900m` |
+| `CalculateFinalAmount_NormalCustomer_ShouldNotDiscount` | `1000m`, thường | `1000m` |
+| `CalculateFinalAmount_ZeroOrNegativeAmount_ShouldThrowArgumentException` | `-50m` | `ArgumentException` |
+
+**Lưu ý** — Code chỉ chặn `TotalAmount < 0`; đơn `0` không ném dù tên test và thông báo lỗi nói "lớn hơn 0".
+
+→ README [3](README.md#3-code-thực-hành--kiểm-chứng-code--verify)
+
+## 13. Pipeline CI
+
+**Thứ tự chuẩn** — restore một lần, các bước sau bỏ restore / build lặp lại.
+
 ```powershell
 dotnet restore
 dotnet build --no-restore -c Release
 dotnet test --no-build -c Release
 dotnet publish src/Shop.Api --no-build -c Release -o ./publish
 ```
-- `--no-build` ở `test`/`publish` phải cùng `-c` với lúc build, nếu không sẽ không tìm thấy output.
 
 ```mermaid
 flowchart LR
@@ -561,7 +679,8 @@ flowchart LR
     P --> D["Docker build, deploy"]
 ```
 
-### 10.2 Ví dụ GitHub Actions
+**Ví dụ GitHub Actions**
+
 ```yaml
 name: ci
 on: [push, pull_request]
@@ -578,12 +697,18 @@ jobs:
       - run: dotnet test --no-build -c Release
 ```
 
+**Lưu ý**
+- `--no-build` ở `test` / `publish` phải cùng `-c` với lúc build, nếu không sẽ không tìm thấy output.
+- `--no-build` không thay được `--no-restore` trong mọi trường hợp: project test phải đã được restore và build trước đó.
+
+→ README [4.C](README.md#c-tối-ưu-hóa-pipeline-cicd)
+
 ---
 
-## 11. So sánh nhanh
+## 14. So sánh nhanh: chọn cái nào
 
 | Cặp | Khác biệt cốt lõi |
-| :--- | :--- |
+|---|---|
 | SDK vs Runtime | Để build vs chỉ để chạy |
 | `.sln` vs `.slnx` | Định dạng cũ có GUID vs XML gọn (mặc định SDK 10) |
 | `package add` vs `reference add` | Package NuGet vs project trong cùng solution |
@@ -600,98 +725,60 @@ jobs:
 | `launchSettings.json` vs `appsettings.json` | Chỉ chạy local vs cấu hình đi theo app khi deploy |
 | `--no-restore` vs `--no-build` | Bỏ bước restore vs bỏ bước build |
 
----
+## 15. Bẫy hay gặp
 
-## 12. Bẫy hay gặp
-- **Quên `dotnet sln add`** — `dotnet new` chỉ tạo project trên đĩa, `dotnet build` ở solution không build nó → thêm vào solution ngay sau khi tạo ([README 4](README.md#4-bẫy-thường-gặp--best-practices-gotchas)).
-- **Reference sai chiều / vòng** — `Core` reference `Api` → coupling, lỗi circular → `Api`/`Tests` phụ thuộc `Core`, không ngược lại ([README 4](README.md#4-bẫy-thường-gặp--best-practices-gotchas)).
-- **Self-contained khi đã dùng image `aspnet`** — image to vô ích vì runtime đã có sẵn → framework-dependent ([README 4](README.md#4-bẫy-thường-gặp--best-practices-gotchas)).
-- **Bật `PublishTrimmed` không kiểm thử** — code dùng reflection/serialization bị cắt mất, lỗi lúc runtime → xử lý trim warning, test kỹ bản publish ([README 4](README.md#4-bẫy-thường-gặp--best-practices-gotchas)).
-- **Restore/build lặp trong CI** — tốn thời gian → `--no-restore`, `--no-build` ([README 4](README.md#4-bẫy-thường-gặp--best-practices-gotchas)).
-- **`--no-build` khác configuration** — build `-c Release` rồi `test --no-build` (Debug) → không tìm thấy assembly → dùng cùng `-c`.
-- **Kéo `Microsoft.AspNetCore.App` vào `Core`** chỉ để có `ILogger` → dùng `Microsoft.Extensions.Logging.Abstractions`.
-- **Nghĩ `Directory.Build.props` ở cha tự gộp** — chỉ file gần nhất có hiệu lực → `Import` tường minh file cha.
-- **Ghi `Version` trong `.csproj` khi bật CPM** — lỗi build → chỉ ghi ở `Directory.Packages.props` (hoặc `VersionOverride`).
-- **Analyzer không `PrivateAssets="all"`** — package analyzer lan sang mọi project tham chiếu → thêm `PrivateAssets`.
-- **Bỏ qua cảnh báo lỗ hổng package bắc cầu** — chạy `dotnet package list --vulnerable --include-transitive`, thêm reference trực tiếp bản vá.
-- **Dựa vào `launchSettings.json` trên server** — không được đọc khi deploy → đặt `ASPNETCORE_ENVIRONMENT` bằng biến môi trường.
-- **Commit `bin/` `obj/`** — dùng `dotnet new gitignore`.
-- **Lỗi build lạ sau khi đổi package/TFM** — cache trong `obj/` → xóa `bin/` `obj/`, build lại.
-- **Mỗi người một version SDK / tool** — build khác nhau giữa máy → `global.json` + local tool manifest.
-- **Secret trong `appsettings.json`** commit lên git → `dotnet user-secrets` cho dev, biến môi trường / secret store cho server.
+| Triệu chứng | Nguyên nhân | Cách sửa | README |
+|---|---|---|---|
+| `dotnet build` ở solution bỏ qua project mới | Quên `dotnet sln add` (`dotnet new` chỉ tạo trên đĩa) | Thêm vào solution ngay sau khi tạo | [4.A](README.md#a-quản-lý-solution-và-project-reference) |
+| Lỗi reference vòng, `Core` dính chặt tầng ngoài | `Core` reference `Api` / `Tests` | `Api`, `Tests` phụ thuộc `Core`, không ngược lại | [4.A](README.md#a-quản-lý-solution-và-project-reference) |
+| Image Docker to vô ích | Publish self-contained trên image `aspnet` đã có runtime | Framework-dependent | [4.B](README.md#b-tối-ưu-hóa-quá-trình-publish-và-docker) |
+| Lỗi runtime ở bản publish, code chạy ở dev | `PublishTrimmed` cắt mất code dùng qua reflection / serialization | Xử lý trim warning, test kỹ artifact Release | [4.B](README.md#b-tối-ưu-hóa-quá-trình-publish-và-docker) |
+| CI chậm | Restore / build lặp ở mỗi bước | `--no-restore`, `--no-build` | [4.C](README.md#c-tối-ưu-hóa-pipeline-cicd) |
+| `test --no-build` không tìm thấy assembly | Build `-c Release`, test mặc định Debug | Cùng `-c` ở mọi bước | [4.C](README.md#c-tối-ưu-hóa-pipeline-cicd) |
+| `Core` kéo cả ASP.NET Core chỉ để log | Thêm `Microsoft.AspNetCore.App` vào `Core` | `Microsoft.Extensions.Logging.Abstractions` | [5.B](README.md#b-architecture--dependency-management) |
+| Property ở `Directory.Build.props` gốc không có hiệu lực | Có file gần hơn, MSBuild dừng ở đó | `Import` tường minh file cha | — |
+| Lỗi NU1008 | Ghi `Version` trong `.csproj` khi bật CPM | Chỉ ghi ở `Directory.Packages.props` (hoặc `VersionOverride`) | — |
+| Analyzer lan sang mọi project | Thiếu `PrivateAssets="all"` | Thêm `PrivateAssets` | — |
+| Cảnh báo NU1902 / NU1903 | Package bắc cầu có lỗ hổng | `--vulnerable --include-transitive`, thêm reference trực tiếp bản vá | — |
+| Server chạy sai môi trường | Dựa vào `launchSettings.json` (không deploy) | `ASPNETCORE_ENVIRONMENT` bằng biến môi trường | — |
+| Repo phình, conflict file build | Commit `bin/` `obj/` | `dotnet new gitignore` | — |
+| Lỗi build lạ sau khi đổi package / TFM | Cache trong `obj/` | Xóa `bin/` `obj/`, build lại | — |
+| Build khác nhau giữa các máy | Mỗi người một version SDK / tool | `global.json` + local tool manifest | — |
+| Secret lộ trên git | Secret trong `appsettings.json` | `dotnet user-secrets` cho dev, biến môi trường / secret store cho server | — |
 
----
+## 16. Câu hỏi phỏng vấn
 
-## 13. Câu hỏi phỏng vấn hay gặp
+1. **SDK và Runtime khác nhau thế nào? Server chạy Web API cần cài gì?** SDK để build (compiler, MSBuild, NuGet, CLI) và kèm runtime; runtime chỉ để chạy. Web API framework-dependent → ASP.NET Core Runtime. Docker: build bằng image `sdk`, chạy bằng `aspnet`. → [1](#1-sdk-runtime-và-cú-pháp-cli)
+2. **Solution và project khác nhau thế nào? `.sln` khác `.slnx`?** Project là đơn vị compile ra một assembly; solution chỉ là danh sách project. `.sln` định dạng cũ có GUID; `.slnx` XML gọn, mặc định từ SDK 10. → [2](#2-template-project-solution)
+3. **Chia solution nhiều project thế nào? Hướng reference?** `Core` (entity, interface, logic), `Api` (endpoint, DI), `Tests`. Một chiều: tầng ngoài → `Core`; MSBuild cấm vòng. → [3](#3-hướng-phụ-thuộc-giữa-các-project)
+4. **`Core` cần `ILogger` thì thêm gì?** `Microsoft.Extensions.Logging.Abstractions`, không kéo `Microsoft.AspNetCore.App` vào tầng nghiệp vụ. → [3](#3-hướng-phụ-thuộc-giữa-các-project)
+5. **MSBuild biết build project nào trước bằng cách nào?** Dựng dependency graph từ `<ProjectReference>`: project không phụ thuộc ai build trước (`Core` → `Api`). → [3](#3-hướng-phụ-thuộc-giữa-các-project)
+6. **Project, package, framework reference? Transitive dependency?** Project trong solution / package NuGet / cả shared framework. A reference B thì thấy luôn package của B; lỗ hổng bắc cầu → reference trực tiếp bản vá. → [4](#4-reference-và-package)
+7. **`PrivateAssets="all"` dùng khi nào?** Package chỉ cần lúc build (analyzer, source generator, `EntityFrameworkCore.Design`), không lan sang project tham chiếu. → [4](#4-reference-và-package)
+8. **`Directory.Build.props` và CPM để làm gì?** Property chung cho mọi project (chỉ file gần nhất có hiệu lực); CPM gom version package vào `Directory.Packages.props`. → [6](#6-file-cấu-hình-cấp-repo)
+9. **Máy bạn build được, CI build khác. Kiểm tra gì?** Version SDK (`global.json`), version tool (local manifest), version package (CPM), cache `obj/`. → [6](#6-file-cấu-hình-cấp-repo)
+10. **`dotnet restore` làm gì? `bin/` khác `obj/`?** Tải package, ghi `obj/project.assets.json`. `obj/` file trung gian, `bin/` output cuối; không commit cả hai. → [7](#7-restore-build-run)
+11. **`build`, `run`, `publish` khác nhau? Debug khác Release?** Compile ra `bin/` / build + chạy / gom ra thư mục deploy. Debug tắt tối ưu; Release bật. `publish`, `pack` mặc định Release từ .NET 8. → [7](#7-restore-build-run)
+12. **`dotnet test` báo fail cho CI bằng cách nào?** Exit code: `0` tất cả pass, khác `0` có test fail → pipeline dừng. → [8](#8-test-và-exit-code)
+13. **`[Fact]` khác `[Theory]`? Unit khác integration test?** `Fact` không tham số; `Theory` + `InlineData` chạy nhiều bộ dữ liệu. Unit: 1 class, mock phụ thuộc; integration: nhiều thành phần, DB thật / container. → [8](#8-test-và-exit-code)
+14. **Framework-dependent, self-contained, Native AOT?** Cần runtime, nhỏ / kèm runtime, lớn, chạy máy không cài .NET / mã máy sẵn, không JIT, hạn chế reflection. → [9](#9-publish-framework-dependent-self-contained-aot)
+15. **Khi nào cần `-r` (RID)?** Self-contained, Native AOT, single file; framework-dependent chỉ khi muốn artifact riêng một nền tảng. → [9](#9-publish-framework-dependent-self-contained-aot)
+16. **`launchSettings.json` khác `appsettings.json`? Secret dev lưu đâu?** `launchSettings` chỉ chạy local; `appsettings` đi theo app. Secret dev → `dotnet user-secrets`; server → biến môi trường / secret store. → [6](#6-file-cấu-hình-cấp-repo), [10](#10-dotnet-tools-và-lệnh-tiện-ích)
+17. **Global tool khác local tool?** Global theo máy; local ghi `dotnet-tools.json`, commit, `dotnet tool restore` — cả team cùng version. → [10](#10-dotnet-tools-và-lệnh-tiện-ích)
+18. **Pipeline CI cho .NET? Bẫy?** `restore` → `build --no-restore -c Release` → `test --no-build -c Release` → `publish --no-build`. Bẫy: `--no-build` khác `-c` → không tìm thấy assembly. → [13](#13-pipeline-ci)
 
-**Câu 1: .NET SDK và .NET Runtime khác nhau thế nào? Server chạy Web API cần cài gì?**
-- SDK: để build (compiler, MSBuild, NuGet, CLI, template) và có kèm runtime. Cài ở máy dev, CI, Docker stage build.
-- Runtime: chỉ để chạy app. Web API framework-dependent → cài ASP.NET Core Runtime (`Microsoft.AspNetCore.App`), không cần SDK.
-- Docker: build bằng image `sdk`, chạy bằng image `aspnet`. → xem [mục 1](#1-tổng-quan-sdk-và-cli)
+## 17. Nguồn
 
-**Câu 2: Solution và project khác nhau thế nào? `.sln` khác `.slnx` ra sao?**
-- Project (`.csproj`) là đơn vị compile, ra một assembly.
-- Solution chỉ là danh sách project để build/mở cùng nhau, không ảnh hưởng cách mỗi project compile. Solution folder chỉ là nhóm logic, không phải thư mục thật.
-- `.sln`: định dạng cũ có GUID, khó merge. `.slnx`: XML gọn, mặc định từ SDK 10. → xem [mục 2](#2-tạo-project-và-solution)
-
-**Câu 3: Bạn chia solution nhiều project thế nào? Hướng reference ra sao?**
-- Ví dụ: `Shop.Core` (entity, interface, business logic), `Shop.Api` (endpoint, DI), `Shop.Core.Tests`.
-- Reference một chiều: tầng ngoài phụ thuộc tầng lõi. `Core` không reference `Api`; MSBuild cấm reference vòng.
-- `Core` cần `ILogger<T>` → thêm `Microsoft.Extensions.Logging.Abstractions`, không kéo cả ASP.NET Core vào. → xem [mục 2](#2-tạo-project-và-solution)
-
-**Câu 4: Project reference, package reference, framework reference khác nhau thế nào? Transitive dependency là gì?**
-- Project reference: project trong cùng solution. Package reference: package NuGet. Framework reference: cả shared framework (vd. `Microsoft.AspNetCore.App` cho library cần API ASP.NET Core).
-- Transitive: A reference B thì A thấy luôn package mà B khai báo.
-- Package bắc cầu có lỗ hổng → thêm `PackageReference` trực tiếp bản đã vá; kiểm tra bằng `dotnet package list --vulnerable --include-transitive`. → xem [mục 3](#3-reference-và-package)
-
-**Câu 5: `PrivateAssets="all"` dùng khi nào?**
-- Khi package chỉ cần lúc build, không được lan sang project tham chiếu: analyzer (StyleCop), source generator, `Microsoft.EntityFrameworkCore.Design`.
-- Thiếu nó → analyzer lan sang mọi project tham chiếu. → xem [mục 3](#3-reference-và-package)
-
-**Câu 6: `Directory.Build.props` và Central Package Management dùng để làm gì?**
-- `Directory.Build.props`: property chung (`TargetFramework`, `Nullable`, `TreatWarningsAsErrors`) cho mọi project bên dưới. MSBuild chỉ dùng file gần nhất, không tự gộp file cha → muốn kế thừa phải `Import`.
-- CPM (`Directory.Packages.props`): version package khai báo một chỗ, `.csproj` chỉ ghi tên. Ghi `Version` trong `.csproj` khi bật CPM → lỗi; cần khác version thì `VersionOverride`. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
-
-**Câu 7: Máy bạn build được, máy đồng nghiệp hoặc CI build ra khác. Bạn kiểm tra gì?**
-- Version SDK khác nhau → ghim bằng `global.json`.
-- Tool khác version → local tool manifest (`dotnet-tools.json`) + `dotnet tool restore`.
-- Version package lệch → CPM. Lỗi lạ do cache sau khi đổi package/TFM → xóa `bin/` `obj/` rồi build lại. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
-
-**Câu 8: `bin/` và `obj/` khác nhau thế nào? Có commit lên git không?**
-- `obj/`: file trung gian (`project.assets.json`, file `.g.cs` sinh ra, cache build).
-- `bin/`: output cuối (`.dll`, `.pdb`, `.deps.json`, `.runtimeconfig.json`).
-- Không commit cả hai; dùng `dotnet new gitignore`. → xem [mục 6](#6-restore-build-run)
-
-**Câu 9: `dotnet build`, `dotnet run`, `dotnet publish` khác nhau thế nào? Debug khác Release ra sao?**
-- `build`: restore + compile ra `bin/`. `run`: build + chạy (dev). `publish`: gom app + dependency ra thư mục deploy.
-- Debug: tắt tối ưu, có symbol `DEBUG`, dễ debug. Release: bật tối ưu, để deploy.
-- Mặc định `build`/`run`/`test` là Debug; `publish`/`pack` là Release (từ .NET 8). → xem [mục 6](#6-restore-build-run)
-
-**Câu 10: Framework-dependent, self-contained, Native AOT khác nhau thế nào?**
-- Framework-dependent (mặc định): cần runtime trên máy đích, nhỏ, hợp image `aspnet`.
-- Self-contained (`--self-contained -r linux-x64`): kèm runtime, không cần cài .NET, lớn (~70–150 MB).
-- Native AOT: mã máy sẵn, không JIT, khởi động rất nhanh; đổi lại hạn chế reflection, phải trim-safe.
-- Bẫy: self-contained trong image `aspnet` → image to vô ích. → xem [mục 8](#8-publish-và-triển-khai)
-
-**Câu 11: `launchSettings.json` và `appsettings.json` khác nhau thế nào? Trên server đặt môi trường ở đâu?**
-- `launchSettings.json`: chỉ dùng khi chạy local (`dotnet run`/IDE): port, `ASPNETCORE_ENVIRONMENT`. Không đi theo app khi deploy.
-- `appsettings.json` + `appsettings.{Env}.json`: cấu hình runtime, được publish theo app.
-- Server/container → đặt `ASPNETCORE_ENVIRONMENT` bằng biến môi trường thật. → xem [mục 5](#5-file-cấu-hình-cấp-repo)
-
-**Câu 12: Connection string, API key ở dev lưu ở đâu? Có để trong `appsettings.json` không?**
-- Không commit secret vào `appsettings.json`.
-- Dev: `dotnet user-secrets` (lưu ngoài repo). Server: biến môi trường hoặc secret store. → xem [mục 9](#9-dotnet-tools-và-lệnh-tiện-ích)
-
-**Câu 13: Global tool và local tool khác nhau thế nào?**
-- Global (`-g`): cài theo máy, mỗi máy một version.
-- Local: ghi vào `dotnet-tools.json` trong repo, commit lên git, cả team cùng version; clone về chạy `dotnet tool restore`. Ví dụ `dotnet-ef`. → xem [mục 9](#9-dotnet-tools-và-lệnh-tiện-ích)
-
-**Câu 14: Pipeline CI cho .NET gồm những bước gì? Bẫy hay gặp?**
-- `restore` → `build --no-restore -c Release` → (`format --verify-no-changes`) → `test --no-build -c Release` → `publish --no-build`.
-- `dotnet test` trả exit code khác 0 khi có test fail → pipeline dừng.
-- Bẫy: build `-c Release` rồi `test --no-build` không ghi `-c` (Debug) → không tìm thấy assembly. → xem [mục 10](#10-pipeline-ci)
-
-**Câu 15: Unit test và integration test khác nhau thế nào? `[Fact]` khác `[Theory]` ra sao?**
-- Unit test: 1 class/method, mock phụ thuộc (xUnit + NSubstitute/Moq). Integration test: nhiều thành phần, DB thật/container (`WebApplicationFactory`, Testcontainers).
-- `[Fact]`: test không tham số. `[Theory]` + `[InlineData]`: chạy một test với nhiều bộ dữ liệu.
-- Cấu trúc Arrange – Act – Assert, tên `Method_Scenario_Expected`. → xem [mục 7](#7-test)
+- .NET CLI overview: https://learn.microsoft.com/en-us/dotnet/core/tools/
+- `dotnet new` / templates: https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-new · `dotnet sln`: https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-sln
+- `dotnet build`, `test`, `publish`: https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-build · https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test · https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-publish
+- Publish overview (framework-dependent, self-contained, single file): https://learn.microsoft.com/en-us/dotnet/core/deploying/
+- Trimming: https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/trim-self-contained · Native AOT: https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/
+- Runtime Identifier (RID) catalog: https://learn.microsoft.com/en-us/dotnet/core/rid-catalog
+- Customize your build (`Directory.Build.props`): https://learn.microsoft.com/en-us/visualstudio/msbuild/customize-by-directory
+- Central Package Management: https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management
+- PackageReference (`PrivateAssets`, version range): https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files
+- `global.json`: https://learn.microsoft.com/en-us/dotnet/core/tools/global-json
+- .NET tools (global / local): https://learn.microsoft.com/en-us/dotnet/core/tools/global-tools
+- What's new in .NET 10 SDK (lệnh noun-first, `.slnx`): https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/sdk
+- xUnit: https://xunit.net/docs/getting-started/v2/getting-started

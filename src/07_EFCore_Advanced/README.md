@@ -57,7 +57,7 @@
 
 - Nạp dữ liệu của thực thể chính và các bảng liên quan ngay trong một truy vấn duy nhất thông qua mệnh đề `LEFT JOIN` trong SQL.
 - *Ưu điểm*: Dự đoán được thời điểm và số lượng câu lệnh SQL thực thi, không sợ rò rỉ kết nối.
-- *Nguy cơ*: Dẫn đến hiện tượng **Cartesian Explosion** nếu `Include` nhiều tập hợp con (Collections) cùng lúc.
+- *Nguy cơ*: JOIN một collection làm **lặp dữ liệu** của bảng cha trên mỗi dòng con (data duplication); `Include` từ **hai collection ngang hàng** trở lên thì thành **Cartesian Explosion** (số dòng = tích các collection).
 
 **2. Explicit Loading**
 
@@ -72,16 +72,17 @@
 ### D. Bùng nổ tích Descartes (Cartesian Explosion) & Giải pháp Split Queries
 
 - **Nguyên nhân**:
-  - Khi một Blog có 100 Posts, và mỗi Post có 10 Comments. Nếu dùng Eager Loading đơn lẻ (`Include(b => b.Posts).ThenInclude(p => p.Comments)`), SQL Server sẽ thực hiện phép nhân Descartes giữa các bảng.
-  - Kết quả trả về từ database có thể lên tới `1 * 100 * 10 = 1,000` dòng dữ liệu, trong đó thông tin của Blog và Post bị lặp đi lặp lại hàng nghìn lần qua đường truyền mạng.
+  - **Lặp dữ liệu (data duplication)** — một chuỗi `Include(b => b.Posts).ThenInclude(p => p.Comments)`: Blog có 100 Posts, mỗi Post 10 Comments → `1 * 100 * 10 = 1,000` dòng; cột của Blog lặp 1.000 lần, cột của Post lặp 10 lần. Số dòng bằng số Comment, chỉ là mỗi dòng mang thừa dữ liệu cha.
+  - **Cartesian Explosion** — `Include` **hai collection ngang hàng** của cùng một cha, ví dụ `Include(b => b.Posts).Include(b => b.Contributors)`: 100 Posts × 50 Contributors → `5,000` dòng dù chỉ có 150 bản ghi con, vì JOIN ghép mọi Post với mọi Contributor.
 
 - **Giải pháp Split Queries (`AsSplitQuery()`)**:
   - EF Core sẽ tự động tách câu truy vấn LINQ phức tạp thành **nhiều câu lệnh SQL độc lập**:
-    - Query 1: `SELECT * FROM Blogs WHERE Id = @id`
-    - Query 2: `SELECT * FROM Posts WHERE BlogId = @id`
-    - Query 3: `SELECT * FROM Comments WHERE PostId IN (...)`
+    - Query 1: `SELECT b.* FROM Blogs b WHERE b.Id = @id ORDER BY b.Id`
+    - Query 2: `SELECT p.* FROM Blogs b JOIN Posts p ON p.BlogId = b.Id WHERE b.Id = @id ORDER BY b.Id, p.Id`
+    - Query 3: `SELECT c.* FROM Blogs b JOIN Posts p ON ... JOIN Comments c ON c.PostId = p.Id WHERE b.Id = @id ORDER BY b.Id, p.Id`
+    - Mỗi câu sau **JOIN lại từ gốc** với cùng điều kiện lọc (không dùng `IN (...)` danh sách id).
   - EF Core tự ráp nối các đối tượng lại với nhau trên RAM thông qua Identity Resolution.
-  - *Kết quả*: Triệt tiêu hoàn toàn dữ liệu trùng lặp, giảm tải băng thông mạng đáng kể.
+  - *Kết quả*: Hết dữ liệu trùng lặp, giảm băng thông. *Đổi lại*: nhiều round-trip hơn, và các câu chạy riêng nên không cùng một ảnh chụp dữ liệu nếu không bọc transaction.
 
 ---
 

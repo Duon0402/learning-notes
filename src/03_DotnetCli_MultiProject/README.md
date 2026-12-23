@@ -130,4 +130,9 @@ Không nên.
 - `Api` là tầng triển khai, chịu trách nhiệm tiếp nhận request và điều phối nghiệp vụ.
 - Nếu `Core` tham chiếu `Api`, dependency direction bị đảo ngược, làm tăng coupling và gây khó khăn khi tái sử dụng hoặc kiểm thử logic nghiệp vụ.
 
-**Câu hỏi 5: Tại sao project `
+**Câu hỏi 5: Tại sao project `Tests` chỉ tham chiếu `Core` mà không tham chiếu `Api`?**
+
+**Trả lời:**
+- Logic cần kiểm thử nằm ở `Core`; tham chiếu `Core` là đủ để gọi trực tiếp các class nghiệp vụ.
+- Không kéo theo ASP.NET Core vào project test → build nhanh hơn, test không phụ thuộc web host.
+- Khi cần kiểm thử cả pipeline HTTP mới thêm tham chiếu `Api` (integration test với `WebApplicationFactory`, mục 22).
