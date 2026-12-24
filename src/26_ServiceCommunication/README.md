@@ -340,7 +340,7 @@ flowchart LR
 
 | Tình huống (đã thử) | Hậu quả | Sửa ở |
 |---|---|---|
-| RabbitMQ tắt lúc thanh toán | `Publish` **chờ kết nối mãi** → request treo (đến khi client bỏ: 499 sau 198 giây); đơn đã `Confirmed`, **event mất hẳn** | **#68 Outbox**: lưu event cùng transaction với đơn, gửi sau |
+| RabbitMQ tắt lúc thanh toán | `Publish` **chờ kết nối mãi** → request treo (đến khi client tự hủy → 499; thời gian tùy client: đã thử 198 giây và 20 giây); đơn đã `Confirmed`, **event mất hẳn** | **#68 Outbox**: lưu event cùng transaction với đơn, gửi sau |
 | Consumer ném exception | Thẳng vào `_error`, không thử lại | **#65** retry + DLQ |
 | Publish trước khi Notification từng khởi động (broker mới) | Exchange không có binding → **message bị bỏ** | Khởi động consumer trước / tạo topology khi deploy |
 

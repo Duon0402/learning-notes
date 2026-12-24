@@ -289,7 +289,7 @@ Xong thì `\q`. Muốn dọn: `docker exec tickethub-db psql -U postgres -c "dro
 
 - **Trả lời**:
   - B-tree xếp chuỗi **theo phần đầu** (như danh bạ). `'Concert%'` biết phần đầu nên *có thể* nhảy thẳng tới (Postgres với collation khác `C` cần index `text_pattern_ops` mới làm được — mục 2.E); `'%ẩm thực%'` thì chỗ khớp có thể ở bất kỳ đâu → không có điểm bắt đầu → phải quét hết (`Parallel Seq Scan`). "Quét từng dòng" là hệ quả, không phải lý do.
-  - Inverted index **đảo chiều**: lưu "từ → các dòng chứa từ" (chính là `to_tsvector`). Tìm một từ = tra một mục trong danh sách đã sắp xếp: 136 ms → 0,46 ms ở bước 5.
+  - Inverted index **đảo chiều**: lưu "từ → các dòng chứa từ" (chính là `to_tsvector`). Tìm một từ = tra một mục trong danh sách đã sắp xếp: ~128 ms → ~0,4 ms ở bước 5.
   - Postgres **cũng có** inverted index (GIN), nên đó không phải lý do chọn Elasticsearch. Cần Elasticsearch khi: xử lý ngôn ngữ (bỏ dấu, gõ sai, đồng nghĩa — bước 6 Postgres vướng `IMMUTABLE`), chấm điểm liên quan BM25 có trọng số theo field, autocomplete và facet, khối lượng lớn hoặc log cần tách khỏi database chính. Cái giá: thêm một hệ thống phải vận hành và phải đồng bộ dữ liệu.
 
 **Câu hỏi 3 (buổi 34): Áp bảng tiêu chí mục 2.G cho 3 tình huống — chọn gì, vì sao? (a) Ví điện tử lưu số dư và lịch sử giao dịch. (b) Trang thương mại điện tử có sản phẩm nhiều loại thuộc tính khác nhau (áo có size / màu, laptop có CPU / RAM). (c) Hệ thống gom log của 20 service, cần tìm theo từ khóa trong 30 ngày.**

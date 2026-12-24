@@ -19,7 +19,7 @@
 
 ### A. Vòng đời lệnh .NET CLI & Cơ chế thực thi bên dưới
 - **`dotnet new <template>`**: Vận hành dựa trên .NET Template Engine. Đọc metadata từ các template định sẵn (như `classlib`, `webapi`, `xunit`) để sinh cấu trúc thư mục, mã khởi điểm và các file cấu hình `.csproj`, `.sln`.
-- **`dotnet sln add <path>`**: Ghi nhận Project GUID và đường dẫn tương đối của project vào file solution (`.sln`), giúp MSBuild nhận diện và quản lý toàn bộ cây dự án.
+- **`dotnet sln add <path>`**: Ghi đường dẫn tương đối của project vào file solution, giúp MSBuild nhận diện và quản lý toàn bộ cây dự án. Định dạng `.sln` cũ ghi kèm Project GUID; `.slnx` (XML, repo này dùng `learning-notes.slnx`) chỉ ghi đường dẫn.
 - **`dotnet add reference <path>`**: Chèn trực tiếp thẻ `<ProjectReference Include="..." />` vào file `.csproj`. Thiết lập **Build Dependency Graph** để MSBuild tự động xác định thứ tự biên dịch từ tầng độc lập lên tầng phụ thuộc (`Core` biên dịch trước `Api`).
 - **`dotnet build`**:
   - Tự động chạy ngầm `dotnet restore` nếu phát hiện có package mới hoặc thiếu `project.assets.json`.
@@ -31,10 +31,10 @@
 ### B. Cơ chế đóng gói triển khai: Framework-dependent vs. Self-contained
 - **Framework-dependent (Mặc định)**:
   - Chỉ đóng gói mã nguồn C# đã compile và các file DLL của thư viện bên ngoài.
-  - *Đặc điểm*: Kích thước artifact siêu nhẹ (vài chục MB), build nhanh; nhưng máy chủ đích bắt buộc phải cài sẵn .NET Runtime tương ứng.
+  - *Đặc điểm*: Artifact nhẹ (chỉ code của app và thư viện, thường vài MB), build nhanh; nhưng máy chủ đích bắt buộc phải cài sẵn .NET Runtime tương ứng.
 - **Self-contained (`--self-contained -r <RID>`)**:
   - Đóng gói toàn bộ ứng dụng kèm theo **toàn bộ máy ảo .NET Runtime và thư viện hệ thống C++** dành riêng cho hệ điều hành mục tiêu (như `linux-x64`, `win-x64`).
-  - *Đặc điểm*: Máy chủ đích không cần cài đặt .NET vẫn chạy được ứng dụng; tuy nhiên kích thước gói triển khai lớn (~100MB – 200MB).
+  - *Đặc điểm*: Máy chủ đích không cần cài đặt .NET vẫn chạy được ứng dụng; tuy nhiên gói triển khai lớn hơn nhiều vì kèm cả runtime (thường từ vài chục tới hơn trăm MB tùy loại app; giảm được bằng `-p:PublishTrimmed=true`). Muốn biết con số thật thì publish thử và xem kích thước thư mục.
 - **Các cờ tối ưu hóa quan trọng**:
   - `-c Release`: Tắt cờ Debug, bật tối ưu hóa mã biên dịch của Roslyn (JIT optimization, inlining).
   - `-p:PublishSingleFile=true`: Đóng gói toàn bộ assemblies và dependencies vào 1 file thực thi duy nhất.

@@ -312,7 +312,7 @@ services:
 | Trong compose | `environment:` (giá trị nằm trong file / lệnh) | `secrets:` trỏ tới file ngoài repo |
 | App đọc | Tự động (`IConfiguration`) | Image Postgres: `POSTGRES_PASSWORD_FILE`; ASP.NET Core: `AddKeyPerFile("/run/secrets")` |
 
-- `AddKeyPerFile` (package `Microsoft.Extensions.Configuration.KeyPerFile`): **tên file là key**, nội dung file là value, `__` trong tên file = `:` → file `ConnectionStrings__TicketHub` = `ConnectionStrings:TicketHub`. Thêm **sau** các nguồn mặc định → thắng biến môi trường.
+- `AddKeyPerFile` (có sẵn trong shared framework của ASP.NET Core — project web **không cần** cài package `Microsoft.Extensions.Configuration.KeyPerFile`, cài thêm trên .NET 10 bị cảnh báo NU1510): **tên file là key**, nội dung file là value, `__` trong tên file = `:` → file `ConnectionStrings__TicketHub` = `ConnectionStrings:TicketHub`. Thêm **sau** các nguồn mặc định → thắng biến môi trường.
 - Compose (không dùng Swarm) gắn secret bằng bind mount file từ máy → secret vẫn là file **thường** trên máy bạn; giá trị là: không nằm trong repo, không lộ qua `inspect`, đổi chỗ lưu (vault, Kubernetes secret) mà app không đổi code.
 - `POSTGRES_PASSWORD_FILE` chỉ dùng lúc **khởi tạo** database (volume rỗng) — volume `tickethub-pgdata` đã có thì mật khẩu cũ vẫn giữ (mục 12, bẫy D).
 
@@ -803,7 +803,7 @@ Bundle là **một file** và không mang `appsettings.json` → section `Serilo
          - source: tickethub_connection
            target: ConnectionStrings__TicketHub   # tên file trong /run/secrets = key cấu hình
    ```
-4. `Program.cs` (TODO bước 5), ngay sau `CreateBuilder`: `builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);` — cài package: `dotnet add src/TicketHub.Api package Microsoft.Extensions.Configuration.KeyPerFile --version 10.0.14`. `optional: true` → chạy `dotnet run` trên Windows (không có thư mục đó) vẫn bình thường.
+4. `Program.cs` (TODO bước 5), ngay sau `CreateBuilder`: `builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);` — không cần cài package (có sẵn trong ASP.NET Core). `optional: true` → chạy `dotnet run` trên Windows (không có thư mục đó) vẫn bình thường.
 
 Trước khi `up`, xem biến môi trường của `api` **hiện tại** (bản #58):
 
@@ -1069,7 +1069,7 @@ Nghe như sai issuer nhưng thường là **không tải được metadata** (`l
 
 - **Trả lời**:
   - Image SDK có compiler, NuGet, MSBuild — cần để build nhưng thừa khi chạy. Multi-stage: một Dockerfile nhiều `FROM`, stage sau chỉ nhặt kết quả của stage trước bằng `COPY --from`; image cuối chỉ gồm stage cuối → nhỏ (ít tải, ít lưu), ít bề mặt tấn công (không SDK, không **source code**), build lặp lại được trên mọi máy không cần cài .NET SDK.
-  - Chép `.csproj` + `restore` trước là vì **cache**: `restore` chậm (tải package) và chỉ phụ thuộc `.csproj`; Docker dùng lại cache tới lệnh đầu tiên thay đổi → sửa `.cs` chỉ chạy lại từ `COPY src/` trở xuống, `restore` CACHED (thấy ở 3.B: 17 giây). Viết `COPY . .` rồi `restore` → sửa một dòng code cũng tải lại toàn bộ package. Quy tắc: **ít đổi lên trên, hay đổi xuống dưới**.
+  - Chép `.csproj` + `restore` trước là vì **cache**: `restore` chậm (tải package) và chỉ phụ thuộc `.csproj`; Docker dùng lại cache tới lệnh đầu tiên thay đổi → sửa `.cs` chỉ chạy lại từ `COPY src/` trở xuống, `restore` CACHED (thấy ở 3.B: 16 giây). Viết `COPY . .` rồi `restore` → sửa một dòng code cũng tải lại toàn bộ package. Quy tắc: **ít đổi lên trên, hay đổi xuống dưới**.
   - *Nhận xét:* ý multi-stage đúng và đủ. Ý thứ hai trả lời lần đầu là "cần những thứ này mới chạy được code" — đúng nhưng không phải lý do *tách riêng*; lý do là cache (đã bổ sung).
 
 **Câu hỏi 2:** Image build xanh, chạy `dotnet run` trên máy vẫn ổn, nhưng container sập hoặc chạy sai. Kể ít nhất 4 khác biệt giữa hai môi trường mà buổi này gặp, và cách xử lý từng cái.

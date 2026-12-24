@@ -787,8 +787,8 @@ TicketHub chạy như thường (cổng 5200, Identity không cần cho endpoint
 **Câu hỏi 4 (buổi 39): Offset và keyset pagination khác nhau thế nào về chi phí và độ đúng khi dữ liệu thay đổi? TicketHub nên dùng cái nào cho danh sách sự kiện, cái nào cho "lịch sử giao dịch" của người dùng?**
 
 - **Trả lời**:
-  - **Offset**: client gửi số trang; chi phí **tăng theo độ sâu** (DB đọc rồi bỏ n dòng — lab: 0,32 ms → 58 ms ở 190.000, `Buffers` 4 → 2.715); dữ liệu thêm / xóa giữa hai lần đọc → **trôi trang** (dòng lặp / bỏ sót — lab: #3 ở cả hai trang); nhảy được tới trang bất kỳ, có `totalCount`.
-  - **Keyset**: client gửi **con trỏ = giá trị sắp xếp + id** của dòng cuối (`(starts_at, id)`), không chỉ id; chi phí **gần như không đổi** (một lần tra B-tree — lab: 0,32 ms ở cùng vị trí); **không trôi trang** (trang sau = các dòng *sau* con trỏ); chỉ đi trang kế / trước, cần index khớp thứ tự.
+  - **Offset**: client gửi số trang; chi phí **tăng theo độ sâu** (DB đọc rồi bỏ n dòng — lab: 0,19 ms → 37 ms ở 190.000, `rows=190020`); dữ liệu thêm / xóa giữa hai lần đọc → **trôi trang** (dòng lặp / bỏ sót — lab: #3 ở cả hai trang); nhảy được tới trang bất kỳ, có `totalCount`.
+  - **Keyset**: client gửi **con trỏ = giá trị sắp xếp + id** của dòng cuối (`(starts_at, id)`), không chỉ id; chi phí **gần như không đổi** (một lần tra B-tree — lab: 0,23 ms ở cùng vị trí); **không trôi trang** (trang sau = các dòng *sau* con trỏ); chỉ đi trang kế / trước, cần index khớp thứ tự.
   - TicketHub: **danh sách sự kiện → offset** (có số trang, ít trang, có lọc, cần tổng); **lịch sử giao dịch → keyset** (cuộn "xem thêm", dữ liệu thêm liên tục, dài theo thời gian).
 
 **Câu hỏi 5 (buổi 39): Vì sao phải có cột phụ duy nhất khi sắp xếp danh sách phân trang? Vì sao chỉ cho sắp xếp theo whitelist, và giá trị lạ nên trả 400 thay vì dùng mặc định?**

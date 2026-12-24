@@ -379,7 +379,7 @@ sequenceDiagram
 | 200 | Đã trừ tiền | `Succeeded` → `Confirmed`, vé "giữ" → "đã bán" | `5/2/0 → 5/0/2` (quantity / reserved / sold) |
 | **4xx** (402 `card_declined`) | Từ chối **rõ ràng**, chắc chắn không trừ | `Failed` → `PaymentFailed`, **nhả vé ngay** | `5/2/0 → 5/0/0` |
 | **5xx** sau khi hết retry | Cổng trục trặc — **không biết** | `Unknown` → **503**, đơn giữ `Pending` | luôn 500 → 503 sau 2,5 giây |
-| Timeout / mạch mở | **Không biết** (buổi 41: client bỏ cuộc ≠ server dừng) | `Unknown` → **503**, đơn `Pending` | chậm 15 giây → 503 sau 13,9 giây; **cổng vẫn trừ tiền** sau đó |
+| Timeout / mạch mở | **Không biết** (buổi 41: client bỏ cuộc ≠ server dừng) | `Unknown` → **503**, đơn `Pending` | chậm 15 giây → 503 sau ~14 giây (13,9); **cổng vẫn trừ tiền** sau đó |
 
 Coi "không biết" là thất bại → nhả vé + khách thanh toán lại bằng key khác → **trừ tiền hai lần** (lần đầu thực ra đã thành công). Đúng: giữ `Pending`, cho thử lại **cùng key**; đơn còn treo thì hết hạn giữ vé (job #46) + đối soát với cổng.
 
@@ -444,7 +444,7 @@ Mở `design.md` trong VS Code, bấm `Ctrl+Shift+V` (Markdown Preview) để xe
 1. Giữ vé phải vừa trừ số còn (bảng Events) vừa tạo đơn (bảng Booking) → một thao tác sửa hai module / hai schema; module Booking phải ghi vào dữ liệu của Events (phá ranh giới), và khi tách service thì thành transaction phân tán, dễ lệch (trừ vé xong nhưng tạo đơn lỗi).
 2. **Snapshot**: giá và tên có thể đổi sau khi đặt; đơn phải giữ đúng giá lúc mua. Ngoài ra Booking không được đọc bảng Events — có bản sao thì xem đơn không cần gọi sang module khác.
 3. Khóa ngoại chéo schema trói hai module vào cùng một database; muốn tách Events / Booking thành service với database riêng thì phải gỡ. Tính đúng đắn giữ bằng nghiệp vụ (Booking chỉ tạo inventory khi nhận `TicketTypeCreated`).
-4. JWT do Identity cấp có claim `sub` (Id người dùng), `email`, `name`. Đơn lưu `customer_id = sub`; email lấy từ claim lúc đặt (hoặc lưu kèm đơn). Người dùng là việc của Identity.
+4. Access token do Identity cấp có claim `sub` (Id người dùng) nhưng **không có `email`** (đã thử, xem 2.K). Đơn lưu `customer_id = sub`; email lấy qua `/connect/userinfo` lúc giữ vé rồi lưu kèm đơn. Người dùng là việc của Identity.
 5. Chống **trừ tiền hai lần** khi client gửi lại cùng yêu cầu (bấm hai lần, timeout rồi thử lại): lần sau trùng key → database từ chối / trả kết quả lần trước thay vì tạo thanh toán mới.
 6. Notification chỉ **nhận event**, không module nào gọi đồng bộ vào nó, không tham gia giữ vé / thanh toán → tách ra nếu lỗi thì chỉ chậm email, không hỏng đặt vé. Booking nằm giữa mọi luồng, nhiều gọi đồng bộ → tách cuối.
 
@@ -822,7 +822,7 @@ Job nhả vé và thanh toán chạy độc lập → có thể trừ tiền cho
 
 - **Trả lời**:
   - EF nhớ `xmin` lúc đọc, lưu bằng `UPDATE … WHERE … AND xmin = <lúc đọc>`. Đã có người sửa → 0 dòng → `DbUpdateConcurrencyException`; người sau không ghi đè → không bán quá (optimistic: không khóa khi đọc, kiểm khi lưu).
-  - Không bắt → 500. Đúng: bắt, đọc lại tồn kho, thử lại `Reserve` 2–3 lần; còn đủ → thành công; không đủ → `DomainException` → 409 "chỉ còn X vé".
+  - Không bắt → 500. Đúng: bắt, đọc lại tồn kho, thử lại `Reserve` 2–3 lần; còn đủ → thành công; không đủ → `DomainException` → **400** "chỉ còn X vé" (409 chỉ dành cho lỗi concurrency).
 
 **Câu hỏi 7 (buổi 49): JwtBearer kiểm một access token như thế nào? Có gọi về Identity mỗi request không? `Authority`, `Audience` để làm gì?**
 

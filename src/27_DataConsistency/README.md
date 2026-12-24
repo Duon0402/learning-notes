@@ -447,7 +447,7 @@ Bên sau không có dữ liệu cần (Payment cần số tiền, Inventory cầ
 - **Bạn trả lời:** message thành một dòng dữ liệu lưu cùng transaction với đơn — cả hai hoặc không gì; gửi lên RabbitMQ do tiến trình nền làm; giao ít nhất một lần (gửi xong chưa kịp xóa thì gửi lại).
 - **Nhận xét:** đúng và đủ phần cơ chế + trùng. Thiếu độ trễ và lợi ích "request không còn phụ thuộc RabbitMQ".
 - **Đáp án đầy đủ:**
-  - **Bảo đảm:** đơn và event cùng còn / cùng mất; event không mất khi RabbitMQ tắt hay process sập sau commit; request thanh toán **không chạm RabbitMQ** → 200 trong 46 ms thay vì treo.
+  - **Bảo đảm:** đơn và event cùng còn / cùng mất; event không mất khi RabbitMQ tắt hay process sập sau commit; request thanh toán **không chạm RabbitMQ** → 200 trong 45,8 ms thay vì treo.
   - **Không bảo đảm:** gửi **đúng một lần** — trùng khi sập giữa "gửi" và "xóa dòng" → consumer idempotent (#65); gửi **ngay** — có độ trễ (dịch vụ nền quét bảng; RabbitMQ sống lại ~12 giây sau mới gửi) → eventual consistency; thứ tự giữa các outbox khác nhau.
   - Chi phí: thêm bảng, thêm ghi DB mỗi lần publish, thêm tiến trình nền phải theo dõi (bảng phình nếu gửi mãi không được).
 

@@ -666,7 +666,7 @@ Dọn: `docker rm -f lab37-mongo`.
 
 **Câu hỏi 3 (buổi 35): Vì sao cần bootstrap logger và `Log.CloseAndFlush()`? Lỗi thiếu connection string lúc khởi động sẽ được ghi ở đâu?**
 
-- **Trả lời**: Serilog thật dựng từ `appsettings.json` → phải đọc xong cấu hình. Lỗi xảy ra **trước** đó (thiếu connection string, `ValidateOnBuild` hỏng) không có logger nào ghi → bootstrap logger tạm (chỉ Console) tạo ngay dòng đầu để `catch` ghi được `Log.Fatal`. Lỗi thiếu connection string → **chỉ Console** (bước 6: `[FTL] Application terminated unexpectedly`), không vào file vì sink File thuộc logger thật chưa dựng. `CloseAndFlush` trong `finally`: một số sink gom log vào **bộ đệm** (file có buffer, gửi qua mạng tới Seq / Elasticsearch) → thoát ngay thì mất những log cuối — thường chính là log `Fatal`; flush đẩy hết rồi đóng sink.
+- **Trả lời**: Serilog thật dựng từ `appsettings.json` → phải đọc xong cấu hình. Lỗi xảy ra **trước** đó (thiếu connection string, `ValidateOnBuild` hỏng) không có logger nào ghi → bootstrap logger tạm (chỉ Console) tạo ngay dòng đầu để `catch` ghi được `Log.Fatal`. Lỗi thiếu connection string → **chỉ Console** (bước 6: `[FTL] Host terminated unexpectedly`), không vào file vì sink File thuộc logger thật chưa dựng. `CloseAndFlush` trong `finally`: một số sink gom log vào **bộ đệm** (file có buffer, gửi qua mạng tới Seq / Elasticsearch) → thoát ngay thì mất những log cuối — thường chính là log `Fatal`; flush đẩy hết rồi đóng sink.
 
 **Câu hỏi 4 (buổi 36): Correlation id giải quyết vấn đề gì? Vì sao một log trong tầng Application (không biết gì về HTTP) vẫn mang `CorrelationId`?**
 

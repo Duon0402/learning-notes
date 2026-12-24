@@ -16,7 +16,7 @@
     {
         public decimal CalculateFinalAmount(Order order)
         {
-            if (order.TotalAmount < 0)
+            if (order.TotalAmount <= 0)
             {
                 throw new ArgumentException("Tổng giá trị đơn hàng phải lớn hơn 0.");
             }

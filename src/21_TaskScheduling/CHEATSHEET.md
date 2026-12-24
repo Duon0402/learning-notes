@@ -48,7 +48,7 @@
 | Cài Hangfire + PostgreSQL | `AddHangfire(c => c.UsePostgreSqlStorage(…))` + `AddHangfireServer()` | [13](#13-cài-hangfire-với-postgresql) |
 | Job chạy ngay / sau N giờ / sau job khác | `Enqueue` / `Schedule` / `ContinueJobWith` | [9](#9-các-loại-job-hangfire-cron-múi-giờ) |
 | Job 23:00 mỗi ngày giờ VN | `AddOrUpdate<T>("id", j => …, "0 23 * * *", new RecurringJobOptions { TimeZone = … })` | [9](#9-các-loại-job-hangfire-cron-múi-giờ) |
-| Chạy recurring job ngay | `recurring.Trigger("id")` / nút **Trigger now** | [9](#9-các-loại-job-hangfire-cron-múi-giờ) |
+| Chạy recurring job ngay | `recurring.Trigger("id")` hoặc `TriggerJob("id")` (trả id job, có từ 1.8) / nút **Trigger now** | [9](#9-các-loại-job-hangfire-cron-múi-giờ) |
 | Đổi số lần thử lại | `[AutomaticRetry(Attempts = 2)]` | [10](#10-lỗi-thử-lại-server-chết-at-least-once) |
 | Chặn hai lần chạy cùng lúc | `[DisableConcurrentExecution(timeoutInSeconds)]` | [10](#10-lỗi-thử-lại-server-chết-at-least-once) |
 | Bảo vệ dashboard ở production | `DashboardOptions.Authorization = [new MyFilter()]` | [15](#15-dashboard-và-bảo-mật) |

@@ -643,7 +643,7 @@ dotnet run --project src/03_DotnetCli_MultiProject/Api
 
 | Project | Nội dung |
 |---|---|
-| `Core/OrderService.cs` | `Order { Id, TotalAmount, IsVipCustomer }`, `IOrderService`, `OrderService.CalculateFinalAmount`: VIP giảm 10%, `TotalAmount < 0` → `ArgumentException` |
+| `Core/OrderService.cs` | `Order { Id, TotalAmount, IsVipCustomer }`, `IOrderService`, `OrderService.CalculateFinalAmount`: VIP giảm 10%, `TotalAmount <= 0` → `ArgumentException` |
 | `Api/Program.cs` | `AddScoped<IOrderService, OrderService>()`; `GET /` → chuỗi trạng thái; `POST /api/orders/calculate` → `200` kèm `OriginalAmount`, `IsVip`, `FinalAmount`, lỗi → `400 { Error }` |
 | `Tests/OrderServiceTests.cs` | 3 `[Fact]` theo Arrange – Act – Assert |
 
@@ -653,7 +653,7 @@ dotnet run --project src/03_DotnetCli_MultiProject/Api
 | `CalculateFinalAmount_NormalCustomer_ShouldNotDiscount` | `1000m`, thường | `1000m` |
 | `CalculateFinalAmount_ZeroOrNegativeAmount_ShouldThrowArgumentException` | `-50m` | `ArgumentException` |
 
-**Lưu ý** — Code chỉ chặn `TotalAmount < 0`; đơn `0` không ném dù tên test và thông báo lỗi nói "lớn hơn 0".
+**Lưu ý** — Code chặn `TotalAmount <= 0`, khớp tên test `ZeroOrNegative` và thông báo "phải lớn hơn 0" (bản đầu chỉ chặn `< 0` nên đơn `0` lọt qua).
 
 → README [3](README.md#3-code-thực-hành--kiểm-chứng-code--verify)
 

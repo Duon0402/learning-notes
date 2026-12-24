@@ -688,11 +688,11 @@ Tính giá, kiểm quyền theo dữ liệu đơn… trong gateway → mọi đ�
     - **Cô lập lỗi**: Payment chết, khách vẫn xem sự kiện — *chỉ khi* có timeout, circuit breaker, fallback (#41).
     - **Team tự chủ**, **công nghệ khác nhau** (Search dùng Elasticsearch) — *chỉ khi* có nhiều team / lý do thật.
   - **Cái giá**:
-    - **Mạng**: `NetworkCostLab` — gọi method 0,049 µs, HTTP ngay trên localhost 214 µs (~4400×); giữa các máy thêm ~0,5–1 ms. Service bên kia tắt → `HttpRequestException ... actively refused` — loại lỗi monolith không có. Chuỗi gọi đồng bộ: độ trễ cộng dồn, xác suất thành công nhân dồn.
+    - **Mạng**: `NetworkCostLab` — gọi method 0,058 µs, HTTP ngay trên localhost 228 µs (~4000×); giữa các máy thêm ~0,5–1 ms. Service bên kia tắt → `HttpRequestException ... actively refused` — loại lỗi monolith không có. Chuỗi gọi đồng bộ: độ trễ cộng dồn, xác suất thành công nhân dồn.
     - **Dữ liệu phân tán**: không transaction chung. TicketHub hôm nay: `/pay` trả `Confirmed` ngay vì handler chạy cùng request; tách Payment → response `Pending`, lát sau mới `Confirmed` (eventual consistency); lỗi giữa chừng (đã trừ tiền, Booking chưa nhận event) → cần Outbox (#68), saga (#69), consumer idempotent. Không `JOIN` qua service (báo cáo doanh số kèm tên sự kiện phải gọi Events / giữ bản sao).
     - **Vận hành**: N service = N pipeline CI/CD, N lần deploy, log rải rác → cần log tập trung, distributed tracing (#71), health check, version API, contract test; thêm hạ tầng: broker, gateway, orchestration.
     - **Tổ chức**: Conway's law — ranh giới service lệch ranh giới team → mỗi thay đổi cần nhiều team phối hợp.
-  - *Nhận xét:* đúng danh sách lợi ích và hai cái giá đầu (mạng, dữ liệu phân tán). Thiếu: **điều kiện** để có từng lợi ích, **số đo / ví dụ TicketHub** (đề bài yêu cầu — 214 µs vs 0,049 µs, `/pay` từ `Confirmed` thành `Pending`), và hai cái giá vận hành + tổ chức. Đây chính là chỗ phân biệt câu trả lời có đánh đổi với câu sáo rỗng.
+  - *Nhận xét:* đúng danh sách lợi ích và hai cái giá đầu (mạng, dữ liệu phân tán). Thiếu: **điều kiện** để có từng lợi ích, **số đo / ví dụ TicketHub** (đề bài yêu cầu — 228 µs vs 0,058 µs, `/pay` từ `Confirmed` thành `Pending`), và hai cái giá vận hành + tổ chức. Đây chính là chỗ phân biệt câu trả lời có đánh đổi với câu sáo rỗng.
 
 **Câu hỏi 3 (buổi 54): Khi nào KHÔNG nên dùng microservices? Nếu phỏng vấn hỏi "vì sao project của bạn dùng microservices?", bạn trả lời thế nào?**
 

@@ -2,7 +2,7 @@
 
 > Roadmap: [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core) → Containerization · Kế hoạch TECH: buổi #31
 >
-> Phiên bản: Docker Desktop 29.7.2 (Windows, engine Linux qua WSL 2), image `postgres:18-alpine` (PostgreSQL 18.6), Npgsql 10.0.3. Dockerfile là buổi #57, docker compose là #58 — mục này chỉ **dùng** image có sẵn bằng lệnh `docker`.
+> Phiên bản: Docker Engine 29.7.2 qua Docker Desktop (Windows, engine Linux qua WSL 2), image `postgres:18-alpine` (PostgreSQL 18.6), Npgsql 10.0.3. Dockerfile là buổi #57, docker compose là #58 — mục này chỉ **dùng** image có sẵn bằng lệnh `docker`.
 >
 > Project: [PgConnect/](PgConnect/) — console .NET kết nối PostgreSQL chạy trong container.
 >

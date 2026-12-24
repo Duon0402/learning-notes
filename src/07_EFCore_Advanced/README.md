@@ -46,7 +46,7 @@
 - Khi sử dụng **`AsNoTracking()`**:
   - EF Core hoàn toàn bỏ qua bước tạo Snapshot và không đưa thực thể vào danh bạ của ChangeTracker (trạng thái thực thể là `Detached`).
   - Dữ liệu đọc xong được chuyển giao trực tiếp cho ứng dụng. Bộ nhớ được giải phóng ngay khi ra khỏi scope.
-  - Tốc độ truy vấn tăng từ 20% đến 40%, áp lực lên GC giảm rõ rệt.
+  - Đọc nhanh hơn và ít cấp phát bộ nhớ hơn (bớt snapshot, bớt áp lực GC). Mức chênh tùy truy vấn và số dòng — muốn biết con số thì đo bằng BenchmarkDotNet, tài liệu chính thức không đưa tỷ lệ cố định.
 
 - **`AsNoTrackingWithIdentityResolution()`**:
   - Vẫn không theo dõi thay đổi (No-Tracking), nhưng vẫn duy trì bảng băm tạm thời để đảm bảo nếu một bản ghi xuất hiện nhiều lần trong câu truy vấn (ví dụ quan hệ 1-N lặp lại bản ghi cha) thì chỉ có một instance duy nhất của thực thể đó được khởi tạo.

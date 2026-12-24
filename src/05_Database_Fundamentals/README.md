@@ -187,12 +187,16 @@ CREATE TABLE ProjectAssignments (
 ### B. Kịch bản 2: Transaction & Covering Index (scripts/02_transactions_indexes.sql)
 
 ```sql
--- Chuẩn bị: bảng tài khoản dùng cho kịch bản chuyển tiền
-CREATE TABLE Accounts (
-    AccountId INT PRIMARY KEY,
-    Balance DECIMAL(18, 2) NOT NULL
-);
-INSERT INTO Accounts (AccountId, Balance) VALUES (1, 1000), (2, 0);
+-- Chuẩn bị: bảng tài khoản dùng cho kịch bản chuyển tiền (chạy lại không lỗi)
+IF OBJECT_ID(N'dbo.Accounts', N'U') IS NULL
+BEGIN
+    CREATE TABLE Accounts (
+        AccountId INT PRIMARY KEY,
+        Balance DECIMAL(18, 2) NOT NULL
+    );
+    INSERT INTO Accounts (AccountId, Balance) VALUES (1, 1000), (2, 0);
+END
+GO
 
 -- A. Giao dịch chuyển tiền đảm bảo Atomicity
 BEGIN TRY

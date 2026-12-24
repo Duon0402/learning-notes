@@ -190,7 +190,7 @@ recurring.AddOrUpdate<DailySalesReportJob>(
 // Continuation: chạy sau khi job khác thành công
 jobs.ContinueJobWith<Notifier>(parentJobId, n => n.NotifyAsync(orderId));
 
-recurring.Trigger("daily-sales-report");   // chạy ngay (bản 1.8: Trigger, không phải TriggerJob)
+recurring.Trigger("daily-sales-report");   // chạy ngay; bản 1.8 có thêm TriggerJob(id) trả về id job vừa tạo (RecurringJob.Trigger static đã Obsolete)
 ```
 
 Cron 5 trường `phút giờ ngày tháng thứ`: `0 23 * * *` = 23:00 mỗi ngày; `*/15 * * * *` = mỗi 15 phút; `Cron.Daily(23)` cũng được. **Không đặt `TimeZone`** → hiểu theo **UTC** → 23:00 UTC = **6:00 sáng** hôm sau ở VN. Đã thử: `NextExecution` = 16:00 UTC = 23:00 giờ VN.

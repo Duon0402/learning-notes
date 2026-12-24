@@ -1,7 +1,7 @@
 # Containerization — Docker cho ASP.NET Core — Sổ tay tra cứu (Mục 24)
 
 > **Dùng khi:** cần viết / sửa Dockerfile cho app .NET, dựng cả hệ thống bằng `compose.yaml`, tra lệnh docker / compose, gỡ lỗi container (không kết nối được, sập, 401), ôn phỏng vấn.
-> **Phiên bản:** .NET 10 (SDK 10.0.404) · Docker Desktop 29.7 · Docker Compose v5.3.1 · image `aspnet:10.0-alpine`, `postgres:18-alpine`, `redis:8-alpine`, `dotnet-ef` 10.0.14.
+> **Phiên bản:** .NET 10 (SDK 10.0.404) · Docker Engine 29.7 (qua Docker Desktop) · Docker Compose v5.3.1 · image `aspnet:10.0-alpine`, `postgres:18-alpine`, `redis:8-alpine`, `dotnet-ef` 10.0.14.
 > **Bài học đầy đủ + số đo thật:** [README.md](README.md) · **Code thật:** TicketHub — `Dockerfile` (stage `build`, `final`, `migrations-build`, `migrate`), `compose.yaml`, `.dockerignore`, `.env.example`, `src/TicketHub.Api/Auth/AuthExtensions.cs` · Docker cơ bản (image, container, volume, network): [mục 12](../12_Docker/CHEATSHEET.md).
 
 ## Mục lục
