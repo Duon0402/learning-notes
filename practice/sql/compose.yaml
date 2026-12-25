@@ -1,0 +1,27 @@
+# Database luyện SQL — tách riêng khỏi TicketHub (container, volume, cổng đều khác).
+# Chạy:   docker compose -f practice/sql/compose.yaml up -d
+# Vào:    docker exec -it sqlpractice-pg psql -U postgres -d shop
+# Làm lại dữ liệu từ đầu (chỉ xóa volume của bộ luyện này):
+#         docker compose -f practice/sql/compose.yaml down -v
+name: sqlpractice
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: sqlpractice-pg
+    environment:
+      POSTGRES_DB: shop
+      # Chỉ mở cho 127.0.0.1, dữ liệu giả → không đặt mật khẩu
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./init:/docker-entrypoint-initdb.d:ro
+      # Bài làm: trong psql gõ \i /answers/A01.sql
+      - ./answers:/answers:ro
+    shm_size: 256mb
+
+volumes:
+  pgdata:
+    name: sqlpractice-pgdata

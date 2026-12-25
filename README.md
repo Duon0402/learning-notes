@@ -89,6 +89,14 @@ Số buổi không liền nhau vì thứ tự học theo checklist, có buổi b
 
 ---
 
+## Luyện tập
+
+| Bộ luyện | Nội dung |
+|---|---|
+| [practice/sql](practice/sql/README.md) | PostgreSQL trong Docker, dữ liệu cửa hàng 1 triệu đơn. Tư duy giải bài, 30 bài truy vấn, 15 bài tối ưu hiệu năng, 18 câu đoán kết quả, 29 câu lý thuyết phỏng vấn |
+
+---
+
 ## Cấu trúc repo
 
 ```
@@ -99,6 +107,8 @@ learning-notes/
 │  ├─ tech-checklist.md      ← 111 buổi, tiến độ, Đang học
 │  └─ quy-trinh-hoc.md       ← quy trình một buổi, cách đóng một mục
 ├─ anki/                     ← build_deck.py + cards/*.toml → Technical.apkg
+├─ practice/
+│  └─ sql/                   ← luyện SQL trên PostgreSQL: database mẫu 1 triệu đơn, bộ đề A–D
 └─ src/
    └─ NN_TenMuc/
       ├─ README.md           ← bài học đầy đủ (6 phần)
