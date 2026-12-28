@@ -2,7 +2,7 @@
 
 Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://roadmap.sh/aspnet-core). Cách học từng buổi: [quy-trinh-hoc.md](quy-trinh-hoc.md). Một buổi chỉ tick khi đã tạo ra đúng **Kết quả**.
 
-**Trọng tâm:** ⭐ Microservices và các phần liên quan — kiến thức mới, phỏng vấn hỏi nhiều, học bằng cách làm trên project cá nhân (project Identity ở `D:\MyData\MyProjects\Identity` đóng vai trò Auth Server). Các phần khác là ôn tập nhưng vẫn học đủ quy trình.
+**Trọng tâm:** ⭐ Microservices và **Ứng dụng AI trong .NET** (LLM, RAG, agent — hướng AI Application Engineer) và các phần liên quan — kiến thức mới, phỏng vấn hỏi nhiều, học bằng cách làm trên project cá nhân (project Identity ở `D:\MyData\MyProjects\Identity` đóng vai trò Auth Server). Các phần khác là ôn tập nhưng vẫn học đủ quy trình.
 
 **Nếu chậm tiến độ:** bỏ mọi buổi ⚪ Tuỳ chọn và các buổi 🟡 Nên học không có ⭐; giữ 🔴 Bắt buộc, 🟡 có ⭐ và mọi buổi PROJECT — ưu tiên những gì JD tuyển dụng đang yêu cầu.
 
@@ -10,11 +10,13 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 78 | 111 |
-| 🔴 Bắt buộc | 49 | 71 |
-| ⭐ Trọng tâm | 31 | 38 |
+| Tất cả | 78 | 118 |
+| 🔴 Bắt buộc | 49 | 78 |
+| ⭐ Trọng tâm | 31 | 48 |
 
-**Đang học:** #74 — ⭐ Ôn phỏng vấn microservices (tiếp theo)
+**Đang học:** #82 — ⭐ Gọi LLM từ ASP.NET Core bằng `IChatClient` (bắt đầu chuỗi AI)
+
+> **Thứ tự từ 28/12/2026:** chuỗi Ứng dụng AI (#82 → #112–#118 → #84, xen #83) học trước CI/CD #75–#78. Các buổi ôn (#74, #89–#92, #105–#107) để sát đợt phỏng vấn (trước 03/2027). Bỏ #93–#98 (DSA) để kịp tiến độ.
 
 ## Learn the Basics of C#
 
@@ -294,11 +296,25 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [ ] **#81** Dùng AI trong công việc lập trình hằng ngày (Copilot / Claude Code): cách giao việc, cách review code AI sinh ra · 🔴 Bắt buộc · 90′
   - Kết quả: Note 'Quy trình dùng AI của tôi' + 1 ví dụ trước/sau có commit
-- [ ] **#82** Gọi LLM từ ASP.NET Core bằng Microsoft.Extensions.AI (IChatClient), cấu hình API key bằng User Secrets · 🔴 Bắt buộc · 120′
-  - Kết quả: 1 endpoint API gọi LLM chạy được, không commit key
-- [ ] **#83** RAG cơ bản: tạo embedding, tìm kiếm tương tự trên tài liệu riêng rồi đưa vào prompt · 🔴 Bắt buộc · 150′
-  - Kết quả: Demo hỏi đáp trên tài liệu của chính dự án
-- [ ] **#84** Ghép 1 tính năng AI vào dự án cá nhân + chuẩn bị câu chuyện kể khi phỏng vấn · 🔴 Bắt buộc · 150′
+- [ ] **#82** ⭐ Gọi LLM từ ASP.NET Core bằng Microsoft.Extensions.AI (`IChatClient`): chat, streaming, User Secrets, đổi nhà cung cấp (GitHub Models / Kilo Gateway) chỉ bằng cấu hình · 🔴 Bắt buộc · 120′ → [src/31_AiIntegration](../src/31_AiIntegration/)
+  - Kết quả: Lab minimal API gọi LLM chạy được với 2 nhà cung cấp, đo token / thời gian, không commit key
+- [ ] **#112** ⭐ Structured output + tool calling: LLM trả JSON theo kiểu C#, LLM gọi hàm của mình (tìm sự kiện TicketHub) · 🔴 Bắt buộc · 120′
+  - Kết quả: Endpoint trợ lý TicketHub hiểu câu hỏi tự nhiên và gọi tool tìm sự kiện
+- [ ] **#113** ⭐ Trợ lý chạy production: stream token qua SignalR, retry 429 bằng Polly, giới hạn token, cache · 🔴 Bắt buộc · 120′
+  - Kết quả: Trợ lý trả lời dần trên giao diện, chịu được lỗi / giới hạn tốc độ của nhà cung cấp
+- [ ] **#83** ⭐ RAG cơ bản: chia nhỏ tài liệu, tạo embedding qua job nền, lưu pgvector, tìm tương tự rồi đưa vào prompt · 🔴 Bắt buộc · 150′
+  - Kết quả: Hỏi đáp chính sách vé / hoàn tiền trên tài liệu của TicketHub
+- [ ] **#114** ⭐ RAG nâng cao: hybrid search (từ khóa + vector), trích nguồn, lọc tài liệu theo quyền người dùng · 🔴 Bắt buộc · 120′
+  - Kết quả: Câu trả lời có trích dẫn, không lộ tài liệu người dùng không được xem
+- [ ] **#115** ⭐ AI agent: Microsoft Agent Framework + MCP server bằng C# mở tool TicketHub; người dùng xác nhận trước hành động quan trọng · 🔴 Bắt buộc · 150′
+  - Kết quả: Agent tìm và giữ vé thay người dùng, dừng chờ xác nhận trước khi thanh toán
+- [ ] **#116** ⭐ Chất lượng và chi phí: bộ eval (câu hỏi chuẩn, LLM chấm), trace OpenTelemetry cho lời gọi LLM, đếm token / chi phí · 🔴 Bắt buộc · 120′
+  - Kết quả: Bộ 30 câu eval chạy được, dashboard thấy token và thời gian mỗi lời gọi
+- [ ] **#117** ⭐ An toàn ứng dụng LLM: prompt injection (trực tiếp và qua tài liệu RAG), lộ dữ liệu cá nhân, giới hạn quyền của tool · 🔴 Bắt buộc · 90′
+  - Kết quả: Tự tấn công trợ lý của mình, ghi lại lỗ hổng và cách chặn
+- [ ] **#118** ⭐ Python đủ dùng cho JD AI: FastAPI + LangChain / LangGraph, viết lại pipeline RAG của #83 · 🔴 Bắt buộc · 150′
+  - Kết quả: Pipeline RAG bằng Python chạy được, so sánh với bản .NET
+- [ ] **#84** ⭐ Ghép tính năng AI vào TicketHub hoàn chỉnh + README + câu chuyện kể khi phỏng vấn · 🔴 Bắt buộc · 150′
   - Kết quả: Tính năng chạy được, có trong README và CV
 
 ## Deploy và hoàn thiện Project
@@ -325,20 +341,20 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 ## General Development Skills (DSA)
 
-- [ ] **#93** Big-O và Array, List, Dictionary, HashSet - khi nào dùng cái nào · 🟡 Nên học · 60′
+- [ ] **#93** Big-O và Array, List, Dictionary, HashSet - khi nào dùng cái nào · 🟡 Nên học · 60′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: Bảng so sánh độ phức tạp các thao tác, lưu vào note
-- [ ] **#94** Stack, Queue, LinkedList và ứng dụng thực tế trong backend · 🟡 Nên học · 60′
+- [ ] **#94** Stack, Queue, LinkedList và ứng dụng thực tế trong backend · 🟡 Nên học · 60′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: Code minh hoạ 1 bài toán dùng Stack và 1 bài dùng Queue
-- [ ] **#95** Đệ quy, sắp xếp, tìm kiếm nhị phân · 🟡 Nên học · 90′
+- [ ] **#95** Đệ quy, sắp xếp, tìm kiếm nhị phân · 🟡 Nên học · 90′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: Tự cài đặt binary search và 1 thuật toán sắp xếp
-- [ ] **#96** Giải 8 bài LeetCode Easy bằng C# · 🟡 Nên học · 150′
+- [ ] **#96** Giải 8 bài LeetCode Easy bằng C# · 🟡 Nên học · 150′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: 8 bài đã giải kèm note cách tư duy, push GitHub
 
 ## DSA nâng cao và System Design cơ bản
 
-- [ ] **#97** LeetCode: 3 bài Medium dạng Two Pointers và Sliding Window · ⚪ Tuỳ chọn · 60′
+- [ ] **#97** LeetCode: 3 bài Medium dạng Two Pointers và Sliding Window · ⚪ Tuỳ chọn · 60′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: 3 bài giải được kèm note cách tư duy
-- [ ] **#98** LeetCode: 3 bài Medium dạng HashMap và String · ⚪ Tuỳ chọn · 60′
+- [ ] **#98** LeetCode: 3 bài Medium dạng HashMap và String · ⚪ Tuỳ chọn · 60′ · ⏭ Bỏ (28/12/2026: nhường thời gian cho chuỗi AI)
   - Kết quả: 3 bài giải được
 - [ ] **#99** ⭐ System Design cơ bản: load balancer, caching layer, CDN, database indexing · ⚪ Tuỳ chọn · 90′
   - Kết quả: Note giải thích từng thành phần bằng lời của mình

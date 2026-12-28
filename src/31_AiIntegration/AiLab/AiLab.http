@@ -1,0 +1,70 @@
+@host = http://localhost:5026
+
+### Đang dùng nhà cung cấp nào, có key chưa
+GET {{host}}/provider
+
+### Bước 3 — một câu hỏi
+POST {{host}}/chat
+Content-Type: application/json
+
+{ "message": "Giải thích ngắn gọn ASP.NET Core middleware là gì, 2 câu." }
+
+### Bước 3 — cùng nội dung bằng tiếng Anh (so số token)
+POST {{host}}/chat
+Content-Type: application/json
+
+{ "message": "Briefly explain what ASP.NET Core middleware is, in 2 sentences." }
+
+### Bước 3 — temperature 0 vs 1.5 (gọi mỗi câu 2–3 lần, so câu trả lời)
+POST {{host}}/chat
+Content-Type: application/json
+
+{ "message": "Đặt một cái tên cho ứng dụng bán vé concert.", "temperature": 0 }
+
+###
+POST {{host}}/chat
+Content-Type: application/json
+
+{ "message": "Đặt một cái tên cho ứng dụng bán vé concert.", "temperature": 1.5 }
+
+### Bước 3 — giới hạn token đầu ra
+POST {{host}}/chat
+Content-Type: application/json
+
+{ "message": "Kể lịch sử của Hà Nội.", "maxOutputTokens": 20 }
+
+### Bước 4 — stream (xem bằng curl -N để thấy chữ hiện dần, xem drafts/buoi-82.md)
+POST {{host}}/chat/stream
+Content-Type: application/json
+
+{ "message": "Viết 5 mẹo chọn chỗ ngồi khi xem concert." }
+
+### Bước 5 — lượt 1
+POST {{host}}/chat/conversation
+Content-Type: application/json
+
+{ "message": "Tôi tên là Dương, tôi muốn mua 2 vé.", "history": [] }
+
+### Bước 5 — lượt 2, KHÔNG gửi lịch sử
+POST {{host}}/chat/conversation
+Content-Type: application/json
+
+{ "message": "Tôi tên là gì và muốn mua mấy vé?", "history": [] }
+
+### Bước 5 — lượt 2, CÓ gửi lịch sử (dán câu trả lời lượt 1 vào "text" của assistant)
+POST {{host}}/chat/conversation
+Content-Type: application/json
+
+{
+  "message": "Tôi tên là gì và muốn mua mấy vé?",
+  "history": [
+    { "role": "user", "text": "Tôi tên là Dương, tôi muốn mua 2 vé." },
+    { "role": "assistant", "text": "<dán câu trả lời lượt 1>" }
+  ]
+}
+
+### Bước 6 — câu hỏi ngoài phạm vi trợ lý TicketHub
+POST {{host}}/chat/conversation
+Content-Type: application/json
+
+{ "message": "Viết giúp tôi một bài thơ về mùa thu.", "history": [] }

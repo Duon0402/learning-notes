@@ -64,4 +64,7 @@
     <Project Path="src/29_Orchestration/KubeLab/KubeLab.Quotes/KubeLab.Quotes.csproj" />
     <Project Path="src/29_Orchestration/KubeLab/KubeLab.Web/KubeLab.Web.csproj" />
   </Folder>
+  <Folder Name="/src/31_AiIntegration/">
+    <Project Path="src/31_AiIntegration/AiLab/AiLab.csproj" />
+  </Folder>
 </Solution>
