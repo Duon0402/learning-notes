@@ -101,6 +101,11 @@ psql "postgresql://postgres@localhost:5433/shop" -f practice/sql/answers/A01.sql
 
 Kết nối bằng thông tin ở trên (host `localhost`, cổng `5433`, user `postgres`, database `shop`, để trống mật khẩu).
 
+Extension **PostgreSQL** (Microsoft) trong VS Code — cách đang dùng:
+1. Biểu tượng con voi ở thanh bên → **Add Connection** → tab **Connection String** → dán `postgresql://postgres@localhost:5433/shop`, Authentication `Password` để trống, Connection name `sqlpractice` → **Connect**.
+2. Mở file `answers/A01.sql`, chọn connection `sqlpractice` ở góc trên của file.
+3. Bôi đen câu SQL → **Ctrl+Shift+E** (hoặc chuột phải → Execute Query); kết quả hiện ở khung dưới. Gõ tên bảng / cột có gợi ý.
+
 ## 2. Dữ liệu
 
 ```mermaid
@@ -127,6 +132,30 @@ erDiagram
 | `order_items` | ~2,5 triệu | Khóa chính `(order_id, product_id)`; `unit_price` là giá lúc mua |
 | `payments` | ~750.000 | Một lần thanh toán cho mỗi đơn paid / shipped / refunded |
 | `logins` | ~300.000 | 5.000 khách, quý 4/2025; có ngày đăng nhập 2 lần |
+
+### Các cột (tra nhanh khi làm bài)
+
+| Bảng | Cột | Ghi chú |
+|---|---|---|
+| `categories` | `id`, `name`, `parent_id` | `parent_id` NULL = danh mục gốc (id 1–6); danh mục con id 7–30 |
+| `products` | `id`, `category_id`, `name`, `price`, `created_at` | `category_id` luôn là danh mục con; `price` là giá hiện tại |
+| `customers` | `id`, `full_name`, `email`, `city`, `referred_by`, `created_at` | `email` UNIQUE (phân biệt hoa thường); `city` có thể NULL; `referred_by` → `customers.id` |
+| `employees` | `id`, `full_name`, `department`, `manager_id`, `salary`, `hired_at` | `manager_id` → `employees.id`, NULL = CEO |
+| `orders` | `id`, `customer_id`, `employee_id`, `status`, `shipping_city`, `created_at` | `employee_id` có thể NULL; `shipping_city` không NULL |
+| `order_items` | `order_id`, `product_id`, `quantity`, `unit_price` | Khóa chính `(order_id, product_id)`; tiền một dòng = `quantity * unit_price` |
+| `payments` | `id`, `order_id`, `amount`, `method`, `paid_at` | `method`: card / bank_transfer / cod / ewallet |
+| `logins` | `customer_id`, `login_at` | Không có khóa chính; một khách có thể đăng nhập nhiều lần một ngày |
+
+Đường JOIN hay dùng:
+
+```text
+customers.id ─── orders.customer_id
+orders.id ────── order_items.order_id ─── order_items.product_id ─── products.id
+products.category_id ─── categories.id (con) ─── categories.parent_id ─── categories.id (gốc)
+orders.employee_id ─── employees.id ─── employees.manager_id ─── employees.id (quản lý)
+orders.id ────── payments.order_id
+customers.id ─── logins.customer_id
+```
 
 **Quy ước "doanh thu"**: tổng `quantity * unit_price` của các đơn có `status IN ('paid', 'shipped')` (đơn hủy, hoàn tiền, chưa trả không tính), trừ khi đề nói khác.
 
@@ -260,6 +289,8 @@ Mỗi bài có mục **"Tự hỏi trước khi viết"** (bấm để mở): đ
 #### A01. Doanh thu theo tháng
 
 Doanh thu theo từng tháng năm 2025: tháng, số đơn, doanh thu. Sắp theo tháng.
+
+**Bảng cần dùng:** `orders` (`id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `date_trunc`, lọc khoảng thời gian, đếm đơn khi đã JOIN dòng hàng.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -273,6 +304,8 @@ Doanh thu theo từng tháng năm 2025: tháng, số đơn, doanh thu. Sắp the
 #### A02. Top 10 khách chi nhiều nhất
 
 10 khách chi nhiều nhất từ trước tới nay: id, họ tên, tổng chi, số đơn.
+
+**Bảng cần dùng:** `customers` (`id`, `full_name`) · `orders` (`id`, `customer_id`, `status`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** JOIN 3 bảng, số đơn không bị nhân lên.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -285,6 +318,8 @@ Doanh thu theo từng tháng năm 2025: tháng, số đơn, doanh thu. Sắp the
 #### A03. Khách chưa từng đặt đơn
 
 Có bao nhiêu khách **chưa từng đặt đơn**? Liệt kê 5 người trong số đó.
+
+**Bảng cần dùng:** `customers` (`id`, `full_name`, `email`) · `orders` (`customer_id`)  
 **Trọng tâm:** `LEFT JOIN ... IS NULL` / `NOT EXISTS` / `NOT IN` — viết cả ba, so kết quả và plan.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -296,6 +331,8 @@ Có bao nhiêu khách **chưa từng đặt đơn**? Liệt kê 5 người trong
 #### A04. Sản phẩm chưa từng bán
 
 Những sản phẩm **chưa từng xuất hiện trong đơn nào** (kể cả đơn hủy): id, tên, tên danh mục con, tên danh mục gốc.
+
+**Bảng cần dùng:** `products` (`id`, `name`, `category_id`) · `order_items` (`product_id`) · `categories` (`id`, `name`, `parent_id`) — dùng 2 lần: con và gốc  
 **Trọng tâm:** anti-join + JOIN hai lần vào `categories`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -306,6 +343,8 @@ Những sản phẩm **chưa từng xuất hiện trong đơn nào** (kể cả 
 #### A05. Thống kê danh mục gốc
 
 Mỗi danh mục **gốc**: số sản phẩm, giá trung bình (làm tròn tới nghìn), giá thấp nhất, cao nhất. Chỉ giữ danh mục gốc có giá trung bình trên 10 triệu.
+
+**Bảng cần dùng:** `products` (`category_id`, `price`) · `categories` (`id`, `name`, `parent_id`) — dùng 2 lần: con và gốc  
 **Trọng tâm:** đi từ sản phẩm → danh mục con → danh mục gốc, `HAVING`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -317,6 +356,8 @@ Mỗi danh mục **gốc**: số sản phẩm, giá trung bình (làm tròn tớ
 #### A06. Số khách mới theo tháng
 
 Số khách đăng ký mới mỗi tháng năm 2025, và trong số đó bao nhiêu người **đã đặt ít nhất một đơn** (bất kỳ lúc nào).
+
+**Bảng cần dùng:** `customers` (`id`, `created_at`) · `orders` (`customer_id`)  
 **Trọng tâm:** đếm có điều kiện, `EXISTS` trong `SELECT` hoặc `LEFT JOIN` + `count(DISTINCT)`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -330,6 +371,8 @@ Số khách đăng ký mới mỗi tháng năm 2025, và trong số đó bao nhi
 #### A07. Tỷ lệ hủy theo thành phố
 
 Tỷ lệ hủy đơn (`cancelled`) theo `shipping_city`, chỉ những thành phố có ít nhất 50.000 đơn, sắp tỷ lệ giảm dần, hiện phần trăm 2 chữ số thập phân.
+
+**Bảng cần dùng:** `orders` (`shipping_city`, `status`)  
 **Trọng tâm:** `count(*) FILTER (...)` hoặc `CASE`, chia số nguyên.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -341,6 +384,8 @@ Tỷ lệ hủy đơn (`cancelled`) theo `shipping_city`, chỉ những thành p
 #### A08. Nhân viên và quản lý
 
 Danh sách nhân viên: tên, phòng, tên quản lý trực tiếp, số đơn phụ trách. Phải có cả CEO (không có quản lý) và người phụ trách 0 đơn.
+
+**Bảng cần dùng:** `employees` (`id`, `full_name`, `department`, `manager_id`) — dùng 2 lần: nhân viên và quản lý · `orders` (`employee_id`)  
 **Trọng tâm:** self join, `LEFT JOIN` hai lần.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -352,6 +397,8 @@ Danh sách nhân viên: tên, phòng, tên quản lý trực tiếp, số đơn 
 #### A09. Khách có giá trị đơn cao hơn trung bình thành phố
 
 Khách có **giá trị đơn trung bình** (đơn paid / shipped) cao hơn giá trị đơn trung bình của **thành phố họ** (`customers.city`, bỏ khách không có city). Trả 20 khách chênh lệch nhiều nhất.
+
+**Bảng cần dùng:** `customers` (`id`, `full_name`, `city`) · `orders` (`id`, `customer_id`, `status`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** CTE nhiều tầng; so mỗi dòng với trung bình nhóm (window `avg() OVER (PARTITION BY city)` hoặc JOIN với bảng trung bình).
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -363,6 +410,8 @@ Khách có **giá trị đơn trung bình** (đơn paid / shipped) cao hơn giá
 #### A10. Top 3 sản phẩm mỗi danh mục
 
 Top 3 sản phẩm bán chạy nhất (theo **số lượng**, đơn paid / shipped) trong **mỗi danh mục con**.
+
+**Bảng cần dùng:** `products` (`id`, `name`, `category_id`) · `order_items` (`order_id`, `product_id`, `quantity`) · `orders` (`id`, `status`) · `categories` (`id`, `name`)  
 **Trọng tâm:** `ROW_NUMBER` / `RANK` / `DENSE_RANK` + `PARTITION BY`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -374,6 +423,8 @@ Top 3 sản phẩm bán chạy nhất (theo **số lượng**, đơn paid / ship
 #### A11. Tăng trưởng theo tháng
 
 Doanh thu từng tháng năm 2025, kèm doanh thu tháng trước và % tăng trưởng so với tháng trước. Tháng 01/2025 so với tháng 12/2024.
+
+**Bảng cần dùng:** `orders` (`id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `LAG`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -385,6 +436,8 @@ Doanh thu từng tháng năm 2025, kèm doanh thu tháng trước và % tăng tr
 #### A12. Lũy kế theo ngày
 
 Doanh thu từng ngày tháng 12/2025 và doanh thu **lũy kế** từ đầu tháng tới ngày đó.
+
+**Bảng cần dùng:** `orders` (`id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `SUM() OVER (ORDER BY ...)`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -396,6 +449,8 @@ Doanh thu từng ngày tháng 12/2025 và doanh thu **lũy kế** từ đầu th
 #### A13. Giá cao thứ hai
 
 Giá **cao thứ hai** trong mỗi danh mục con (giá khác nhau, không phải sản phẩm thứ hai). Danh mục chỉ có một mức giá thì trả NULL.
+
+**Bảng cần dùng:** `products` (`category_id`, `price`) · `categories` (`id`, `name`)  
 **Trọng tâm:** bài "lương cao thứ hai" kinh điển.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -407,6 +462,8 @@ Giá **cao thứ hai** trong mỗi danh mục con (giá khác nhau, không phả
 #### A14. Tỷ trọng danh mục con trong danh mục gốc
 
 Doanh thu năm 2025 của từng danh mục con và **% đóng góp** vào doanh thu danh mục gốc của nó. Tổng % trong mỗi danh mục gốc phải bằng 100.
+
+**Bảng cần dùng:** `order_items` (`order_id`, `product_id`, `quantity`, `unit_price`) · `orders` (`id`, `status`, `created_at`) · `products` (`id`, `category_id`) · `categories` (`id`, `name`, `parent_id`) — dùng 2 lần  
 **Trọng tâm:** `x / sum(x) OVER (PARTITION BY gốc)`, window trên kết quả `GROUP BY`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -418,6 +475,8 @@ Doanh thu năm 2025 của từng danh mục con và **% đóng góp** vào doanh
 #### A15. Trung bình trượt 7 ngày
 
 Doanh thu từng ngày tháng 12/2025 kèm **trung bình 7 ngày gần nhất** (gồm cả ngày đó). 6 ngày đầu tháng phải tính cả dữ liệu cuối tháng 11.
+
+**Bảng cần dùng:** `orders` (`id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `AVG() OVER (ORDER BY ngày ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -429,6 +488,8 @@ Doanh thu từng ngày tháng 12/2025 kèm **trung bình 7 ngày gần nhất** 
 #### A16. Đơn lớn nhất mỗi ngày
 
 Mỗi ngày tháng 12/2025: đơn có giá trị lớn nhất (id đơn, khách, giá trị). Viết hai cách: `DISTINCT ON` và `ROW_NUMBER`.
+
+**Bảng cần dùng:** `orders` (`id`, `customer_id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** "dòng đứng đầu mỗi nhóm".
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -440,6 +501,8 @@ Mỗi ngày tháng 12/2025: đơn có giá trị lớn nhất (id đơn, khách,
 #### A17. Khoảng cách giữa hai đơn
 
 Với khách có ít nhất 10 đơn: số ngày trung bình giữa hai đơn liên tiếp. Trả 10 khách mua **đều đặn nhất** (khoảng cách trung bình nhỏ nhất).
+
+**Bảng cần dùng:** `orders` (`customer_id`, `created_at`)  
 **Trọng tâm:** `LAG` theo từng khách (`PARTITION BY customer_id`), trừ timestamp.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -451,6 +514,8 @@ Với khách có ít nhất 10 đơn: số ngày trung bình giữa hai đơn li
 #### A18. Nhân viên vượt trung bình phòng
 
 Nhân viên có doanh số năm 2025 (đơn paid / shipped mình phụ trách) **cao hơn trung bình phòng mình**. Trả tên, phòng, doanh số, trung bình phòng, chênh lệch.
+
+**Bảng cần dùng:** `employees` (`id`, `full_name`, `department`) · `orders` (`id`, `employee_id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** so với trung bình nhóm bằng window.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -463,6 +528,8 @@ Nhân viên có doanh số năm 2025 (đơn paid / shipped mình phụ trách) *
 #### A19. Email trùng và xóa trùng
 
 Tìm các nhóm khách **trùng email khi không phân biệt hoa thường**. Sau đó viết câu `DELETE` xóa bản trùng, giữ người có `id` nhỏ nhất — chạy trong `BEGIN; ... ROLLBACK;` để không mất dữ liệu.
+
+**Bảng cần dùng:** `customers` (`id`, `email`, `created_at`); các cột trỏ tới khách: `orders.customer_id`, `logins.customer_id`, `customers.referred_by`  
 **Trọng tâm:** `GROUP BY lower(email) HAVING`, `DELETE ... USING` / `ROW_NUMBER`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -474,6 +541,8 @@ Tìm các nhóm khách **trùng email khi không phân biệt hoa thường**. S
 #### A20. Chuỗi ngày đăng nhập dài nhất
 
 **Chuỗi ngày đăng nhập liên tiếp dài nhất** của mỗi khách trong quý 4/2025 (một ngày đăng nhập nhiều lần vẫn tính 1). Trả top 10: khách, độ dài chuỗi, ngày bắt đầu, ngày kết thúc.
+
+**Bảng cần dùng:** `logins` (`customer_id`, `login_at`)  
 **Trọng tâm:** gaps and islands.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -486,6 +555,8 @@ Tìm các nhóm khách **trùng email khi không phân biệt hoa thường**. S
 #### A21. Retention theo cohort
 
 Nhóm khách theo tháng đặt đơn **đầu tiên** (mọi trạng thái), năm 2025; với mỗi tháng: bao nhiêu khách, bao nhiêu % trong số đó đặt tiếp ít nhất một đơn ở **tháng kế tiếp**.
+
+**Bảng cần dùng:** `orders` (`customer_id`, `created_at`)  
 **Trọng tâm:** `min() ... GROUP BY`, JOIN theo tháng, `EXISTS`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -497,6 +568,8 @@ Nhóm khách theo tháng đặt đơn **đầu tiên** (mọi trạng thái), n�
 #### A22. Sơ đồ tổ chức
 
 Mỗi nhân viên: cấp (CEO = 1) và đường dẫn `Phạm Quốc Bảo > Trưởng phòng 2 > Nhân viên 6`. Sắp theo đường dẫn. Thêm: mỗi trưởng phòng quản lý (trực tiếp + gián tiếp) bao nhiêu người.
+
+**Bảng cần dùng:** `employees` (`id`, `full_name`, `manager_id`)  
 **Trọng tâm:** `WITH RECURSIVE`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -508,6 +581,8 @@ Mỗi nhân viên: cấp (CEO = 1) và đường dẫn `Phạm Quốc Bảo > Tr
 #### A23. Bảng chéo trạng thái × quý
 
 Số đơn theo **trạng thái** (dòng) × **quý năm 2025** (cột Q1–Q4), thêm cột tổng và dòng tổng.
+
+**Bảng cần dùng:** `orders` (`status`, `created_at`)  
 **Trọng tâm:** pivot bằng `FILTER`; dòng tổng bằng `GROUPING SETS` / `ROLLUP` hoặc `UNION ALL`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -518,6 +593,8 @@ Số đơn theo **trạng thái** (dòng) × **quý năm 2025** (cột Q1–Q4),
 #### A24. Trung vị so với trung bình
 
 **Trung vị** giá trị đơn (paid / shipped) theo `shipping_city`, so với trung bình. Vì sao hai số khác nhau?
+
+**Bảng cần dùng:** `orders` (`id`, `shipping_city`, `status`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `percentile_cont(0.5) WITHIN GROUP (ORDER BY ...)`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -529,6 +606,8 @@ Số đơn theo **trạng thái** (dòng) × **quý năm 2025** (cột Q1–Q4),
 #### A25. Sản phẩm hay mua cùng nhau
 
 Trong các đơn tháng 12/2025: 10 **cặp sản phẩm** xuất hiện chung trong nhiều đơn nhất.
+
+**Bảng cần dùng:** `order_items` (`order_id`, `product_id`) · `orders` (`id`, `created_at`) · `products` (`id`, `name`)  
 **Trọng tâm:** self join `order_items` trên cùng `order_id`, tránh đếm cặp hai lần.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -540,6 +619,8 @@ Trong các đơn tháng 12/2025: 10 **cặp sản phẩm** xuất hiện chung t
 #### A26. Khách "ngủ đông"
 
 Khách đã có đơn paid / shipped **trước 2025** nhưng **không có đơn nào** trong năm 2025. Đếm theo thành phố, kèm số tiền họ đã chi trước đó.
+
+**Bảng cần dùng:** `customers` (`id`, `city`) · `orders` (`id`, `customer_id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** kết hợp `EXISTS` và `NOT EXISTS`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -551,6 +632,8 @@ Khách đã có đơn paid / shipped **trước 2025** nhưng **không có đơn
 #### A27. Hiệu quả giới thiệu
 
 Mỗi người giới thiệu (`referred_by`): giới thiệu bao nhiêu người, bao nhiêu người trong số đó đã có ít nhất một đơn paid / shipped, tỷ lệ chuyển đổi. Top 10 theo số người đã mua.
+
+**Bảng cần dùng:** `customers` (`id`, `full_name`, `referred_by`) — dùng 2 lần: người giới thiệu và người được giới thiệu · `orders` (`customer_id`, `status`)  
 **Trọng tâm:** self join `customers` + `EXISTS`.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -566,6 +649,7 @@ Viết các câu kiểm tra toàn vẹn — kết quả đúng là **0 dòng** �
 3. Đơn pending / cancelled mà lại có payment.
 4. Đơn không có dòng hàng nào.
 
+**Bảng cần dùng:** `orders` (`id`, `status`) · `order_items` (`order_id`, `quantity`, `unit_price`) · `payments` (`order_id`, `amount`)  
 **Trọng tâm:** kiểu câu dùng hằng ngày khi điều tra lỗi dữ liệu thật.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -577,6 +661,8 @@ Viết các câu kiểm tra toàn vẹn — kết quả đúng là **0 dòng** �
 #### A29. Tháng đỉnh của mỗi năm
 
 Với mỗi năm 2023, 2024, 2025: tháng có doanh thu cao nhất và doanh thu tháng đó, kèm doanh thu cả năm và % tháng đỉnh trên cả năm.
+
+**Bảng cần dùng:** `orders` (`id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** gộp hai tầng (tháng → năm), window trên kết quả gộp.
 
 <details><summary>Tự hỏi trước khi viết</summary>
@@ -587,6 +673,8 @@ Với mỗi năm 2023, 2024, 2025: tháng có doanh thu cao nhất và doanh thu
 #### A30. Phân nhóm khách RFM
 
 Chấm điểm khách đã mua (đơn paid / shipped) theo **R**ecency (đơn gần nhất cách 01/01/2026 bao lâu), **F**requency (số đơn), **M**onetary (tổng chi), mỗi tiêu chí chia 4 nhóm bằng `NTILE(4)` (4 = tốt nhất). Đếm số khách mỗi tổ hợp, và liệt kê 10 khách "VIP" có R = F = M = 4 chi nhiều nhất.
+
+**Bảng cần dùng:** `customers` (`id`, `full_name`) · `orders` (`id`, `customer_id`, `status`, `created_at`) · `order_items` (`order_id`, `quantity`, `unit_price`)  
 **Trọng tâm:** `NTILE`, chiều sắp xếp ngược nhau giữa các tiêu chí.
 
 <details><summary>Tự hỏi trước khi viết</summary>
