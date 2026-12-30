@@ -10,11 +10,11 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 | | Xong | Tổng |
 |---|---|---|
-| Tất cả | 78 | 118 |
-| 🔴 Bắt buộc | 49 | 78 |
-| ⭐ Trọng tâm | 31 | 48 |
+| Tất cả | 79 | 118 |
+| 🔴 Bắt buộc | 50 | 78 |
+| ⭐ Trọng tâm | 32 | 48 |
 
-**Đang học:** #82 — ⭐ Gọi LLM từ ASP.NET Core bằng `IChatClient` (bắt đầu chuỗi AI)
+**Đang học:** #112 — ⭐ Structured output + tool calling (LLM trả JSON theo kiểu C#, LLM gọi hàm tìm sự kiện TicketHub)
 
 > **Thứ tự từ 28/12/2026:** chuỗi Ứng dụng AI (#82 → #112–#118 → #84, xen #83) học trước CI/CD #75–#78. Các buổi ôn (#74, #89–#92, #105–#107) để sát đợt phỏng vấn (trước 03/2027). Bỏ #93–#98 (DSA) để kịp tiến độ.
 
@@ -296,7 +296,7 @@ Danh sách buổi ôn ASP.NET Core, xếp theo [roadmap.sh/aspnet-core](https://
 
 - [ ] **#81** Dùng AI trong công việc lập trình hằng ngày (Copilot / Claude Code): cách giao việc, cách review code AI sinh ra · 🔴 Bắt buộc · 90′
   - Kết quả: Note 'Quy trình dùng AI của tôi' + 1 ví dụ trước/sau có commit
-- [ ] **#82** ⭐ Gọi LLM từ ASP.NET Core bằng Microsoft.Extensions.AI (`IChatClient`): chat, streaming, User Secrets, đổi nhà cung cấp (GitHub Models / Kilo Gateway) chỉ bằng cấu hình · 🔴 Bắt buộc · 120′ → [src/31_AiIntegration](../src/31_AiIntegration/)
+- [x] **#82** ⭐ Gọi LLM từ ASP.NET Core bằng Microsoft.Extensions.AI (`IChatClient`): chat, streaming, User Secrets, đổi model / nhà cung cấp (Kilo Gateway, tương thích OpenAI) chỉ bằng cấu hình · 🔴 Bắt buộc · 120′ → [src/31_AiIntegration](../src/31_AiIntegration/)
   - Kết quả: Lab minimal API gọi LLM chạy được với 2 nhà cung cấp, đo token / thời gian, không commit key
 - [ ] **#112** ⭐ Structured output + tool calling: LLM trả JSON theo kiểu C#, LLM gọi hàm của mình (tìm sự kiện TicketHub) · 🔴 Bắt buộc · 120′
   - Kết quả: Endpoint trợ lý TicketHub hiểu câu hỏi tự nhiên và gọi tool tìm sự kiện

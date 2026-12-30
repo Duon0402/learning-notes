@@ -59,17 +59,82 @@ app.MapGet("/provider", () => new { llm.Provider, provider.Endpoint, provider.Mo
 //   - GetResponseAsync(req.Message, new ChatOptions { Temperature = ..., MaxOutputTokens = ... }, ct).
 //   - Trả: Text, FinishReason, Usage.InputTokenCount, Usage.OutputTokenCount, ModelId, ElapsedMs (Stopwatch).
 
-app.MapPost("/chat", (ChatRequest req) => Results.Problem("TODO (bước 3)", statusCode: 501));
+app.MapPost("/chat", async (ChatRequest req, IChatClient chat, CancellationToken ct) =>
+{
+    var stopwatch = Stopwatch.StartNew();
 
-// TODO (bước 4): stream câu trả lời về client bằng Server-Sent Events.
-//   - Viết hàm async IAsyncEnumerable<string> duyệt GetStreamingResponseAsync, yield từng update.Text (bỏ chuỗi rỗng).
-//   - Trả TypedResults.ServerSentEvents(...).
-app.MapPost("/chat/stream", (ChatRequest req) => Results.Problem("TODO (bước 4)", statusCode: 501));
+    var chatOptions = new ChatOptions
+    {
+        Temperature = req.Temperature,
+        MaxOutputTokens = req.MaxOutputTokens
+    };
 
-// TODO (bước 5): hội thoại nhiều lượt. LLM không nhớ gì giữa các lần gọi — client gửi lại lịch sử.
-//   - Dựng List<ChatMessage>: 1 tin ChatRole.System (vai trò trợ lý TicketHub), các lượt trong req.History, cuối cùng là req.Message.
-//   - Gọi GetResponseAsync(messages, ...); trả Text và Usage.InputTokenCount để thấy lịch sử làm tăng token.
-app.MapPost("/chat/conversation", (ConversationRequest req) => Results.Problem("TODO (bước 5)", statusCode: 501));
+    var response = await chat.GetResponseAsync(req.Message, chatOptions, ct);
+
+    return Results.Ok(new
+    {
+        Content = response.Text,
+        FinishReason = response.FinishReason?.Value,
+        llm.Provider,
+        // Model gửi đi (vd kilo-auto/free) khác model thực sự trả lời — router tự chọn mỗi lần gọi.
+        RequestedModel = provider.Model,
+        AnsweredBy = response.ModelId,
+        InputTokens = response.Usage?.InputTokenCount,
+        OutputTokens = response.Usage?.OutputTokenCount,
+        TotalTokens = response.Usage?.TotalTokenCount,
+        ElapsedMilliseconds = stopwatch.ElapsedMilliseconds
+    });
+});
+
+app.MapPost("/chat/stream", (ChatRequest req, IChatClient chat, CancellationToken ct) =>
+{
+    return TypedResults.ServerSentEvents(StreamText(chat, req, ct));
+});
+
+async IAsyncEnumerable<string> StreamText(IChatClient chat, ChatRequest req, [EnumeratorCancellation] CancellationToken ct)
+{
+    var chatOptions = new ChatOptions
+    {
+        Temperature = req.Temperature,
+        MaxOutputTokens = req.MaxOutputTokens
+    };
+
+    await foreach (var update in chat.GetStreamingResponseAsync(req.Message, chatOptions, ct))
+    {
+        // Mảnh đầu (chỉ báo role) và mảnh cuối (FinishReason, Usage) không có chữ → bỏ, khỏi gửi "data: " rỗng.
+        if (!string.IsNullOrEmpty(update.Text))
+        {
+            yield return update.Text;
+        }
+    }
+}
+
+app.MapPost("/chat/conversation", async (ConversationRequest req, IChatClient chat, CancellationToken ct) =>
+{
+    var messages = new List<ChatMessage>
+    {
+        new (ChatRole.System, "Bạn là trợ lý AI của hệ thống TicketHub. Hãy hỗ trợ người dùng về vé, sự kiện và đặt chỗ. Chỉ trả lời câu hỏi về sự kiện, vé, thanh toán của TicketHub; câu ngoài phạm vi thì từ chối lịch sự bằng một câu.")
+    };
+
+    foreach (var item in req.History)
+    {
+        messages.Add(new ChatMessage(new ChatRole(item.Role), item.Text));
+    }
+
+    // Tin cuối phải là của user: thiếu dòng này model chỉ thấy system + lịch sử → tự chào hoặc viết tiếp câu assistant cũ.
+    messages.Add(new ChatMessage(ChatRole.User, req.Message));
+
+    var response = await chat.GetResponseAsync(messages, cancellationToken: ct);
+
+    return Results.Ok(new
+    {
+        Content = response.Text,
+        MessagesSent = messages.Count,
+        AnsweredBy = response.ModelId,
+        InputTokens = response.Usage?.InputTokenCount,
+        OutputTokens = response.Usage?.OutputTokenCount
+    });
+});
 
 app.Run();
 
@@ -82,7 +147,7 @@ record ConversationRequest(string Message, List<ChatTurn> History);
 
 class LlmOptions
 {
-    public string Provider { get; set; } = "GitHubModels";
+    public string Provider { get; set; } = "Ollama";
     public Dictionary<string, ProviderOptions> Providers { get; set; } = [];
 }
 
