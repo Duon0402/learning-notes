@@ -2,7 +2,7 @@
 
 > Roadmap: hướng **AI Application Engineer** (tích hợp LLM qua API, không huấn luyện mô hình) · Kế hoạch TECH: buổi #82, #112–#118, #83, #84
 
-**Trạng thái:** đang học — xong buổi #82 ([drafts/buoi-82.md](drafts/buoi-82.md)), tiếp theo #112.
+**Trạng thái:** đang học — buổi #112 ([drafts/buoi-112.md](drafts/buoi-112.md)); xong #82 ([drafts/buoi-82.md](drafts/buoi-82.md)).
 
 | Buổi | Chủ đề | Nơi làm |
 |---|---|---|
