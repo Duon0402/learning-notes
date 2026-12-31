@@ -238,8 +238,27 @@ Viết `ToEventListQuery` trong `EventSearchTools.cs` và `/search` (parse → k
 
 <details><summary>Đáp án</summary>
 
-- 3a: *(điền khi chạy — dự kiến: Npgsql ném `ArgumentException` vì `DateTime` có `Kind = Unspecified` không được ghi vào `timestamptz`; phải đổi sang UTC theo giờ Việt Nam)*
-- 3b: *(điền khi chạy — dự kiến: không, vì `ILIKE` không bỏ qua dấu; LLM đã làm đúng việc là chép từ khóa người dùng gõ. Cách sửa thuộc tầng tìm kiếm: extension `unaccent` / cột chuẩn hóa — hoặc dặn model "giữ / thêm dấu tiếng Việt" nhưng không chắc chắn)*
+- 3a: văng exception — Npgsql không cho ghi `DateTime` khác UTC vào `timestamptz`; phải đổi 00:00 giờ Việt Nam sang UTC.
+  - Đã thử (console nháp gọi `EventQueries` thật, chỉ đọc DB):
+
+    | `From` truyền vào | Kết quả |
+    |---|---|
+    | `ToDateTime(...)` → `Kind = Unspecified` | `System.ArgumentException: Cannot write DateTime with Kind=Unspecified to PostgreSQL type 'timestamp with time zone', only UTC is supported.` |
+    | `Kind = Local` | cùng lỗi (`Kind=Local`) — Npgsql chỉ nhận `Utc` |
+    | `ConvertTimeToUtc(..., VietnamTime)` | OK, 25 sự kiện |
+
+  - Lỗi văng lúc **EF chạy query** (`GetPublishedAsync`), không phải lúc tạo `DateTime`.
+  - **Bẫy gặp khi làm:** `ConvertTimeToUtc(dt)` một tham số (không truyền múi giờ) **không** văng lỗi — nó coi `Unspecified` là giờ của **máy chạy app**. Máy dev đặt giờ VN nên ra đúng; lên container Linux (múi giờ UTC) thì 00:00 thành 07:00 giờ VN, lệch 7 tiếng mà không báo gì. Luôn truyền `VietnamTime`.
+  - Cùng một câu hỏi, hai lần chạy model trả `from` khác nhau (`2027-01-01` rồi `2026-12-31`) — kết quả tìm giống nhau vì sự kiện đã diễn ra đằng nào cũng bị lọc.
+- 3b: không — `ILIKE` bỏ qua hoa/thường nhưng **không** bỏ qua dấu. LLM làm đúng việc: chép nguyên từ người dùng gõ. Cách sửa thuộc tầng tìm kiếm (extension `unaccent` / cột đã bỏ dấu); dặn model "thêm dấu tiếng Việt" chỉ là vá, không chắc chắn.
+  - Đã thử:
+
+    | Câu hỏi (`/search`, Kilo) | `keyword` model trả | Kết quả |
+    |---|---|---|
+    | "Có sự kiện gì ở Hà Nội không?" | `Hà Nội` | 15 sự kiện, toàn "Hà Nội" |
+    | "Có sự kiện gì ở Ha Noi không?" | `Ha Noi` | 9 sự kiện, toàn "Ha Noi" |
+
+    Gọi thẳng `EventQueries`: `Q = "hà nội"` (chữ thường) vẫn ra đúng 15 sự kiện "Hà Nội" → hoa/thường không sao, chỉ dấu là khác. Hai nhóm dữ liệu không bao giờ thấy nhau.
 </details>
 
 ### Bước 4 — Tool calling (TODO bước 4)
@@ -259,9 +278,35 @@ Viết `ToEventListQuery` trong `EventSearchTools.cs` và `/search` (parse → k
 
 <details><summary>Đáp án</summary>
 
-- 4a: model trả về **lời đề nghị** gọi `search_events` (`FunctionCallContent`), `Answer` rỗng, `FinishReason` = `tool_calls`. Không ai chạy hàm — đúng như "model không chạy code". Đã thử: *(điền khi chạy)*
-- 4b: ít nhất 2 lần (gọi `search_events` → trả lời); thường 3 (thêm `get_event_detail` để lấy giá từng hạng). `Usage` của response là **tổng** các lượt; token đầu vào lớn hơn nhiều vì mỗi lượt gửi lại mô tả tool + kết quả. Đã thử: *(điền khi chạy)*
-- 4c: thường không — model tự quyết định có cần tool hay không (`ToolMode` mặc định `Auto`). Đã thử: *(điền khi chạy)*
+- 4a: model trả về **lời đề nghị** gọi `search_events` (`FunctionCallContent`), `Answer` rỗng, `FinishReason` = `tool_calls`. Không ai chạy hàm — đúng như "model không chạy code".
+  - Đã thử (console nháp dùng chính `EventSearchTools.cs`, cùng system prompt với `/chat`, bỏ `FunctionInvokingChatClient`; câu hỏi của 4b):
+
+    | Model | Số lần gọi LLM | `FinishReason` | Tham số model đề nghị | Answer | Token vào / ra |
+    |---|---|---|---|---|---|
+    | Ollama llama3.2:3b | 1 | `tool_calls` | `from 2026-01-01, to 2026-12-31, maxPrice "1000000", keyword ""` — **sai năm** | rỗng | 536 / 47 |
+    | Kilo (`upstage/solar-mini-4-5-free`) | 1 | `tool_calls` | `from 2027-01-01, to 2027-01-31, maxPrice 1000000` — đúng | rỗng | 730 / 180 |
+
+  - Token vào đã ~536–730 dù chưa gọi tool nào: phần lớn là **mô tả hai tool** gửi kèm mọi request.
+- 4b: ít nhất 2 lần (gọi `search_events` → trả lời); thường 3 (thêm `get_event_detail` để lấy giá từng hạng). `Usage` của response là **tổng** các lượt; token đầu vào lớn hơn nhiều vì mỗi lượt gửi lại mô tả tool + kết quả.
+  - Đã thử (có `UseFunctionInvocation`):
+
+    | Model | Lần gọi LLM | Tool đã gọi | Token vào / ra | Thời gian | Nhận xét |
+    |---|---|---|---|---|---|
+    | Ollama llama3.2:3b (qua `/chat`) | 2 | `search_events(from 2026-12-31, to 2027-01-31, maxPrice 1000000)` | 1203 / 143 | 31,5 s | Đúng giá rẻ nhất 500.000; chỉ kể 1 trong 24 sự kiện; tự thêm câu "giá vé có thể thay đổi tùy nguồn vé" — **không có trong kết quả tool** |
+    | Kilo → `upstage/solar-mini-4-5-free` | 3 | `search_events` → `get_event_detail` (1 sự kiện) | 3342 / 1120 | 11,5 s | Trả lời đúng: 24 kết quả, LAB64 Concert **09:33** (giờ VN — nhờ đổi `StartsAt` sang +07:00), hạng VIP 500.000 |
+    | Kilo → `nemotron-3.5-super-vl:free` | 6 | 3× `search_events` (chia nửa tháng, có lượt gọi **song song** 2 tool một lúc) + 2× `get_event_detail` | 10353 / 3216 | 115 s | Kết quả đúng nhưng tốn gấp ~3 lần solar-mini |
+    | Kilo (lần đầu) | — | — | — | — | **Crash**: provider trả response không có `choices` → `ArgumentOutOfRangeException` trong `OpenAIChatClient`. Ở `/chat` thật sẽ thành 500 |
+
+  - So với `/parse` (87–344 token vào): gấp khoảng **4–30 lần**, và tùy model quyết định gọi bao nhiêu vòng. Cùng một câu, `kilo-auto` chuyển sang model khác thì số vòng đi từ 3 lên 6, thời gian từ 11 s lên 115 s → muốn ổn định chi phí phải **ghim model** và/hoặc giảm `MaximumIterationsPerRequest`.
+- 4c: thường không — model tự quyết định có cần tool hay không (`ToolMode` mặc định `Auto`).
+  - Đã thử:
+
+    | Model | Gọi tool? | Token vào / ra | Nhận xét |
+    |---|---|---|---|
+    | Kilo → `reflection/beam-contributor` | Không, 1 lần gọi LLM, `stop` | 419 / 205 | Giới thiệu đúng vai trò, nhắc "không đặt vé hộ" |
+    | Ollama llama3.2:3b (qua `/chat`) | **Có**: `search_events(keyword "null", id "null", from = to = 2026-12-31)` | 744 / 83 | Model nhỏ "nhiệt tình quá": gọi tool không cần thiết, truyền chuỗi `"null"` thay cho null và **bịa thêm tham số `id`** không có trong schema (bị bỏ qua) → tìm từ khóa "null", 0 kết quả |
+
+  - Bài học: tham số tool do model sinh ra phải coi như input người dùng — có thể sai kiểu, sai giá trị, thừa trường.
 </details>
 
 ### Bước 5 — Nhìn vào vòng lặp
